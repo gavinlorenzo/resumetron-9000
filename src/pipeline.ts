@@ -8,7 +8,7 @@ import { fillForm, readOutcome, submitForm } from "./forms/fill.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
 import { type Resolution, isCoverField, resolveFields } from "./forms/resolve.ts";
 import { coverRequested } from "./posting.ts";
-import { type Ledger, type JobRow, screenOf } from "./ledger.ts";
+import { type Ledger, type JobRow, employerForm, screenOf } from "./ledger.ts";
 import { checkGates } from "./gates.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
@@ -241,6 +241,17 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     for (const p of picks) {
       const row = ledger.get(p.job.id);
       if (row) p.job = ledger.job(row);
+    }
+    // Handed-off jobs whose employer form was just found go out in this run, not the next one.
+    if (mode === "tailored") {
+      const have = new Set(picks.map((p) => p.job.id));
+      const minFit = broad ? cfg.matching.minFitBroad : cfg.matching.minFit;
+      for (const row of ledger.byStatus("matched")) {
+        if (have.has(row.id) || !row.reason?.startsWith("screened") || (row.fit ?? 0) < minFit) continue;
+        const job = ledger.job(row);
+        if (employerForm(job)) picks.push({ row, job });
+      }
+      picks.sort((a, b) => (b.row.fit ?? 0) - (a.row.fit ?? 0));
     }
   }
 
