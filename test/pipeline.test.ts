@@ -197,24 +197,26 @@ test("missing standing answers park the application for a human", async () => {
   ledger.close();
 });
 
-test("handoffs neither use up the daily quota nor go ahead of a form the run can send", async () => {
+test("handoffs and submissions draw on separate quotas, and sendable forms go first", async () => {
   const before = board.submissions.length;
   const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 1 });
-  ctx.cfg.quota.maxPerDay = 1;
+  Object.assign(ctx.cfg.quota, { maxPerDay: 1, maxHandoffsPerDay: 2, maxHandoffsPerRun: 1 });
   // Earlier today: an aggregator match handed to the user.
   ledger.addJobs([job(7, "Policy Analyst", { company: "Earlier Org", autoApplicable: false, applyUrl: "https://aggregator.example/7" })], "test");
   ledger.setStatus("job7", "matched");
   ledger.setStatus("job7", "needs_human", { reason: "finish on aggregator.example" });
-  // This run: another aggregator match listed ahead of a fillable form.
+  // This run: two aggregator matches listed ahead of a fillable form.
   ctx.sources!.sweep = async () => [
     job(6, "Policy Analyst", { company: "Listing Org", autoApplicable: false, applyUrl: "https://aggregator.example/6" }),
+    job(8, "Policy Analyst", { company: "Other Listing Org", autoApplicable: false, applyUrl: "https://aggregator.example/8" }),
     job(2, "Program Coordinator, Community Engagement"),
   ];
   const tally = await run(ctx);
-  assert.equal(tally.submitted, 1);
+  assert.equal(tally.submitted, 1, "the earlier handoff didn't use the day's one application");
   assert.equal(board.submissions.length - before, 1);
   assert.equal(ledger.get("job2")?.status, "submitted");
-  assert.equal(ledger.get("job6")?.status, "matched", "the run's one slot went to the form it could send");
+  assert.equal(tally.needs_human, 1, "one handoff, on its own per-run slot");
+  assert.equal([ledger.get("job6")?.status, ledger.get("job8")?.status].sort().join(), "matched,needs_human");
   ledger.close();
 });
 

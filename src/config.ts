@@ -33,6 +33,9 @@ export const Config = z.object({
     .object({
       maxPerDay: z.number().default(10),
       maxPerRun: z.number().default(5),
+      /** Jobs prepared for you to finish by hand. Separate from the applications above: a handoff never takes a slot a submission could use. */
+      maxHandoffsPerDay: z.number().default(10),
+      maxHandoffsPerRun: z.number().default(5),
       maxPerCompanyPer30Days: z.number().default(2),
       minDelaySeconds: z.number().default(90),
       maxTokensPerRun: z.number().default(400_000),

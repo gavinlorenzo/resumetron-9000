@@ -855,7 +855,7 @@ program
     const ledger = new Ledger(w.ledger);
     try {
       log(`Workspace ${w.root}\nmode: ${cfg.mode}, submit: ${cfg.submit}, provider: ${cfg.provider.type}${"model" in cfg.provider ? ` (${cfg.provider.model})` : ""}`);
-      log(`Quota today: ${ledger.usedToday()}/${cfg.quota.maxPerDay}`);
+      log(`Quota today: ${ledger.usedToday()}/${cfg.quota.maxPerDay} applications, ${ledger.handoffsToday()}/${cfg.quota.maxHandoffsPerDay} handoffs`);
       log(`Jobs: ${Object.entries(ledger.counts()).map(([k, v]) => `${k} ${v}`).join(", ") || "none yet"}`);
       log(`Campaign: ${ledger.queries("active").length} active searches, ${ledger.boards("active").length} company boards, ${ledger.exclusions().length} exclusions`);
       log(`Disk: ledger ${formatBytes(dirSize(w.ledger) + dirSize(`${w.ledger}-wal`))}, packets ${formatBytes(dirSize(w.applications))}, logs ${formatBytes(dirSize(join(w.root, "logs")))}`);
