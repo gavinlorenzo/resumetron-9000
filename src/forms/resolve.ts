@@ -203,9 +203,9 @@ const MEANINGS: [string, RegExp][] = [
   ["some college", /\bsome (college|university)\b|\b(college|university) no degree\b|\bno degree\b/],
   ["high school", /\bhigh school\b|\bged\b|\bsecondary (school|education)\b|\bhs diploma\b/],
   ["doctorate", /\bdoctor(ate|al)\b|\bph d\b|\bphd\b/],
-  ["master", /\bmaster( s)?\b|\bgraduate degree\b|\bpost ?graduate\b|\bm b a\b|\bmba\b|\bm (a|s|sc)\b/],
-  ["bachelor", /\bbachelor( s)?\b|\b(college|university|undergraduate|4 year|four year) degree\b|\bb (a|s|sc)\b/],
-  ["associate", /\bassociate( s)? degree\b|\bassociate( s)? of\b|\b(2 year|two year) degree\b|\ba (a|s)\b/],
+  ["master", /\bmasters?( s)?\b|\bgraduate degree\b|\bpost ?graduate\b|\bm b a\b|\bmba\b|\bm (a|s|sc)\b/],
+  ["bachelor", /\bbachelors?( s)?\b|\b(college|university|undergraduate|4 year|four year) degree\b|\bb (a|s|sc)\b/],
+  ["associate", /^associates?( s)?$|\bassociates?( s)? degree\b|\bassociates?( s)? of\b|\b(2 year|two year) degree\b|\ba (a|s)\b/],
   ["united states", /^(the )?(united states( of america)?|usa|us|u s( a)?|america)$/],
   // Language levels. Anchored, so "Native Hawaiian" in a race list is never read as a level.
   ["native speaker", /^(native|bilingual|mother tongue|first language)\b(?! (hawaiian|american|alaska))/],

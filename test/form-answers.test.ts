@@ -35,6 +35,11 @@ test("an answer matches the option that means the same thing, and only that one"
   assert.equal(matchOption("United States", ["Canada", "USA", "Mexico"]), "USA");
   assert.equal(matchOption("I prefer not to say", ["Yes", "No", "I don't wish to answer"]), "I don't wish to answer");
   assert.equal(matchOption("Yes", ["Bachelor's", "Master's"]), undefined);
+  const earned = ["Associates", "Bachelors", "Masters", "P.H.D", "No Degree"];
+  assert.equal(matchOption("Bachelor's Degree", earned), "Bachelors");
+  assert.equal(matchOption("Master's Degree", earned), "Masters");
+  assert.equal(matchOption("Associate's Degree", earned), "Associates");
+  assert.equal(matchOption("Some College", earned), "No Degree");
   assert.equal(matchOption("Advanced", ["Basic", "Professional", "Native"]), "Professional");
   assert.equal(matchOption("Native", ["Basic", "Professional", "Native or bilingual proficiency"]), "Native or bilingual proficiency");
   assert.equal(matchOption("Native", ["Elementary", "Bilingual"]), "Bilingual");
