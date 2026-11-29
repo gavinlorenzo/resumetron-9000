@@ -201,6 +201,9 @@ test("form answers pick the right option and the right part of an address", asyn
     { pool, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
   );
   assert.deepEqual(more.map((r) => r.value), ["College Degree", "College Degree", "Illinois"]);
+
+  const { SENSITIVE } = await import("../src/forms/resolve.ts");
+  for (const q of ["What is your expected hourly rate?", "Desired rate of pay", "How much do you expect per hour?"]) assert.ok(SENSITIVE.test(q), `${q} is the applicant's to answer`);
 });
 
 test("Workday pieces: tenants, password minimums, verification links, review read-back", async () => {
