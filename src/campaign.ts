@@ -4,8 +4,8 @@ import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, comp
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import type { Goal, Job, Pool } from "./schema.ts";
-import { fillableUrls, hiringSystem } from "./lookup.ts";
-import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, isManatalUrl, searchSources } from "./sources.ts";
+import { fillableUrls, hiringSystem, pageLinks } from "./lookup.ts";
+import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, isSinglePostingUrl, searchSources } from "./sources.ts";
 import { errorMessage, escapeRegex, normalize, sleep } from "./util.ts";
 
 // The search side of a job hunt. Every board and query is a row with a cursor and yield
@@ -376,13 +376,13 @@ async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, url
   const { ledger, sources } = ctx;
   const tryUrl = async (url: string): Promise<string | null> => {
     const board = boardFromUrl(url);
-    const single = board?.ats === "workday" || isManatalUrl(url);
+    const single = board?.ats === "workday" || isSinglePostingUrl(url);
     if (!single && !(board && FILLABLE.includes(board.ats))) return null;
     if (single) {
-      // Workday boards are too large to sweep for one job, and Manatal has no listing API: read the posting itself.
+      // Workday boards are too large to sweep for one job, and Manatal and Breezy are read a posting at a time.
       const posting = sources.posting ? await sources.posting(url, j.company).catch(() => null) : null;
       if (!posting || !sameJob(posting.title, j.title)) return null;
-      ledger.addJobs([posting], board ? `b:workday:${board.token}` : "b:manatal");
+      ledger.addJobs([posting], board ? `b:workday:${board.token}` : `b:${posting.source}`);
       found.push(`${j.company} (${posting.source} posting)`);
       return `form:${url}`;
     }
@@ -398,7 +398,11 @@ async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, url
   if (sources.page) {
     for (const url of urls.filter((u) => !boardFromUrl(u)).slice(0, 2)) {
       const html = await sources.page(url).catch(() => "");
-      for (const next of fillableUrls(html).slice(0, 5)) {
+      // A careers page can link dozens of postings: try the ones whose address names this job first.
+      const words = normalize(j.title).split(" ").filter((w) => w.length > 2);
+      const named = (u: string) => words.filter((w) => normalize(u).includes(w)).length;
+      const links = fillableUrls(`${html}\n${pageLinks(html, url)}`).sort((a, b) => named(b) - named(a));
+      for (const next of links.slice(0, 5)) {
         const hit = await tryUrl(next);
         if (hit) return hit;
       }

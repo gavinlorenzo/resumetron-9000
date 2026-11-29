@@ -178,7 +178,7 @@ test("a web lookup moves a handed-off job onto the employer's Workday form", asy
   assert.equal(ledger.get("j9"), undefined);
 
   await discoverBoards(ctx, []);
-  assert.deepEqual(asked, ["Acme", "Beta"], "each job is looked up once");
+  assert.deepEqual(asked.sort(), ["Acme", "Beta"], "each job is looked up once");
 });
 
 test("lookups follow a careers page to its form, name the system they miss, and skip what has no employer at all", async () => {
@@ -211,6 +211,22 @@ test("lookups keep only boards Resumetron can fill", () => {
   assert.equal(hiringSystem("https://careers-acme.icims.com/jobs/1/job"), "icims");
   assert.equal(hiringSystem("https://www.acme.com/careers"), "employer site");
   assert.deepEqual(fillableUrls("Apply at https://www.careers-page.com/acme/job/L9W8663Y"), ["https://www.careers-page.com/acme/job/L9W8663Y"], "Manatal posts one fillable form per job");
+  assert.deepEqual(fillableUrls("https://acme.breezy.hr/p/ab12cd-data-entry and https://acme.breezy.hr/"), ["https://acme.breezy.hr/p/ab12cd-data-entry"], "so does Breezy, per posting");
+});
+
+test("a careers page's relative links are followed, the ones naming the job first", async () => {
+  const { ledger, ctx, sources } = setup();
+  ledger.addJobs([mk(1, { company: "Acme", title: "Data Entry Clerk" })], "q:1");
+  ledger.setStatus("j1", "matched", { fit: 80, reason: "screened: good fit" });
+  ledger.setStatus("j1", "needs_human", { reason: "finish on himalayas.app (resumetron apply ...)" });
+  const others = ["sales-lead", "account-exec", "field-tech", "engineer", "designer"].map((s, i) => `<a href="/p/${i}0-${s}">x</a>`).join("");
+  sources.lookup = async () => ["https://acme.breezy.hr/"];
+  sources.page = async () => `${others}<a href="/p/99-data-entry-clerk">Data Entry Clerk</a>`;
+  const read: string[] = [];
+  sources.posting = async (url, company) => (read.push(url), mk(9, { source: "breezy", company, title: url.includes("data-entry") ? "Data Entry Clerk" : "Other", url, applyUrl: `${url}/apply`, autoApplicable: true }));
+  assert.deepEqual(await discoverBoards(ctx, []), ["Acme (breezy posting)"]);
+  assert.deepEqual(read, ["https://acme.breezy.hr/p/99-data-entry-clerk"]);
+  assert.equal(ledger.get("j1")!.status, "matched");
 });
 
 test("retention keeps the workspace bounded", () => {

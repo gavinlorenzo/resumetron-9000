@@ -72,6 +72,12 @@ export async function extractFields(page: Page): Promise<FormField[]> {
         const t = textOf(l);
         if (t) return t;
       }
+      // A heading just above the field (Breezy: <div class="section-header"><h3>Cover Letter</h3></div><textarea>).
+      const prev = el.previousElementSibling;
+      if (prev && !prev.querySelector("input,select,textarea")) {
+        const t = textOf(prev);
+        if (t && t.length <= 120) return t;
+      }
       return input.placeholder || input.name || "";
     };
     const groupLabel = (el: Element): string => {

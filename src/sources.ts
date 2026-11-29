@@ -240,8 +240,36 @@ export async function manatalPosting(raw: string, company: string): Promise<Job 
   });
 }
 
+// Breezy career sites (<company>.breezy.hr) also host one plain form per job (/p/<id>/apply),
+// with no CAPTCHA, so they're read the same way.
+const BREEZY = /^https?:\/\/([\w-]+)\.breezy\.hr\/p\/([\w-]+)/i;
+export const isBreezyUrl = (url: string) => BREEZY.test(url);
+
+/** One Breezy posting: its title comes from the page title ("<job> at <company>"). */
+export async function breezyPosting(raw: string, company: string): Promise<Job | null> {
+  const m = raw.match(BREEZY);
+  if (!m) return null;
+  const url = `https://${m[1]}.breezy.hr/p/${m[2]}`;
+  const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000", Accept: "text/html" }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) return null;
+  const html = await res.text();
+  const page = decodeEntities(html.match(/<title>([^<]*)<\/title>/i)?.[1] ?? "").trim();
+  const cut = page.lastIndexOf(" at ");
+  const title = (cut > 0 ? page.slice(0, cut) : page).trim();
+  if (!title) return null;
+  return job({
+    source: "breezy", company, title, location: "", remote: /remote/i.test(html), url, applyUrl: `${url}/apply`,
+    html: html.match(/<div class="description"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/i)?.[1] ?? html.match(/<body[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? "",
+    autoApplicable: true,
+  });
+}
+
+/** Boards read one posting at a time, because they have no listing API to sweep. */
+export const isSinglePostingUrl = (url: string) => isManatalUrl(url) || isBreezyUrl(url);
+
 /** A single posting read from its URL, on the boards that are read one posting at a time. */
-export const singlePosting = (url: string, company: string) => (isManatalUrl(url) ? manatalPosting(url, company) : workdayPosting(url, company));
+export const singlePosting = (url: string, company: string) =>
+  isManatalUrl(url) ? manatalPosting(url, company) : isBreezyUrl(url) ? breezyPosting(url, company) : workdayPosting(url, company);
 
 /** One Workday posting from its public URL (".../<site>/job/<slug>_<req id>"). */
 export async function workdayPosting(raw: string, company: string): Promise<Job | null> {
