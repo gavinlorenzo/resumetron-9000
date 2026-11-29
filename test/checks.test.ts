@@ -202,6 +202,15 @@ test("form answers pick the right option and the right part of an address", asyn
   );
   assert.deepEqual(more.map((r) => r.value), ["College Degree", "College Degree", "Illinois"]);
 
+  // A degree still in progress is studied, not earned.
+  const student = examplePool();
+  for (const s of student.sections) if (s.type === "education") s.entries[0].date = "2023 - Present";
+  const earned = await resolveFields(
+    [f("What is your highest level of education?", "radio", undefined, levels), f("What degree have you earned?", "select", undefined, ["Associates", "Bachelors", "No Degree"]), f("Degree", "select", undefined, ["Bachelor's Degree", "Master's Degree"])],
+    { pool: student, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
+  );
+  assert.deepEqual(earned.map((r) => r.value), ["Some College", "No Degree", "Bachelor's Degree"]);
+
   const { SENSITIVE } = await import("../src/forms/resolve.ts");
   for (const q of ["What is your expected hourly rate?", "Desired rate of pay", "How much do you expect per hour?"]) assert.ok(SENSITIVE.test(q), `${q} is the applicant's to answer`);
 });

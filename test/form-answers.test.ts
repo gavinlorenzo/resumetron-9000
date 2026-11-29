@@ -35,6 +35,11 @@ test("an answer matches the option that means the same thing, and only that one"
   assert.equal(matchOption("United States", ["Canada", "USA", "Mexico"]), "USA");
   assert.equal(matchOption("I prefer not to say", ["Yes", "No", "I don't wish to answer"]), "I don't wish to answer");
   assert.equal(matchOption("Yes", ["Bachelor's", "Master's"]), undefined);
+  assert.equal(matchOption("Advanced", ["Basic", "Professional", "Native"]), "Professional");
+  assert.equal(matchOption("Native", ["Basic", "Professional", "Native or bilingual proficiency"]), "Native or bilingual proficiency");
+  assert.equal(matchOption("Native", ["Elementary", "Bilingual"]), "Bilingual");
+  assert.equal(matchOption("Advanced", ["Beginner", "Intermediate", "Fluent", "Native"]), undefined, "fluent isn't assumed");
+  assert.equal(matchOption("Bilingual", ["White", "Native Hawaiian or Other Pacific Islander"]), undefined, "a language level is never a race");
 });
 
 test("a gender answer matches the form's other common wording", async () => {

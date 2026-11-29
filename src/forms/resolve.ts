@@ -90,7 +90,9 @@ const IDENTITY: [RegExp, (p: Pool) => string | undefined][] = [
   [/(current or (previous|most recent|last)|most recent|previous) (employer|company)/i, (p) => latest(p, true)?.org],
   [/current (employer|company)/i, (p) => latest(p, false)?.org],
   [/^(school|university|college)( name)?$|^(name of )?(school|university|college) (attended|name)/i, (p) => school(p)?.school],
-  [/^degree$|highest (level of )?(degree|education)|^(level of )?education( level)?\??$|what (degree|level of education) (have you|do you)|degree (earned|obtained|completed)/i, (p) => degreeLevel(school(p)?.degree)],
+  // The degree you're studying for answers a plain "Degree" field; what you've attained answers the rest.
+  [/^degree$/i, (p) => degreeLevel(school(p)?.degree)],
+  [/highest (level of )?(degree|education)|^(level of )?education( level)?\??$|what (degree|level of education) (have you|do you)|degree (earned|obtained|completed)/i, (p) => attained(p)],
   [/what city and state|city and state|city, state/i, (p) => [p.contact.city, p.contact.state].filter(Boolean).join(", ") || undefined],
   [/^city\b/i, (p) => p.contact.city],
   [/^(current )?location\b|where are you (located|based)/i, (p) => [p.contact.city, p.contact.state].filter(Boolean).join(", ") || undefined],
@@ -130,6 +132,21 @@ export function degreeLevel(degree?: string): string | undefined {
   if (/bachelor|\bb\.?(a|s|sc|eng|fa)\b\.?/.test(d)) return "Bachelor's Degree";
   if (/associate|\ba\.?(a|s)\b\.?/.test(d)) return "Associate's Degree";
   return degree;
+}
+
+/** "2023 - Present", "Expected May 2027", or an end year still ahead: not finished yet. */
+const inProgress = (date: string) => {
+  if (/present|current|now|expected|anticipated|in progress/i.test(date)) return true;
+  const end = date.match(/(\d{4})\s*$/);
+  return end ? Number(end[1]) > new Date().getFullYear() : false;
+};
+
+/** The highest education finished: the first completed degree, or "Some College" while the only one is in progress. */
+function attained(p: Pool): string | undefined {
+  const entries = p.sections.flatMap((s) => (s.type === "education" ? s.entries : []));
+  const done = entries.find((e) => !inProgress(e.date));
+  if (done) return degreeLevel(done.degree);
+  return entries.length ? "Some College" : undefined;
 }
 
 const school = (p: Pool) => {
@@ -190,6 +207,9 @@ const MEANINGS: [string, RegExp][] = [
   ["bachelor", /\bbachelor( s)?\b|\b(college|university|undergraduate|4 year|four year) degree\b|\bb (a|s|sc)\b/],
   ["associate", /\bassociate( s)? degree\b|\bassociate( s)? of\b|\b(2 year|two year) degree\b|\ba (a|s)\b/],
   ["united states", /^(the )?(united states( of america)?|usa|us|u s( a)?|america)$/],
+  // Language levels. Anchored, so "Native Hawaiian" in a race list is never read as a level.
+  ["native speaker", /^(native|bilingual|mother tongue|first language)\b(?! (hawaiian|american|alaska))/],
+  ["advanced", /^(advanced|professional( working)?( proficiency)?|proficient)$/],
   ["decline", /\bprefer not\b|\bdecline\b|\b(don t|do not) wish\b|\bchoose not\b|\brather not\b|\bnot to (say|answer|disclose|self identify)\b/],
 ];
 const meaningOf = (s: string) => {
