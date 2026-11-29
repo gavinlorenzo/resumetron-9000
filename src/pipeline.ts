@@ -17,7 +17,8 @@ import { compose, docToText } from "./resume/compose.ts";
 import { type CampaignCtx, applyPlan, discoverBoards, gather, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
 import { type AnswerBank, type Goal, type Job, type Pool, type ResumeDoc, type Standard, TailorPlan } from "./schema.ts";
 import { checkReadability, keywordCoverage, pdfText } from "./resume/verify.ts";
-import { type SourceSet, liveSources } from "./sources.ts";
+import { type SourceSet, isBreezyUrl, liveSources } from "./sources.ts";
+import { clearBreezyParse } from "./forms/breezy.ts";
 import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, syncInbox } from "./email.ts";
 import { allocate, maybeReview, slots, trackStats } from "./strategy.ts";
 import { tailorPlan, templateCoverLetter, writeCoverLetter } from "./tailor.ts";
@@ -543,6 +544,16 @@ export async function processForm(
     writeFields(packet, resolutions);
     const unresolved = resolutions.filter((r) => r.status === "needs_human");
     const failed = await fillForm(page, resolutions);
+    if (isBreezyUrl(job.applyUrl)) {
+      // Breezy turns the uploaded resume into guessed history entries: wait for it, delete them,
+      // and put back anything its parser wrote over.
+      const parse = await clearBreezyParse(page);
+      if (!parse.uploaded) {
+        await page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
+        return { status: "needs_human", detail: `the resume upload didn't finish on Breezy; documents in ${packet.dir}` };
+      }
+      failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
+    }
     await page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
 
     if (unresolved.length || failed.length) {
