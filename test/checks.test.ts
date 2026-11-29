@@ -168,7 +168,7 @@ test("the cover letter reviewer's edits land, and standing lessons reach every p
 });
 
 test("form answers pick the right option and the right part of an address", async () => {
-  const { matchOption, streetParts, fullState, resolveFields } = await import("../src/forms/resolve.ts");
+  const { matchOption, streetParts, fullState, resolveFields, SENSITIVE } = await import("../src/forms/resolve.ts");
   const states = ["Georgia", "Michigan", "Maine", "Washington"];
   assert.equal(matchOption("GA", states), "Georgia", "a state code is its state");
   assert.equal(matchOption("ga", ["Michigan", "Virginia"]), undefined, "never a substring");
@@ -202,6 +202,15 @@ test("form answers pick the right option and the right part of an address", asyn
   );
   assert.deepEqual(more.map((r) => r.value), ["College Degree", "College Degree", "Illinois"]);
 
+  // A date inside an education entry never takes a standing "start date" answer.
+  const dates = await resolveFields(
+    [f("Start date year"), f("End date month", "select", undefined, ["January", "May"]), f("Earliest start date")],
+    { pool, bank: { answers: [{ match: "start date|earliest", answer: "Immediately" }] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
+  );
+  assert.deepEqual(dates.map((r) => r.status), ["needs_human", "needs_human", "fill"]);
+  assert.ok(!SENSITIVE.test("Preferred First Name"), "'preferred' isn't a referral question");
+  assert.ok(SENSITIVE.test("Were you referred by an employee?"));
+
   // A degree still in progress is studied, not earned.
   const student = examplePool();
   for (const s of student.sections) if (s.type === "education") s.entries[0].date = "2023 - Present";
@@ -211,7 +220,6 @@ test("form answers pick the right option and the right part of an address", asyn
   );
   assert.deepEqual(earned.map((r) => r.value), ["Some College", "No Degree", "Bachelor's Degree"]);
 
-  const { SENSITIVE } = await import("../src/forms/resolve.ts");
   for (const q of ["What is your expected hourly rate?", "Desired rate of pay", "How much do you expect per hour?"]) assert.ok(SENSITIVE.test(q), `${q} is the applicant's to answer`);
 });
 

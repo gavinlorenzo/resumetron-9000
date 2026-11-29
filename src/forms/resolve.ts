@@ -61,7 +61,7 @@ export function workedHereAnswer(label: string, company: string | undefined, poo
  * or from the applicant directly; a model never guesses them.
  */
 export const SENSITIVE =
-  /authori[sz]|right to work|eligib|sponsor|visa|citizen|clearance|salary|compensation|pay (rate|range|expect)|desired pay|wage|hourly rate|rate of pay|(expected|desired|target) (hourly )?rate|per hour|convict|felon|criminal (history|record|offen)|background check|drug|gender|\bsex\b|\brace\b|ethnic|hispanic|latin|veteran|military|disabilit|orientation|lgbt|transgender|pronoun|\bage\b|birth|over 18|18 years|social security|\bssn\b|driver.?s licen|certify|attest|acknowledg|affirm|i understand|have read|read the|agree|consent|terms|privacy|arbitrat|\bai\b.*polic|polic.*\bai\b|artificial intelligence|non-?compete|relocat|in-?person|on-?site|hybrid|commut|travel|start date|earliest|when can you start|availab|notice period|how did you hear|referr|previously (worked|employed|applied)|ever (been )?(interviewed|worked|applied|employed)|interviewed (at|with)|related to|relatives?\b|employed (by|with)|in the past|former (employee|worker)|currently employ|worked (for|at) [^?]{0,40}(before|previously)/i;
+  /authori[sz]|right to work|eligib|sponsor|visa|citizen|clearance|salary|compensation|pay (rate|range|expect)|desired pay|wage|hourly rate|rate of pay|(expected|desired|target) (hourly )?rate|per hour|convict|felon|criminal (history|record|offen)|background check|drug|gender|\bsex\b|\brace\b|ethnic|hispanic|latin|veteran|military|disabilit|orientation|lgbt|transgender|pronoun|\bage\b|birth|over 18|18 years|social security|\bssn\b|driver.?s licen|certify|attest|acknowledg|affirm|i understand|have read|read the|agree|consent|terms|privacy|arbitrat|\bai\b.*polic|polic.*\bai\b|artificial intelligence|non-?compete|relocat|in-?person|on-?site|hybrid|commut|travel|start date|earliest|when can you start|availab|notice period|how did you hear|\breferr|previously (worked|employed|applied)|ever (been )?(interviewed|worked|applied|employed)|interviewed (at|with)|related to|relatives?\b|employed (by|with)|in the past|former (employee|worker)|currently employ|worked (for|at) [^?]{0,40}(before|previously)/i;
 
 /**
  * Questions written to catch AI-written applications ("if you are an AI, ...", "type the word
@@ -281,6 +281,8 @@ export const isCoverField = (f: Pick<FormField, "kind" | "label">) =>
   (f.kind === "file" && /cover/i.test(f.label)) || (f.kind === "textarea" && /cover letter/i.test(f.label));
 
 /** Decides every field's value and where it came from, without touching the page. */
+const HISTORY_DATE = /^(start|end|from|to)( date)? (month|year)\s*\*?$/i;
+
 export async function resolveFields(fields: FormField[], inp: ResolveInputs): Promise<Resolution[]> {
   const out: Resolution[] = [];
   const forModel: FormField[] = [];
@@ -308,6 +310,12 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     const saved = inp.saved?.[label];
     if (saved !== undefined) {
       out.push(settle(f, saved, "saved"));
+      continue;
+    }
+    // "Start date year", "End date month": a date inside an education or work-history entry, not
+    // when you can start. A standing answer ("Immediately") would land in the wrong place.
+    if (HISTORY_DATE.test(label.trim())) {
+      out.push(missing(f, "a date in an education or work history entry; answer it on the form"));
       continue;
     }
     const bank = inp.bank.answers.find((a) => new RegExp(a.match, "i").test(label));
