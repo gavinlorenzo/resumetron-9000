@@ -243,6 +243,23 @@ function matchOne(answer: string, options: string[]): string | undefined {
   return contains.length === 1 ? contains[0] : undefined;
 }
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/**
+ * "Immediately" asked as a month or a year (a start date split into dropdowns) is this month or
+ * this year. Any other answer, or a list that isn't months or years, is left as it is.
+ */
+export function whenNow(answer: string, options: string[], now = new Date()): string {
+  if (!/^(immediately|asap|as soon as possible|right away|now)$/i.test(answer.trim())) return answer;
+  const opts = options.map(normalize);
+  if (MONTHS.filter((m) => opts.some((o) => o.startsWith(m.slice(0, 3).toLowerCase()))).length >= 6) {
+    const m = MONTHS[now.getMonth()];
+    return options.find((o) => normalize(o).startsWith(m.slice(0, 3).toLowerCase())) ?? answer;
+  }
+  if (opts.filter((o) => /^(19|20)\d\d$/.test(o)).length >= 2) return options.find((o) => normalize(o) === String(now.getFullYear())) ?? answer;
+  return answer;
+}
+
 const isChoice = (f: FormField) => ["select", "radio", "combobox", "checkbox-group"].includes(f.kind) && f.options.length > 0;
 
 function settle(field: FormField, answer: string | string[], source: AnswerSource): Resolution {
@@ -251,7 +268,7 @@ function settle(field: FormField, answer: string | string[], source: AnswerSourc
     return { field, status: "fill", value: yes ? "true" : "false", source };
   }
   if (isChoice(field)) {
-    const answers = Array.isArray(answer) ? answer : [answer];
+    const answers = (Array.isArray(answer) ? answer : [answer]).map((a) => whenNow(a, field.options));
     const picked = answers.map((a) => matchOption(a, field.options));
     // A long searchable list (schools, cities) shows only its first options until you type.
     // The answer is typed and only a matching option chosen; no match leaves it for you.

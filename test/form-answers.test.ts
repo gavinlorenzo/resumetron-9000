@@ -47,6 +47,17 @@ test("an answer matches the option that means the same thing, and only that one"
   assert.equal(matchOption("Bilingual", ["White", "Native Hawaiian or Other Pacific Islander"]), undefined, "a language level is never a race");
 });
 
+test("'Immediately' asked as a start month or year is this month or this year", async () => {
+  const { whenNow } = await import("../src/forms/resolve.ts");
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const nov = new Date(2026, 10, 29);
+  assert.equal(whenNow("Immediately", months, nov), "November");
+  assert.equal(whenNow("Immediately", ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], nov), "Nov");
+  assert.equal(whenNow("Immediately", ["2026", "2027", "2028"], nov), "2026");
+  assert.equal(whenNow("Immediately", ["Yes", "No"], nov), "Immediately");
+  assert.equal(whenNow("June", months, nov), "June");
+});
+
 test("a gender answer matches the form's other common wording", async () => {
   const { matchOption } = await import("../src/forms/resolve.ts");
   assert.equal(matchOption("Female", ["Woman", "Man", "Non-Binary", "I don't wish to answer"]), "Woman");
