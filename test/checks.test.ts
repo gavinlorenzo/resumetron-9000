@@ -192,6 +192,15 @@ test("form answers pick the right option and the right part of an address", asyn
   assert.notEqual(by["Phone Extension"].value, "555-0100");
   assert.equal(by["Phone Device Type"].status, "skip", "an ordinary question the site already answered");
   assert.equal(by["Have you been employed by Acme in the past?"].status, "needs_human", "a prefilled personal question is still yours");
+
+  // Other wordings of education and state questions come from the pool too, matched by meaning.
+  pool.contact.state = "IL";
+  const levels = ["High School", "Some College", "College Degree"];
+  const more = await resolveFields(
+    [f("What is your highest level of education?", "radio", undefined, levels), f("What degree have you earned?", "select", undefined, levels), f("Which US state are you located in?", "select", undefined, ["Indiana", "Illinois"])],
+    { pool, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
+  );
+  assert.deepEqual(more.map((r) => r.value), ["College Degree", "College Degree", "Illinois"]);
 });
 
 test("Workday pieces: tenants, password minimums, verification links, review read-back", async () => {

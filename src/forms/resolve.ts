@@ -90,7 +90,7 @@ const IDENTITY: [RegExp, (p: Pool) => string | undefined][] = [
   [/(current or (previous|most recent|last)|most recent|previous) (employer|company)/i, (p) => latest(p, true)?.org],
   [/current (employer|company)/i, (p) => latest(p, false)?.org],
   [/^(school|university|college)( name)?$|^(name of )?(school|university|college) (attended|name)/i, (p) => school(p)?.school],
-  [/^degree$|highest (level of )?(degree|education)/i, (p) => degreeLevel(school(p)?.degree)],
+  [/^degree$|highest (level of )?(degree|education)|^(level of )?education( level)?\??$|what (degree|level of education) (have you|do you)|degree (earned|obtained|completed)/i, (p) => degreeLevel(school(p)?.degree)],
   [/what city and state|city and state|city, state/i, (p) => [p.contact.city, p.contact.state].filter(Boolean).join(", ") || undefined],
   [/^city\b/i, (p) => p.contact.city],
   [/^(current )?location\b|where are you (located|based)/i, (p) => [p.contact.city, p.contact.state].filter(Boolean).join(", ") || undefined],
@@ -98,7 +98,7 @@ const IDENTITY: [RegExp, (p: Pool) => string | undefined][] = [
   [/address line ?2|apartment|suite|\bunit\b/i, (p) => streetParts(p.contact.address)[1]],
   [/address line ?1|street/i, (p) => streetParts(p.contact.address)[0]],
   [/address/i, (p) => p.contact.address],
-  [/^state|province/i, (p) => fullState(p.contact.state)],
+  [/^state|province|(which|what) (us |u\.s\. )?state (are you|do you)/i, (p) => fullState(p.contact.state)],
   [/zip|postal/i, (p) => p.contact.zip],
   [/^country|country (are you|do you live|of residence|where you (currently )?(reside|live))|which country/i, (p) => p.contact.country],
 ];
@@ -174,7 +174,34 @@ export function matchOption(answer: string, options: string[]): string | undefin
     const hit = matchOne(v, options);
     if (hit) return hit;
   }
-  return undefined;
+  return sameMeaning(answer, options);
+}
+
+/**
+ * Answers forms word many ways. Each entry is one meaning, tested on normalized text in order
+ * (so "some college" is read before "college degree"). An answer with a meaning picks the one
+ * option that has the same meaning; none or several leave the field for you.
+ */
+const MEANINGS: [string, RegExp][] = [
+  ["some college", /\bsome (college|university)\b|\b(college|university) no degree\b|\bno degree\b/],
+  ["high school", /\bhigh school\b|\bged\b|\bsecondary (school|education)\b|\bhs diploma\b/],
+  ["doctorate", /\bdoctor(ate|al)\b|\bph d\b|\bphd\b/],
+  ["master", /\bmaster( s)?\b|\bgraduate degree\b|\bpost ?graduate\b|\bm b a\b|\bmba\b|\bm (a|s|sc)\b/],
+  ["bachelor", /\bbachelor( s)?\b|\b(college|university|undergraduate|4 year|four year) degree\b|\bb (a|s|sc)\b/],
+  ["associate", /\bassociate( s)? degree\b|\bassociate( s)? of\b|\b(2 year|two year) degree\b|\ba (a|s)\b/],
+  ["united states", /^(the )?(united states( of america)?|usa|us|u s( a)?|america)$/],
+  ["decline", /\bprefer not\b|\bdecline\b|\b(don t|do not) wish\b|\bchoose not\b|\brather not\b|\bnot to (say|answer|disclose|self identify)\b/],
+];
+const meaningOf = (s: string) => {
+  const n = normalize(s);
+  return MEANINGS.find(([, re]) => re.test(n))?.[0];
+};
+
+function sameMeaning(answer: string, options: string[]): string | undefined {
+  const m = meaningOf(answer);
+  if (!m) return undefined;
+  const same = options.filter((o) => meaningOf(o) === m);
+  return same.length === 1 ? same[0] : undefined;
 }
 
 function matchOne(answer: string, options: string[]): string | undefined {
