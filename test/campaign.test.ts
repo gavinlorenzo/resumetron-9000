@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import { type CampaignCtx, applyPlan, discoverBoards, gather, matchesExclusion } from "../src/campaign.ts";
 import { Config } from "../src/config.ts";
 import { Ledger } from "../src/ledger.ts";
+import { fillableUrls } from "../src/lookup.ts";
 import { prune } from "../src/retention.ts";
 import { Goal, type Job } from "../src/schema.ts";
 import type { SourceSet } from "../src/sources.ts";
@@ -141,6 +142,48 @@ test("new searches wait while the screening backlog is full", () => {
   for (const row of ledger.byStatus("discovered").slice(0, 5)) ledger.setStatus(row.id, "rejected", { reason: "screened: not a fit" });
   applyPlan(ctx, plan);
   assert.ok(ledger.queries("active").some((q) => q.query === "program coordinator"));
+});
+
+test("a board's own listing claims an aggregator job under a looser title", () => {
+  const { ledger } = setup();
+  ledger.addJobs([mk(1, { company: "Acme Inc", title: "Data Entry Specialist" })], "q:1");
+  ledger.setStatus("j1", "matched", { fit: 80, reason: "screened: good fit" });
+  const board = mk(2, { source: "lever", company: "Acme", title: "Data Entry Specialist (Remote)", url: "https://jobs.lever.co/acme/2", applyUrl: "https://jobs.lever.co/acme/2/apply", autoApplicable: true });
+  const other = mk(3, { source: "lever", company: "Acme", title: "Senior Data Entry Specialist", url: "https://jobs.lever.co/acme/3", applyUrl: "https://jobs.lever.co/acme/3/apply", autoApplicable: true });
+  assert.equal(ledger.addJobs([board, other], "b:lever:acme").fresh, 1, "only the different job is new");
+  const row = ledger.get("j1")!;
+  assert.equal(row.apply_url, board.applyUrl);
+  assert.equal(ledger.job(row).autoApplicable, true);
+});
+
+test("a web lookup moves a handed-off job onto the employer's Workday form", async () => {
+  const { ledger, ctx, sources } = setup();
+  const wd = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Cyber-Intern_R1";
+  ledger.addJobs([mk(1, { company: "Acme", title: "Cyber Intern" }), mk(2, { company: "Beta", title: "Fraud Associate" })], "q:1");
+  for (const id of ["j1", "j2"]) {
+    ledger.setStatus(id, "matched", { fit: 80, reason: "screened: good fit" });
+    ledger.setStatus(id, "needs_human", { reason: "finish on himalayas.app (resumetron apply ...)" });
+  }
+  const asked: string[] = [];
+  sources.lookup = async (company) => (asked.push(company), company === "Acme" ? ["https://example.test/elsewhere", wd] : [wd]);
+  sources.posting = async (url, company) => mk(9, { source: "workday", company, title: company === "Acme" ? "Cyber Intern" : "Payroll Clerk", url, applyUrl: `${url}/apply` });
+
+  const found = await discoverBoards(ctx, []);
+  assert.deepEqual(found, ["Acme (workday posting)"]);
+  const acme = ledger.get("j1")!;
+  assert.equal(acme.status, "matched");
+  assert.ok(acme.reason?.startsWith("screened: employer form found"));
+  assert.equal(acme.apply_url, `${wd}/apply`);
+  assert.equal(ledger.get("j2")!.status, "needs_human", "a posting with a different title is not linked");
+  assert.equal(ledger.get("j9"), undefined);
+
+  await discoverBoards(ctx, []);
+  assert.deepEqual(asked, ["Acme", "Beta"], "each job is looked up once");
+});
+
+test("lookups keep only boards Resumetron can fill", () => {
+  const text = "See https://boards.greenhouse.io/acme/jobs/1. Also https://www.indeed.com/viewjob?jk=1 and https://jobs.smartrecruiters.com/Acme/2 or https://jobs.ashbyhq.com/acme/3";
+  assert.deepEqual(fillableUrls(text), ["https://boards.greenhouse.io/acme/jobs/1", "https://jobs.ashbyhq.com/acme/3"]);
 });
 
 test("retention keeps the workspace bounded", () => {

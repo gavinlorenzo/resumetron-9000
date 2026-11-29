@@ -1,10 +1,10 @@
 import { z } from "zod";
 import type { Config } from "./config.ts";
-import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey } from "./ledger.ts";
+import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey, employerForm, sameJob } from "./ledger.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import type { Goal, Job, Pool } from "./schema.ts";
-import { type SearchSource, type SourceSet, boardFromUrl, searchSources } from "./sources.ts";
+import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, searchSources } from "./sources.ts";
 import { errorMessage, escapeRegex, normalize, sleep } from "./util.ts";
 
 // The search side of a job hunt. Every board and query is a row with a cursor and yield
@@ -288,7 +288,7 @@ export function applyPlan(ctx: CampaignCtx, plan: Plan): string[] {
 }
 
 /** Looks up job boards for companies that produced a match, plus ones the planner named. */
-export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fromJobs: Pick<Job, "company" | "url" | "applyUrl">[] = []): Promise<string[]> {
+export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fromJobs: Pick<Job, "company" | "url" | "applyUrl" | "title" | "autoApplicable">[] = []): Promise<string[]> {
   const { ledger, sources, cfg } = ctx;
   if (!cfg.campaign.discoverBoards) return [];
   const found: string[] = [];
@@ -315,6 +315,53 @@ export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fr
     } catch {}
   }
   ledger.setMeta("pendingCompanies", JSON.stringify(pending.filter((p) => !tried.includes(p))));
+  found.push(...(await lookUpForms(ctx, fromJobs)));
   if (found.length) ledger.note("boards", `found job boards for ${found.join(", ")}; they'll be read in full`);
+  return found;
+}
+
+/**
+ * Good matches an aggregator found but can't take an application for (this run's, and ones
+ * already handed to you): a web search proposes the employer's posting, and it counts only when
+ * that board lists the same job. Each job is looked up once; a failed search is retried next run.
+ */
+async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "company" | "url" | "applyUrl" | "title" | "autoApplicable">[]): Promise<string[]> {
+  const { ledger, sources, cfg, log } = ctx;
+  if (!sources.lookup || cfg.campaign.maxLookupsPerRun <= 0) return [];
+  const handedOff = ledger
+    .byStatus("needs_human")
+    .filter((r) => /^finish on /.test(r.reason ?? ""))
+    .map((r) => ledger.job(r));
+  const found: string[] = [];
+  let left = cfg.campaign.maxLookupsPerRun;
+  for (const j of [...fromJobs, ...handedOff]) {
+    if (left <= 0) break;
+    const key = `lookup ${j.company} ${j.title}`;
+    if (employerForm(j) || ledger.probe(key) !== undefined) continue;
+    left--;
+    let hit: string | null = null;
+    try {
+      for (const url of await sources.lookup(j.company, j.title)) {
+        const board = boardFromUrl(url);
+        if (!board || !(FILLABLE.includes(board.ats) || board.ats === "workday")) continue;
+        if (board.ats === "workday") {
+          // Workday boards are too large to sweep for one job, so read the posting itself.
+          const posting = sources.posting ? await sources.posting(url, j.company) : null;
+          if (!posting || !sameJob(posting.title, j.title)) continue;
+          ledger.addJobs([posting], `b:workday:${board.token}`);
+          hit = url;
+          found.push(`${j.company} (workday posting)`);
+          break;
+        }
+        hit = `${board.ats}:${board.token}`;
+        if (ledger.addBoard(board.ats, board.token, j.company, "discovered")) found.push(`${j.company} (${hit})`);
+        break;
+      }
+    } catch (e) {
+      log(`  lookup for ${j.company} / ${j.title} failed: ${errorMessage(e)}`);
+      continue;
+    }
+    ledger.setProbe(key, hit);
+  }
   return found;
 }

@@ -75,6 +75,8 @@ export const Config = z.object({
       maxNewQueriesPerRun: z.number().default(6),
       discoverBoards: z.boolean().default(true),
       maxProbesPerRun: z.number().default(6),
+      /** Web lookups per run for good aggregator matches whose employer form is unknown (needs sources.lookup). */
+      maxLookupsPerRun: z.number().default(6),
     })
     .prefault({}),
   retention: z
@@ -121,6 +123,16 @@ export const Config = z.object({
       usajobs: z.object({ apiKeyEnv: z.string(), contactEmailEnv: z.string() }).optional(),
       adzuna: z
         .object({ appIdEnv: z.string(), appKeyEnv: z.string(), country: z.string().default("us") })
+        .optional(),
+      /**
+       * Finds the employer's own form for a job an aggregator found, by web search. "command" runs an
+       * agent CLI whose only tool is web search; "brave" uses the Brave Search API.
+       */
+      lookup: z
+        .discriminatedUnion("type", [
+          z.object({ type: z.literal("command"), command: z.string(), timeoutSeconds: z.number().default(240) }),
+          z.object({ type: z.literal("brave"), apiKeyEnv: z.string().default("BRAVE_API_KEY") }),
+        ])
         .optional(),
     })
     .prefault({}),

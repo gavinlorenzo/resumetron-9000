@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { LlmUsage } from "./llm/index.ts";
 import type { Job } from "./schema.ts";
 import type { Ats } from "./sources.ts";
+import { isWorkdayUrl } from "./forms/workday.ts";
 import { canonicalUrl, normalize } from "./util.ts";
 
 export type JobStatus =
@@ -133,7 +134,8 @@ export const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
   discovered: ["rejected", "matched", "skipped"],
   matched: ["rejected", "ready", "needs_human", "submitted", "unconfirmed", "failed", "skipped"],
   ready: ["needs_human", "submitted", "unconfirmed", "failed", "skipped", "rejected"],
-  needs_human: ["ready", "submitted", "unconfirmed", "failed", "skipped", "rejected"],
+  // needs_human -> matched: a handed-off job whose employer form turned up goes back into the run.
+  needs_human: ["ready", "matched", "submitted", "unconfirmed", "failed", "skipped", "rejected"],
   unconfirmed: ["submitted", "needs_human", "failed"],
   failed: ["ready", "needs_human", "submitted", "unconfirmed", "skipped"],
   submitted: [],
@@ -148,6 +150,15 @@ export const FINISHED = `('rejected','skipped','submitted','unconfirmed','failed
 
 const COMPANY_SUFFIX = /\b(inc|llc|ltd|limited|corp|corporation|co|company|pbc|plc|gmbh|sa|ag|the)\b/g;
 export const companyKey = (c: string) => normalize(c).replace(COMPANY_SUFFIX, " ").replace(/\s+/g, " ").trim();
+/** A form Resumetron can fill itself: a fillable board, or Workday. */
+export const employerForm = (j: Pick<Job, "autoApplicable" | "applyUrl">) => j.autoApplicable || isWorkdayUrl(j.applyUrl);
+
+// Words boards add to the same job's title: where it's done and how it's labeled, not what it is.
+const TITLE_NOISE = new Set("remote remotely wfh work from home hybrid onsite on site virtual telecommute anywhere us usa u s united states nationwide job opening position".split(" "));
+const titleCore = (title: string) => [...new Set(normalize(title).split(" ").filter((w) => w && !TITLE_NOISE.has(w)))].sort().join(" ");
+/** The same job under a board's slightly different title: "Data Entry Specialist" and "Data Entry Specialist (Remote)". */
+export const sameJob = (a: string, b: string) => titleCore(a) !== "" && titleCore(a) === titleCore(b);
+
 /** One posting, whichever board listed it: the same title at the same company. */
 export const fingerprint = (j: Pick<Job, "company" | "title">) => `${companyKey(j.company)}|${normalize(j.title)}`;
 
@@ -241,17 +252,27 @@ export class Ledger {
    */
   addJobs(jobs: Job[], origin: string): { fresh: number; seen: number } {
     const find = this.db.prepare(
-      "SELECT id, status, job_json, discovered_at, aliases FROM jobs WHERE id = ? OR fingerprint = ? OR canon = ? OR canon = ? LIMIT 1",
+      "SELECT id, status, job_json, discovered_at, aliases, reason FROM jobs WHERE id = ? OR fingerprint = ? OR canon = ? OR canon = ? LIMIT 1",
     );
     const insert = this.db.prepare(
       `INSERT INTO jobs (id, source, company, title, location, url, apply_url, fingerprint, canon, status, job_json, origin, discovered_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered', ?, ?, ?, ?)`,
     );
     const upgrade = this.db.prepare("UPDATE jobs SET url = ?, apply_url = ?, job_json = ?, updated_at = ? WHERE id = ?");
+    // Jobs waiting without an employer form, by company: a board's own listing can claim one under a looser title.
+    const formless = new Map<string, { id: string; status: string; job_json: string; discovered_at: string; aliases: string | null; title: string; reason: string | null }[]>();
+    if (jobs.some(employerForm)) {
+      const rows = this.db.prepare("SELECT id, status, job_json, discovered_at, aliases, title, company, reason FROM jobs WHERE status IN ('discovered','matched','needs_human')").all() as any[];
+      for (const r of rows) {
+        if (employerForm(JSON.parse(r.job_json))) continue;
+        const k = companyKey(r.company);
+        formless.set(k, [...(formless.get(k) ?? []), r]);
+      }
+    }
     let fresh = 0;
     this.db.exec("BEGIN");
     try {
-      fresh = this.addJobsInner(jobs, origin, find, insert, upgrade);
+      fresh = this.addJobsInner(jobs, origin, find, insert, upgrade, formless);
       this.db.exec("COMMIT");
     } catch (e) {
       this.db.exec("ROLLBACK");
@@ -260,17 +281,24 @@ export class Ledger {
     return { fresh, seen: jobs.length };
   }
 
-  private addJobsInner(jobs: Job[], origin: string, find: any, insert: any, upgrade: any): number {
+  private addJobsInner(jobs: Job[], origin: string, find: any, insert: any, upgrade: any, formless: Map<string, any[]>): number {
     let fresh = 0;
     for (const j of jobs) {
-      const existing = find.get(j.id, fingerprint(j), canonicalUrl(j.url), canonicalUrl(j.applyUrl)) as any;
+      const existing =
+        (find.get(j.id, fingerprint(j), canonicalUrl(j.url), canonicalUrl(j.applyUrl)) as any) ??
+        (employerForm(j) ? formless.get(companyKey(j.company))?.find((r) => sameJob(r.title, j.title)) : undefined);
       if (existing) {
         this.noteRepost(existing, j);
-        if (["discovered", "matched"].includes(existing.status) && j.autoApplicable) {
-          const old: Job = JSON.parse(existing.job_json);
-          if (!old.autoApplicable) {
-            const merged = { ...old, url: j.url, applyUrl: j.applyUrl, autoApplicable: true, description: j.description.length > old.description.length ? j.description : old.description };
-            upgrade.run(j.url, j.applyUrl, JSON.stringify(merged), now(), existing.id);
+        const old: Job = JSON.parse(existing.job_json);
+        const handedOff = existing.status === "needs_human" && /^finish on /.test(existing.reason ?? "");
+        if ((["discovered", "matched"].includes(existing.status) || handedOff) && employerForm(j) && !employerForm(old)) {
+          const merged = { ...old, url: j.url, applyUrl: j.applyUrl, autoApplicable: j.autoApplicable, description: j.description.length > old.description.length ? j.description : old.description };
+          upgrade.run(j.url, j.applyUrl, JSON.stringify(merged), now(), existing.id);
+          // Screened before the handoff, so it goes straight back to the run's picks.
+          if (handedOff) this.setStatus(existing.id, "matched", { reason: `screened: employer form found at ${new URL(j.applyUrl).host}` });
+          for (const list of formless.values()) {
+            const i = list.indexOf(existing);
+            if (i >= 0) list.splice(i, 1);
           }
         }
         continue;

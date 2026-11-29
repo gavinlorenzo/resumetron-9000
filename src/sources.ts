@@ -2,6 +2,7 @@ import type { Config } from "./config.ts";
 import type { Job } from "./schema.ts";
 import { type Liveness, checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
+import { createLookup } from "./lookup.ts";
 import { fetchJson, htmlToText, shortHash } from "./util.ts";
 
 // Job sources are official public APIs only. LinkedIn and Indeed are deliberately absent:
@@ -14,6 +15,10 @@ export type SearchSource = "usajobs" | "adzuna" | "himalayas" | "remotive";
 export interface SourceSet {
   /** Every open role on one company's board. `keep` limits boards that charge a request per posting. */
   sweep(ats: Ats, token: string, company: string, keep?: TitleFilter): Promise<Job[]>;
+  /** One posting read from its employer URL, for boards too large to sweep for one job (Workday). */
+  posting?(url: string, company: string): Promise<Job | null>;
+  /** Employer posting URLs found by a web search for one job. Optional: needs `sources.lookup`. */
+  lookup?(company: string, title: string): Promise<string[]>;
   /** One page of keyword results. `more` is false once the result list has been read to its end. */
   search(source: SearchSource, query: string, location: string, page: number): Promise<{ jobs: Job[]; more: boolean }>;
   /** Finds a company's job board by guessing its token on each ATS that can be probed. */
@@ -190,20 +195,33 @@ async function workday(board: string, name?: string, keep?: TitleFilter): Promis
   const out: Job[] = [];
   for (const { path } of paths.slice(0, DETAIL_CAP)) {
     try {
-      const d = (await fetchJson(`${api}${path}`)).jobPostingInfo;
-      if (!d || d.posted === false || d.canApply === false) continue;
-      const url = d.externalUrl ?? `${host}/${site}${path}`;
-      const loc = [d.location, ...(d.additionalLocations ?? [])].filter(Boolean).join("; ");
-      out.push(
-        job({
-          source: "workday", company: name ?? tenant, title: d.title, location: loc,
-          remote: /remote/i.test(`${d.remoteType ?? ""} ${loc}`), url, applyUrl: `${url.replace(/\/$/, "")}/apply`,
-          html: d.jobDescription ?? "", postedAt: d.startDate, autoApplicable: false,
-        }),
-      );
+      const j = await workdayDetail(tenant, dc, site, path, name ?? tenant);
+      if (j) out.push(j);
     } catch {}
   }
   return out;
+}
+
+async function workdayDetail(tenant: string, dc: string, site: string, path: string, company: string): Promise<Job | null> {
+  const host = `https://${tenant}.${dc}.myworkdayjobs.com`;
+  const d = (await fetchJson(`${host}/wday/cxs/${tenant}/${site}${path}`)).jobPostingInfo;
+  if (!d || d.posted === false || d.canApply === false) return null;
+  const url = d.externalUrl ?? `${host}/${site}${path}`;
+  const loc = [d.location, ...(d.additionalLocations ?? [])].filter(Boolean).join("; ");
+  return job({
+    source: "workday", company, title: d.title, location: loc,
+    remote: /remote/i.test(`${d.remoteType ?? ""} ${loc}`), url, applyUrl: `${url.replace(/\/$/, "")}/apply`,
+    html: d.jobDescription ?? "", postedAt: d.startDate, autoApplicable: false,
+  });
+}
+
+/** One Workday posting from its public URL (".../<site>/job/<slug>_<req id>"). */
+export async function workdayPosting(raw: string, company: string): Promise<Job | null> {
+  const board = boardFromUrl(raw);
+  if (board?.ats !== "workday") return null;
+  const [tenant, dc, site] = board.token.split("/");
+  const path = new URL(raw).pathname.match(/\/job\/.+$/)?.[0]?.replace(/\/apply\/?$/, "");
+  return path ? workdayDetail(tenant, dc, site, path, company) : null;
 }
 
 /** Titles worth a detail request: boards that charge one request per posting read only these. */
@@ -393,6 +411,8 @@ export function liveSources(cfg: Config): SourceSet {
   return {
     alive: checkLiveness,
     sweep: (ats, token, company, keep) => BOARDS[ats](token, company, keep),
+    posting: workdayPosting,
+    lookup: cfg.sources.lookup ? createLookup(cfg.sources.lookup) : undefined,
     search(source, query, location, page) {
       switch (source) {
         case "usajobs":
