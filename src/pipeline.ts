@@ -257,9 +257,16 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
 
   // 3. Prepare and apply within quota: each strategy track gets its share of today's slots,
   // best fit first within a track; slots a track can't use go to the best remaining jobs.
-  const order = orderByStrategy(ctx, picks, room, mode);
+  // Jobs this run can send go before handoffs, and handoffs have their own daily cap, so a
+  // backlog of aggregator matches never holds back an application that could go out.
+  const canSend = (j: Job) => employerForm(j) || Boolean(cfg.email?.send && applyByEmailAddress(j));
+  const ranked = orderByStrategy(ctx, picks, room, mode);
+  const order = [...ranked.filter((p) => canSend(p.job)), ...ranked.filter((p) => !canSend(p.job))];
+  let handoffRoom = cfg.quota.maxPerDay - ledger.handoffsToday();
   for (const p of order) {
     if (room <= 0) break;
+    const handoff = !canSend(p.job);
+    if (handoff && handoffRoom <= 0) break;
     if (ledger.get(p.job.id)?.status !== "matched") continue; // a lookup may have skipped it
     if (ledger.companyCount30d(p.job.company) >= cfg.quota.maxPerCompanyPer30Days) continue;
     log(`\n> ${p.job.company} | ${p.job.title}  (fit ${p.row.fit ?? "?"})`);
@@ -275,6 +282,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     try {
       const packet = await preparePacket(ctx, p.job, mode, p.standard);
       room--;
+      if (handoff) handoffRoom--;
       const autoSubmit = cfg.submit === "auto" && !opts.dryRun;
       const result = await processForm(ctx, p.job, packet, { submit: autoSubmit, mode });
       ledger.setStatus(p.job.id, result.status, { reason: result.detail, packet_dir: packet.dir });

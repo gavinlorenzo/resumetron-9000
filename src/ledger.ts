@@ -374,10 +374,22 @@ export class Ledger {
       .run(status, fields.fit ?? null, fields.reason ?? null, fields.packet_dir ?? null, t, status, t, status, t, id);
   }
 
-  /** Applications prepared or sent in the last 24 hours. */
+  /**
+   * Applications sent, or prepared for you to send, in the last 24 hours: the daily quota. A
+   * handoff (needs_human) hasn't gone anywhere, so it counts against `handoffsToday` instead.
+   */
   usedToday(): number {
+    return this.preparedSince(`('ready','submitted','unconfirmed','failed')`);
+  }
+
+  /** Jobs handed to you in the last 24 hours. */
+  handoffsToday(): number {
+    return this.preparedSince(`('needs_human')`);
+  }
+
+  private preparedSince(statuses: string): number {
     const row = this.db
-      .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ${ATTEMPTED} AND COALESCE(submitted_at, prepared_at) >= ?`)
+      .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ${statuses} AND COALESCE(submitted_at, prepared_at) >= ?`)
       .get(daysAgo(1)) as { n: number };
     return row.n;
   }

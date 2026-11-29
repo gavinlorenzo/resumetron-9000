@@ -197,6 +197,27 @@ test("missing standing answers park the application for a human", async () => {
   ledger.close();
 });
 
+test("handoffs neither use up the daily quota nor go ahead of a form the run can send", async () => {
+  const before = board.submissions.length;
+  const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 1 });
+  ctx.cfg.quota.maxPerDay = 1;
+  // Earlier today: an aggregator match handed to the user.
+  ledger.addJobs([job(7, "Policy Analyst", { company: "Earlier Org", autoApplicable: false, applyUrl: "https://aggregator.example/7" })], "test");
+  ledger.setStatus("job7", "matched");
+  ledger.setStatus("job7", "needs_human", { reason: "finish on aggregator.example" });
+  // This run: another aggregator match listed ahead of a fillable form.
+  ctx.sources!.sweep = async () => [
+    job(6, "Policy Analyst", { company: "Listing Org", autoApplicable: false, applyUrl: "https://aggregator.example/6" }),
+    job(2, "Program Coordinator, Community Engagement"),
+  ];
+  const tally = await run(ctx);
+  assert.equal(tally.submitted, 1);
+  assert.equal(board.submissions.length - before, 1);
+  assert.equal(ledger.get("job2")?.status, "submitted");
+  assert.equal(ledger.get("job6")?.status, "matched", "the run's one slot went to the form it could send");
+  ledger.close();
+});
+
 test("the rendered resume reads cleanly as text, with ASCII date ranges", async () => {
   const { compose, identityPlan } = await import("../src/resume/compose.ts");
   const { checkReadability, pdfText } = await import("../src/resume/verify.ts");
