@@ -210,6 +210,7 @@ test("lookups keep only boards Resumetron can fill", () => {
   assert.equal(hiringSystem("https://jobs.smartrecruiters.com/Acme/2"), "smartrecruiters");
   assert.equal(hiringSystem("https://careers-acme.icims.com/jobs/1/job"), "icims");
   assert.equal(hiringSystem("https://www.acme.com/careers"), "employer site");
+  assert.deepEqual(fillableUrls("Apply at https://www.careers-page.com/acme/job/L9W8663Y"), ["https://www.careers-page.com/acme/job/L9W8663Y"], "Manatal posts one fillable form per job");
 });
 
 test("retention keeps the workspace bounded", () => {

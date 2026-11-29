@@ -3,7 +3,7 @@ import type { Job } from "./schema.ts";
 import { type Liveness, checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
 import { createLookup } from "./lookup.ts";
-import { fetchJson, htmlToText, shortHash } from "./util.ts";
+import { decodeEntities, fetchJson, htmlToText, shortHash } from "./util.ts";
 
 // Job sources are official public APIs only. LinkedIn and Indeed are deliberately absent:
 // their terms forbid automated applying and accounts that do it get banned.
@@ -217,6 +217,32 @@ async function workdayDetail(tenant: string, dc: string, site: string, path: str
   });
 }
 
+// Manatal career pages (careers-page.com) host one plain form per job, which the generic filler
+// handles. They have no public listing API, so they're read one posting at a time.
+const MANATAL = /^https?:\/\/(?:www\.)?careers-page\.com\/([^/?#]+)\/job\/([A-Za-z0-9]+)/i;
+export const isManatalUrl = (url: string) => MANATAL.test(url);
+
+/** One Manatal posting: its title comes from the page title ("<job> - <company> | Career Page"). */
+export async function manatalPosting(raw: string, company: string): Promise<Job | null> {
+  const m = raw.match(MANATAL);
+  if (!m) return null;
+  const url = `https://www.careers-page.com/${m[1]}/job/${m[2]}`;
+  const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000", Accept: "text/html" }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) return null;
+  const html = await res.text();
+  const page = decodeEntities(html.match(/<title>([^<]*)<\/title>/i)?.[1] ?? "").replace(/\s*\|\s*Career Page\s*$/i, "").trim();
+  const cut = page.lastIndexOf(" - ");
+  const title = (cut > 0 ? page.slice(0, cut) : page).trim();
+  if (!title) return null;
+  return job({
+    source: "manatal", company, title, location: "", remote: /remote/i.test(html), url, applyUrl: `${url}/apply`,
+    html: html.match(/<body[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? "", autoApplicable: true,
+  });
+}
+
+/** A single posting read from its URL, on the boards that are read one posting at a time. */
+export const singlePosting = (url: string, company: string) => (isManatalUrl(url) ? manatalPosting(url, company) : workdayPosting(url, company));
+
 /** One Workday posting from its public URL (".../<site>/job/<slug>_<req id>"). */
 export async function workdayPosting(raw: string, company: string): Promise<Job | null> {
   const board = boardFromUrl(raw);
@@ -413,7 +439,7 @@ export function liveSources(cfg: Config): SourceSet {
   return {
     alive: checkLiveness,
     sweep: (ats, token, company, keep) => BOARDS[ats](token, company, keep),
-    posting: workdayPosting,
+    posting: singlePosting,
     async page(url) {
       const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000", Accept: "text/html" }, signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);

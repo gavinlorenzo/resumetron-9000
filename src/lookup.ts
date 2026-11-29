@@ -1,6 +1,6 @@
 import type { Config } from "./config.ts";
 import { createLlm } from "./llm/index.ts";
-import { boardFromUrl, FILLABLE } from "./sources.ts";
+import { boardFromUrl, FILLABLE, isManatalUrl } from "./sources.ts";
 import { fetchJson } from "./util.ts";
 
 // Aggregators list a job but hide the employer's own form. A web search for the company and
@@ -37,11 +37,11 @@ export function employerUrls(text: string): string[] {
   return [...out];
 }
 
-/** URLs on boards Resumetron can fill (Greenhouse, Lever, Ashby, Workday), deduped. */
+/** URLs on boards Resumetron can fill (Greenhouse, Lever, Ashby, Workday, Manatal), deduped. */
 export function fillableUrls(text: string): string[] {
   return employerUrls(text).filter((url) => {
     const b = boardFromUrl(url);
-    return b && (FILLABLE.includes(b.ats) || b.ats === "workday");
+    return isManatalUrl(url) || (b && (FILLABLE.includes(b.ats) || b.ats === "workday"));
   });
 }
 
@@ -65,6 +65,7 @@ const SYSTEMS: [RegExp, string][] = [
   [/(^|\.)paycomonline\.net$/, "paycom"],
   [/(^|\.)rippling\.com$/, "rippling"],
   [/(^|\.)teamtailor\.com$/, "teamtailor"],
+  [/(^|\.)careers-page\.com$/, "manatal"],
   [/(^|\.)personio\.(de|com)$/, "personio"],
 ];
 

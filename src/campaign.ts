@@ -5,7 +5,7 @@ import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import type { Goal, Job, Pool } from "./schema.ts";
 import { fillableUrls, hiringSystem } from "./lookup.ts";
-import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, searchSources } from "./sources.ts";
+import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, isManatalUrl, searchSources } from "./sources.ts";
 import { errorMessage, escapeRegex, normalize, sleep } from "./util.ts";
 
 // The search side of a job hunt. Every board and query is a row with a cursor and yield
@@ -376,15 +376,17 @@ async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, url
   const { ledger, sources } = ctx;
   const tryUrl = async (url: string): Promise<string | null> => {
     const board = boardFromUrl(url);
-    if (!board || !(FILLABLE.includes(board.ats) || board.ats === "workday")) return null;
-    if (board.ats === "workday") {
-      // Workday boards are too large to sweep for one job, so read the posting itself.
+    const single = board?.ats === "workday" || isManatalUrl(url);
+    if (!single && !(board && FILLABLE.includes(board.ats))) return null;
+    if (single) {
+      // Workday boards are too large to sweep for one job, and Manatal has no listing API: read the posting itself.
       const posting = sources.posting ? await sources.posting(url, j.company).catch(() => null) : null;
       if (!posting || !sameJob(posting.title, j.title)) return null;
-      ledger.addJobs([posting], `b:workday:${board.token}`);
-      found.push(`${j.company} (workday posting)`);
+      ledger.addJobs([posting], board ? `b:workday:${board.token}` : "b:manatal");
+      found.push(`${j.company} (${posting.source} posting)`);
       return `form:${url}`;
     }
+    if (!board) return null;
     if (ledger.addBoard(board.ats, board.token, j.company, "discovered")) found.push(`${j.company} (${board.ats}:${board.token})`);
     return `form:${board.ats}:${board.token}`;
   };

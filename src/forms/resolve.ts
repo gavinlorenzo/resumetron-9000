@@ -77,7 +77,7 @@ const MODEL_ANSWERABLE = new Set(["text", "textarea"]);
 const IDENTITY: [RegExp, (p: Pool) => string | undefined][] = [
   [/first name|given name|preferred name/i, (p) => p.contact.name.split(/\s+/)[0]],
   [/last name|surname|family name/i, (p) => p.contact.name.split(/\s+/).slice(1).join(" ")],
-  [/^(full |legal )?name$|^your name|^name\b/i, (p) => p.contact.name],
+  [/^(full |legal )?name:?$|^your name|^name\b/i, (p) => p.contact.name],
   [/e-?mail/i, (p) => p.contact.email],
   [/country phone code|phone country code|country code/i, (p) => p.contact.country],
   [/^(?!.*\b(type|extension|ext)\b).*(phone|mobile|cell)/i, (p) => p.contact.phone],

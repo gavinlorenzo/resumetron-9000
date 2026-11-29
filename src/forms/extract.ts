@@ -93,8 +93,13 @@ export async function extractFields(page: Page): Promise<FormField[]> {
       if (c) return textOf(c.querySelector(".application-label,label,[class*='label']"));
       return (el as HTMLInputElement).name;
     };
+    // An unlabeled box that sits alone in its wrapper ("[ ] I agree to the terms...") is labeled by the wrapper's text.
+    const ownText = (el: HTMLInputElement) => {
+      const p = el.parentElement;
+      return p && p.querySelectorAll("input").length === 1 ? textOf(p).slice(0, 200) : "";
+    };
     const optionLabel = (el: HTMLInputElement) =>
-      (el.labels?.length ? textOf(el.labels[0]) : "") || el.getAttribute("aria-label") || el.value;
+      (el.labels?.length ? textOf(el.labels[0]) : "") || el.getAttribute("aria-label") || ownText(el) || el.value;
     const requiredOf = (el: Element, rawLabel: string) => {
       const c = container(el);
       return (
@@ -175,7 +180,9 @@ export async function extractFields(page: Page): Promise<FormField[]> {
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {
       if (f.kind === "checkbox" && f.options.length > 1) f.kind = "checkbox-group";
-      if (f.kind === "checkbox" && f.options.length === 1 && (!f.label || f.label === f.options[0])) f.label = f.options[0];
+      // Its label may only be the input's name ("terms_and_condition"); the box's own text says more.
+      const codeName = /^[\w-]+$/.test(f.label) && /\s/.test(f.options[0] ?? "");
+      if (f.kind === "checkbox" && f.options.length === 1 && (!f.label || f.label === f.options[0] || codeName)) f.label = f.options[0];
     }
     return out;
   });
