@@ -17,6 +17,8 @@ export interface SourceSet {
   sweep(ats: Ats, token: string, company: string, keep?: TitleFilter): Promise<Job[]>;
   /** One posting read from its employer URL, for boards too large to sweep for one job (Workday). */
   posting?(url: string, company: string): Promise<Job | null>;
+  /** A public page's HTML (GET only), to follow a careers page to the form it links to. */
+  page?(url: string): Promise<string>;
   /** Employer posting URLs found by a web search for one job. Optional: needs `sources.lookup`. */
   lookup?(company: string, title: string): Promise<string[]>;
   /** One page of keyword results. `more` is false once the result list has been read to its end. */
@@ -412,6 +414,11 @@ export function liveSources(cfg: Config): SourceSet {
     alive: checkLiveness,
     sweep: (ats, token, company, keep) => BOARDS[ats](token, company, keep),
     posting: workdayPosting,
+    async page(url) {
+      const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000", Accept: "text/html" }, signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
+      return (await res.text()).slice(0, 2_000_000);
+    },
     lookup: cfg.sources.lookup ? createLookup(cfg.sources.lookup) : undefined,
     search(source, query, location, page) {
       switch (source) {

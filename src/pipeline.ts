@@ -249,6 +249,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const order = orderByStrategy(ctx, picks, room, mode);
   for (const p of order) {
     if (room <= 0) break;
+    if (ledger.get(p.job.id)?.status !== "matched") continue; // a lookup may have skipped it
     if (ledger.companyCount30d(p.job.company) >= cfg.quota.maxPerCompanyPer30Days) continue;
     log(`\n> ${p.job.company} | ${p.job.title}  (fit ${p.row.fit ?? "?"})`);
     if (cfg.matching.checkLiveness && camp.sources.alive) {

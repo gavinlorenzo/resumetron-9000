@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { type CampaignCtx, applyPlan, discoverBoards, gather, matchesExclusion } from "../src/campaign.ts";
 import { Config } from "../src/config.ts";
 import { Ledger } from "../src/ledger.ts";
-import { fillableUrls } from "../src/lookup.ts";
+import { employerUrls, fillableUrls, hiringSystem } from "../src/lookup.ts";
 import { prune } from "../src/retention.ts";
 import { Goal, type Job } from "../src/schema.ts";
 import type { SourceSet } from "../src/sources.ts";
@@ -181,9 +181,35 @@ test("a web lookup moves a handed-off job onto the employer's Workday form", asy
   assert.deepEqual(asked, ["Acme", "Beta"], "each job is looked up once");
 });
 
+test("lookups follow a careers page to its form, name the system they miss, and skip what has no employer at all", async () => {
+  const { ledger, ctx, sources } = setup();
+  const titles = ["Cyber Intern", "Records Clerk", "Data Entry Clerk"];
+  ledger.addJobs(["Acme", "Beta", "Gamma"].map((company, i) => mk(i + 1, { company, title: titles[i] })), "q:1");
+  for (const id of ["j1", "j2", "j3"]) {
+    ledger.setStatus(id, "matched", { fit: 80, reason: "screened: good fit" });
+    ledger.setStatus(id, "needs_human", { reason: "finish on himalayas.app (resumetron apply ...)" });
+  }
+  const wd = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Cyber-Intern_R1";
+  sources.lookup = async (company) =>
+    company === "Acme" ? ["https://careers.acme.example/jobs/123"] : company === "Beta" ? ["https://beta.icims.com/jobs/77/records-clerk/job"] : [];
+  sources.page = async (url) => (url.includes("acme.example") ? `<a href="${wd}">Apply now</a>` : "");
+  sources.posting = async (url, company) => mk(9, { source: "workday", company, title: "Cyber Intern", url, applyUrl: `${url}/apply` });
+
+  assert.deepEqual(await discoverBoards(ctx, []), ["Acme (workday posting)"]);
+  assert.equal(ledger.get("j1")!.status, "matched", "followed the careers page to Workday");
+  assert.equal(ledger.get("j2")!.status, "needs_human", "an iCIMS form still needs you");
+  assert.equal(ledger.get("j3")!.status, "skipped", "nothing online but the aggregator listing");
+  assert.match(ledger.get("j3")!.reason!, /no employer posting or careers page/);
+  assert.deepEqual(ledger.lookupOutcomes().map((o) => o.outcome).sort(), ["linked to a fillable form", "nothing found online (skipped)", "on icims"]);
+});
+
 test("lookups keep only boards Resumetron can fill", () => {
   const text = "See https://boards.greenhouse.io/acme/jobs/1. Also https://www.indeed.com/viewjob?jk=1 and https://jobs.smartrecruiters.com/Acme/2 or https://jobs.ashbyhq.com/acme/3";
   assert.deepEqual(fillableUrls(text), ["https://boards.greenhouse.io/acme/jobs/1", "https://jobs.ashbyhq.com/acme/3"]);
+  assert.ok(!employerUrls(text).some((u) => u.includes("indeed.com")), "aggregators are never the employer's posting");
+  assert.equal(hiringSystem("https://jobs.smartrecruiters.com/Acme/2"), "smartrecruiters");
+  assert.equal(hiringSystem("https://careers-acme.icims.com/jobs/1/job"), "icims");
+  assert.equal(hiringSystem("https://www.acme.com/careers"), "employer site");
 });
 
 test("retention keeps the workspace bounded", () => {

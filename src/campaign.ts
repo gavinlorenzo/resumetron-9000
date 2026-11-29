@@ -4,6 +4,7 @@ import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, comp
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import type { Goal, Job, Pool } from "./schema.ts";
+import { fillableUrls, hiringSystem } from "./lookup.ts";
 import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, searchSources } from "./sources.ts";
 import { errorMessage, escapeRegex, normalize, sleep } from "./util.ts";
 
@@ -288,7 +289,7 @@ export function applyPlan(ctx: CampaignCtx, plan: Plan): string[] {
 }
 
 /** Looks up job boards for companies that produced a match, plus ones the planner named. */
-export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fromJobs: Pick<Job, "company" | "url" | "applyUrl" | "title" | "autoApplicable">[] = []): Promise<string[]> {
+export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[] = []): Promise<string[]> {
   const { ledger, sources, cfg } = ctx;
   if (!cfg.campaign.discoverBoards) return [];
   const found: string[] = [];
@@ -323,9 +324,12 @@ export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fr
 /**
  * Good matches an aggregator found but can't take an application for (this run's, and ones
  * already handed to you): a web search proposes the employer's posting, and it counts only when
- * that board lists the same job. Each job is looked up once; a failed search is retried next run.
+ * that board lists the same job. A careers page is followed one hop, since sites like Phenom front
+ * a Workday or Greenhouse form. Each job is looked up once; a failed search is retried next run.
+ * What each lookup found is kept as a probe (`form:`, `miss:<system>`, `none`), so `resumetron
+ * boards` can show which hiring systems are worth supporting next.
  */
-async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "company" | "url" | "applyUrl" | "title" | "autoApplicable">[]): Promise<string[]> {
+async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[]): Promise<string[]> {
   const { ledger, sources, cfg, log } = ctx;
   if (!sources.lookup || cfg.campaign.maxLookupsPerRun <= 0) return [];
   const handedOff = ledger
@@ -333,35 +337,70 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "company" | "ur
     .filter((r) => /^finish on /.test(r.reason ?? ""))
     .map((r) => ledger.job(r));
   const found: string[] = [];
+  const tally: Record<string, number> = {};
   let left = cfg.campaign.maxLookupsPerRun;
   for (const j of [...fromJobs, ...handedOff]) {
     if (left <= 0) break;
-    const key = `lookup ${j.company} ${j.title}`;
+    const key = lookupKey(j);
     if (employerForm(j) || ledger.probe(key) !== undefined) continue;
     left--;
-    let hit: string | null = null;
+    let outcome: string;
     try {
-      for (const url of await sources.lookup(j.company, j.title)) {
-        const board = boardFromUrl(url);
-        if (!board || !(FILLABLE.includes(board.ats) || board.ats === "workday")) continue;
-        if (board.ats === "workday") {
-          // Workday boards are too large to sweep for one job, so read the posting itself.
-          const posting = sources.posting ? await sources.posting(url, j.company) : null;
-          if (!posting || !sameJob(posting.title, j.title)) continue;
-          ledger.addJobs([posting], `b:workday:${board.token}`);
-          hit = url;
-          found.push(`${j.company} (workday posting)`);
-          break;
-        }
-        hit = `${board.ats}:${board.token}`;
-        if (ledger.addBoard(board.ats, board.token, j.company, "discovered")) found.push(`${j.company} (${hit})`);
-        break;
-      }
+      const urls = await sources.lookup(j.company, j.title);
+      outcome = urls.length ? await linkForm(ctx, j, urls, found) : "none";
     } catch (e) {
       log(`  lookup for ${j.company} / ${j.title} failed: ${errorMessage(e)}`);
       continue;
     }
-    ledger.setProbe(key, hit);
+    ledger.setProbe(key, outcome);
+    const kind = outcome.startsWith("form:") ? "linked" : outcome;
+    tally[kind] = (tally[kind] ?? 0) + 1;
+    if (outcome === "none") {
+      // Nothing online but the aggregator listing: no employer site, no careers page, no posting.
+      const row = ledger.get(j.id);
+      if (row && ["matched", "needs_human"].includes(row.status)) {
+        ledger.setStatus(j.id, "skipped", { reason: `no employer posting or careers page found online; likely an aggregator-only listing (\`resumetron apply ${j.id.slice(0, 8)} --handoff\` to apply anyway)` });
+      }
+    }
+  }
+  if (Object.keys(tally).length) {
+    ledger.note("lookup", `employer form lookups: ${Object.entries(tally).map(([k, n]) => `${n} ${k === "none" ? "nothing found (skipped)" : k.replace(/^miss:/, "on ")}`).join(", ")}`);
   }
   return found;
+}
+
+export const lookupKey = (j: Pick<Job, "company" | "title">) => `form ${j.company} ${j.title}`;
+
+/** Links a job to the first proposed URL that leads to its posting on a fillable board; otherwise names the system it's on. */
+async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, urls: string[], found: string[]): Promise<string> {
+  const { ledger, sources } = ctx;
+  const tryUrl = async (url: string): Promise<string | null> => {
+    const board = boardFromUrl(url);
+    if (!board || !(FILLABLE.includes(board.ats) || board.ats === "workday")) return null;
+    if (board.ats === "workday") {
+      // Workday boards are too large to sweep for one job, so read the posting itself.
+      const posting = sources.posting ? await sources.posting(url, j.company).catch(() => null) : null;
+      if (!posting || !sameJob(posting.title, j.title)) return null;
+      ledger.addJobs([posting], `b:workday:${board.token}`);
+      found.push(`${j.company} (workday posting)`);
+      return `form:${url}`;
+    }
+    if (ledger.addBoard(board.ats, board.token, j.company, "discovered")) found.push(`${j.company} (${board.ats}:${board.token})`);
+    return `form:${board.ats}:${board.token}`;
+  };
+  for (const url of urls) {
+    const hit = await tryUrl(url);
+    if (hit) return hit;
+  }
+  // One hop: a careers page or a front end like Phenom often links straight to the real form.
+  if (sources.page) {
+    for (const url of urls.filter((u) => !boardFromUrl(u)).slice(0, 2)) {
+      const html = await sources.page(url).catch(() => "");
+      for (const next of fillableUrls(html).slice(0, 5)) {
+        const hit = await tryUrl(next);
+        if (hit) return hit;
+      }
+    }
+  }
+  return `miss:${hiringSystem(urls[0])}`;
 }

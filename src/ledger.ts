@@ -562,6 +562,17 @@ export class Ledger {
     return row ? row.found : undefined;
   }
 
+  /** What employer-form lookups found, by outcome: linked, nothing online, or the hiring system the form is on. */
+  lookupOutcomes(): { outcome: string; n: number }[] {
+    const rows = this.db.prepare("SELECT found FROM probes WHERE company LIKE 'form %'").all() as { found: string | null }[];
+    const n = new Map<string, number>();
+    for (const r of rows) {
+      const k = r.found?.startsWith("form:") ? "linked to a fillable form" : r.found === "none" ? "nothing found online (skipped)" : `on ${r.found?.replace(/^miss:/, "") ?? "unknown"}`;
+      n.set(k, (n.get(k) ?? 0) + 1);
+    }
+    return [...n].map(([outcome, count]) => ({ outcome, n: count })).sort((a, b) => b.n - a.n);
+  }
+
   setProbe(company: string, found: string | null): void {
     this.db.prepare("INSERT OR REPLACE INTO probes (company, found, at) VALUES (?, ?, ?)").run(companyKey(company), found, now());
   }

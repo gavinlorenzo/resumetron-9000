@@ -320,6 +320,11 @@ program
         log(`\nCompany boards:`);
         for (const b of boards) log(`  ${b.status.padEnd(6)} ${`${b.ats}:${b.token}`.padEnd(32)} ${String(b.seen).padStart(4)} open  ${String(b.matched).padStart(3)} passed  ${b.company} [${b.origin}]`);
       }
+      const lookups = ledger.lookupOutcomes();
+      if (lookups.length) {
+        log(`\nEmployer form lookups (aggregator matches), last 90 days:`);
+        for (const l of lookups) log(`  ${String(l.n).padStart(4)}  ${l.outcome}`);
+      }
       log(`\nAdd your own: resumetron search "<query>" [--location <place>] | retire: resumetron search --retire <id>`);
     } finally {
       ledger.close();
