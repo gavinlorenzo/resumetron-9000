@@ -1,3 +1,4 @@
+import type { Job } from "./schema.ts";
 import { decodeEntities, htmlToText } from "./util.ts";
 
 // Job postings are untrusted text. Before a model reads one, this removes what a human reader
@@ -138,3 +139,14 @@ export function cleanPosting(input: string, opts: { html?: boolean } = {}): Clea
 
 /** Whether a posting tried to instruct AI software. Used as a legitimacy signal. */
 export const hasAiInstructions = (flags: string[] | undefined) => Boolean(flags?.some((f) => /addressed to AI|tag characters|hidden content/.test(f)));
+
+// A cover letter goes out only when the employer asks for one: in the posting, or as a required form field.
+const COVER_MENTION = /\bcover(ing)? letters?\b|\bletter of (interest|intent|introduction)\b|\bmotivation(al)? letter\b/i;
+const COVER_DECLINED = /\b(no|not|without|optional|isn'?t|aren'?t|don'?t|do not|never)\b[^.;\n]{0,40}\b(cover(ing)? letters?|letter of (interest|intent))\b|\b(cover(ing)? letters?|letter of (interest|intent))\b[^.;\n]{0,30}\b(optional|not (required|necessary|needed)|unnecessary)\b/i;
+
+/** Whether the posting asks for a cover letter. Any request counts ("please include", "encouraged"); "optional" doesn't. */
+export function coverRequested(job: Pick<Job, "description">): boolean {
+  return job.description
+    .split(/(?<=[.!?])\s+|\n+/)
+    .some((s) => COVER_MENTION.test(s) && !COVER_DECLINED.test(s));
+}

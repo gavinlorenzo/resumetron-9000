@@ -6,7 +6,7 @@ An open-source job application agent that works with any model provider. You tel
 
 1. Searches company job boards and job APIs for postings that fit.
 2. Screens each posting against your goals.
-3. Builds a resume tailored to that one posting, in a clean standard format, plus a cover letter.
+3. Builds a resume tailored to that one posting, in a clean standard format, plus a cover letter when the employer asks for one.
 4. Fills out the application form: contact details, uploads, your saved answers, and written answers to the posting's questions.
 5. Submits it, or waits for your OK, depending on how much you trust it.
 
@@ -77,6 +77,8 @@ One page by default: centered name and contact line, ruled uppercase section hea
 **Page policy: relevance first, then fill.** A half-empty page reads as thin experience, and padding with fluff reads worse. The tailor puts the strongest material for the posting first, then ranks everything else that is still honest, useful context (transferable jobs, honors, coursework) as a reserve. The renderer adds reserve items in that order while they fit, so the page ends full of the right things. Type stays at 11pt. On overflow it shrinks slightly (never below 10pt), then trims the least relevant lines. It is never enlarged to fake a full page. Education is never dropped. Each packet records how full the page is, and a page under 75% full is flagged: your pool may be thin for that kind of role. Set `resume.fill: false` to send only the core picks.
 
 ## Cover letters
+
+A letter is written only when the employer asks for one: the posting requests it ("please include a cover letter", "a letter of interest is encouraged"), or the application form has a required cover letter field. An optional upload is left empty, and a letter is never attached to an email application that didn't ask for one. "Cover letter optional" doesn't count as asking.
 
 A letter has to be visibly written for one job. The writer first pulls short quotes from the posting: the mission in the company's words, the team, named responsibilities and programs. Each quote is confirmed to really appear in the posting. The letter is then built around them, pairing each requirement with a real accomplishment. A letter that doesn't build on at least two of those details, doesn't name the company in its body, or leans on stock phrases ("passionate", "great fit") gets one revision with that feedback. Your own reasons for wanting to work somewhere (`notes` on a company in `goal.yaml`, which the interview asks for) are fair game. Outside facts about the company are not.
 
@@ -210,7 +212,7 @@ Some Google accounts (new ones especially) can't make app passwords. For those, 
 See [PRIVACY.md](PRIVACY.md) for what the tool reads and sends.
 
 - **Outcomes from replies.** Each run reads new mail. It matches replies to applications by thread for emails it sent, otherwise by company name in a hiring context. It downloads message bodies only when the sender or subject points to one of your applications. Each reply is classified as acknowledged, rejected, interview, or offer, using wording rules first and a short model call when the wording is ambiguous. Only a one-line record of each matched message is kept (date, sender domain, subject, outcome), never the body, and unrelated mail leaves no trace. `resumetron email sync` reads replies now.
-- **Applying by email.** When a posting says to email an application to an address that appears in the posting itself, the tool sends the cover letter as the body, with the resume and cover letter PDFs attached. In review mode it drafts `email.txt` in the packet. Postings with their own subject-line or reference-number rules go to your queue.
+- **Applying by email.** When a posting says to email an application to an address that appears in the posting itself, the tool sends the resume with a short note, or, when the posting asks for a cover letter, the letter as the body with both PDFs attached. In review mode it drafts `email.txt` in the packet. Postings with their own subject-line or reference-number rules go to your queue.
 - **Manual outcomes.** For replies that came another way (a phone call, LinkedIn): `resumetron outcome <id> interview`.
 
 Outcomes only move forward (an interview never becomes a rejection), and silence is never recorded: it's read from the application's age.

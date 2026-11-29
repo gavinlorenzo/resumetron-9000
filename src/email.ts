@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Job } from "./schema.ts";
 import { normalize } from "./util.ts";
 import { accessTokens, resolveIn } from "./oauth.ts";
+import { coverRequested } from "./posting.ts";
 
 // Email is how outcomes come back, and for some postings how applications go out.
 // Only messages that match an application are kept, as one short record each
@@ -165,6 +166,8 @@ export function applyByEmailAddress(job: Pick<Job, "description">): string | nul
 export const hasSendInstructions = (job: Pick<Job, "description">) => /subject line|in the subject|reference (number|code)|job (code|id|number)/i.test(job.description);
 
 export function applicationEmail(job: Job, name: string, coverText: string | undefined, resumePath: string, coverPath?: string): OutboundMessage {
+  // A letter goes only to an employer who asked for one.
+  if (!coverRequested(job)) coverText = coverPath = undefined;
   const text = coverText
     ? coverText
     : `Dear ${job.company} Hiring Team,\n\nPlease find my resume attached for the ${job.title} position. Thank you for your consideration.\n\nSincerely,\n${name}`;

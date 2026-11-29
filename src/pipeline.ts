@@ -6,7 +6,8 @@ import { extractFields } from "./forms/extract.ts";
 import type { Page } from "playwright";
 import { fillForm, readOutcome, submitForm } from "./forms/fill.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
-import { type Resolution, resolveFields } from "./forms/resolve.ts";
+import { type Resolution, isCoverField, resolveFields } from "./forms/resolve.ts";
+import { coverRequested } from "./posting.ts";
 import { type Ledger, type JobRow, screenOf } from "./ledger.ts";
 import { checkGates } from "./gates.ts";
 import { postingSignals } from "./legitimacy.ts";
@@ -342,27 +343,6 @@ export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], st
   const coverage = keywordCoverage(resumeText, docToText(pool), job, ctx.goal.keywords);
   const provenance = bulletProvenance(rendered.doc, pool, issues.map((i) => i.where));
 
-  let coverPath: string | undefined;
-  let coverText: string | undefined;
-  let removed: string[] = [];
-  let coverCheck: { hooks: string[]; problems: string[] } | undefined;
-  const coverMode = mode === "efficiency" ? cfg.coverLetter.efficiency : cfg.coverLetter.tailored;
-  let paragraphs: string[] | undefined;
-  if (coverMode === "generated") {
-    const letter = await writeCoverLetter(ctx.llm, pool, ctx.goal, job, resumeText, { review: cfg.coverLetter.review });
-    paragraphs = letter.paragraphs;
-    removed = letter.removed;
-    coverCheck = { hooks: letter.hooks, problems: letter.problems };
-    if (letter.problems.length) ctx.log(`  cover letter still generic after revision: ${letter.problems.join("; ")}`);
-  } else if (coverMode === "template" && existsSync(ctx.ws.coverTemplate)) {
-    paragraphs = templateCoverLetter(readFileSync(ctx.ws.coverTemplate, "utf8"), job, pool);
-  }
-  if (paragraphs) {
-    coverPath = join(dir, `${base}_Cover_Letter.pdf`);
-    await ctx.browser.renderCover(pool.contact, paragraphs, coverPath);
-    coverText = `${paragraphs.join("\n\n")}\n\nSincerely,\n${pool.contact.name}`;
-  }
-
   writeFileSync(join(dir, "job.md"), `# ${job.title}\n\n${job.company} | ${job.location}\n\n${job.url}\n\nApply: ${job.applyUrl}\n\n${job.description}\n`);
   writeFileSync(
     join(dir, "packet.json"),
@@ -372,12 +352,11 @@ export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], st
         mode,
         standard: standard?.name,
         plan,
-        guard: { revertedBullets: issues, removedCoverSentences: removed },
+        guard: { revertedBullets: issues, removedCoverSentences: [] },
         provenance,
         readability,
         keywords: coverage,
         postingFlags: job.flags,
-        cover: coverCheck,
         render: {
           fontPt: rendered.fontPt,
           fillRatio: Math.round(rendered.fillRatio * 100) / 100,
@@ -389,8 +368,40 @@ export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], st
       2,
     ),
   );
-  if (issues.length || removed.length) ctx.log(`  guard: reverted ${issues.length} bullet rewrite(s), removed ${removed.length} cover sentence(s)`);
-  return { dir, resumePath, resumeText, coverPath, coverText };
+  if (issues.length) ctx.log(`  guard: reverted ${issues.length} bullet rewrite(s)`);
+  const packet: Packet = { dir, resumePath, resumeText };
+  // Letters are written only for employers who ask; a form that requires one gets it when the form is read.
+  return coverRequested(job) ? addCoverLetter(ctx, job, packet, mode) : packet;
+}
+
+/** Writes the cover letter into a packet and records its checks in packet.json. */
+export async function addCoverLetter(ctx: Ctx, job: Job, packet: Packet, mode: Config["mode"]): Promise<Packet> {
+  const { pool, cfg } = ctx;
+  let removed: string[] = [];
+  let coverCheck: { hooks: string[]; problems: string[] } | undefined;
+  const coverMode = mode === "efficiency" ? cfg.coverLetter.efficiency : cfg.coverLetter.tailored;
+  let paragraphs: string[] | undefined;
+  if (coverMode === "generated") {
+    const letter = await writeCoverLetter(ctx.llm, pool, ctx.goal, job, packet.resumeText, { review: cfg.coverLetter.review });
+    paragraphs = letter.paragraphs;
+    removed = letter.removed;
+    coverCheck = { hooks: letter.hooks, problems: letter.problems };
+    if (letter.problems.length) ctx.log(`  cover letter still generic after revision: ${letter.problems.join("; ")}`);
+  } else if (coverMode === "template" && existsSync(ctx.ws.coverTemplate)) {
+    paragraphs = templateCoverLetter(readFileSync(ctx.ws.coverTemplate, "utf8"), job, pool);
+  }
+  if (!paragraphs) return packet;
+  const coverPath = join(packet.dir, `${safeFileName(pool.contact.name)}_Cover_Letter.pdf`);
+  await ctx.browser.renderCover(pool.contact, paragraphs, coverPath);
+  const meta = join(packet.dir, "packet.json");
+  if (existsSync(meta)) {
+    const data = JSON.parse(readFileSync(meta, "utf8"));
+    data.guard = { ...data.guard, removedCoverSentences: removed };
+    data.cover = coverCheck;
+    writeFileSync(meta, JSON.stringify(data, null, 2));
+  }
+  if (removed.length) ctx.log(`  guard: removed ${removed.length} cover sentence(s)`);
+  return { ...packet, coverPath, coverText: `${paragraphs.join("\n\n")}\n\nSincerely,\n${pool.contact.name}` };
 }
 
 /**
@@ -494,6 +505,7 @@ export async function processForm(
       return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}; documents in ${packet.dir}` };
     }
     const useModel = opts.mode === "tailored" || ctx.cfg.efficiency.answerQuestionsWithLlm;
+    if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode ?? ctx.cfg.mode);
     const resolutions = await resolveFields(fields, {
       pool: ctx.pool,
       bank: ctx.bank,

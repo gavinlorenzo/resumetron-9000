@@ -8,6 +8,7 @@ import { postingSignals, payTransparencyPlace } from "../src/legitimacy.ts";
 import { CLOSED_TEXT } from "../src/liveness.ts";
 import { Ledger } from "../src/ledger.ts";
 import { fitFrom } from "../src/match.ts";
+import { coverRequested } from "../src/posting.ts";
 import { Eligibility, type Job } from "../src/schema.ts";
 import { canonicalUrl } from "../src/util.ts";
 
@@ -281,4 +282,14 @@ test("option lists name things in full", async () => {
   assert.equal(matchOption("The University of Springfield", ["University of Springfield", "University of Springfield at Shelbyville"]), "University of Springfield");
   assert.equal(matchOption("Athens, GA", ["Athens, Georgia, United States", "Athens, Ohio, United States"]), "Athens, Georgia, United States");
   assert.equal(matchOption("Springfield, IL", ["Springfield, Illinois, United States", "Springfield, Missouri, United States"]), "Springfield, Illinois, United States");
+});
+
+test("a cover letter is requested only when the posting asks for one", () => {
+  const asks = (d: string) => coverRequested({ description: d });
+  assert.equal(asks("Please submit a resume and cover letter."), true);
+  assert.equal(asks("A letter of interest is encouraged."), true);
+  assert.equal(asks("We review every resume within a week."), false);
+  assert.equal(asks("Cover letter optional."), false);
+  assert.equal(asks("No cover letter needed. Apply with your resume."), false);
+  assert.equal(asks("A cover letter is not required."), false);
 });

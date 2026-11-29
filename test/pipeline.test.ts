@@ -58,7 +58,7 @@ function makeCtx(over: { submit: "review" | "auto"; maxPerRun?: number; answers?
     quota: { maxPerRun: over.maxPerRun ?? 5, minDelaySeconds: 0 },
   });
   const jobs = [
-    job(1, "Policy Analyst"),
+    job(1, "Policy Analyst", { description: "Research local government policy, write briefing memos, and support community engagement programs. Please include a cover letter." }),
     job(2, "Program Coordinator, Community Engagement"),
     job(3, "Senior Director of Policy"), // excluded by title
     job(4, "Software Engineer"), // excluded by title
@@ -106,13 +106,15 @@ test("auto mode: filters, tailors, fills, submits, and records the result", asyn
   assert.equal(tally.submitted, 2);
   assert.equal(board.submissions.length - before, 2);
 
-  const posted = board.submissions.at(-1)!;
+  // Only the posting that asked for a cover letter gets one; the other form's optional upload stays empty.
+  const both = board.submissions.slice(before);
+  assert.equal(both.filter((b) => /filename="Jordan_Rivera_Cover_Letter\.pdf"/.test(b)).length, 1);
+  const posted = both.find((b) => /filename="Jordan_Rivera_Cover_Letter\.pdf"/.test(b))!;
   assert.match(posted, /name="first_name"\r\n\r\nJordan/);
   assert.match(posted, /name="email"\r\n\r\njordan\.rivera@example\.com/);
   assert.match(posted, /name="auth"\r\n\r\nYes/);
   assert.match(posted, /name="sponsor"\r\n\r\nno/);
   assert.match(posted, /filename="Jordan_Rivera_Resume\.pdf"/);
-  assert.match(posted, /filename="Jordan_Rivera_Cover_Letter\.pdf"/);
   assert.match(posted, /name="website_hp"\r\n\r\n\r\n/, "honeypot stays empty");
   assert.doesNotMatch(posted, /name="gender"\r\n\r\n\w/, "optional demographic question left blank");
 
@@ -124,7 +126,7 @@ test("auto mode: filters, tailors, fills, submits, and records the result", asyn
   assert.doesNotMatch(formPrompts, /authorized|sponsorship|Gender|privacy/i);
 
   // The fabricated cover letter sentence was removed before rendering.
-  const sub = ledger.byStatus("submitted")[0];
+  const sub = ledger.byStatus("submitted").find((r) => r.id === "job1")!;
   const packet = JSON.parse(readFileSync(join(sub.packet_dir!, "packet.json"), "utf8"));
   assert.equal(packet.guard.removedCoverSentences.length, 1);
   assert.match(packet.guard.removedCoverSentences[0], /Pulitzer/);

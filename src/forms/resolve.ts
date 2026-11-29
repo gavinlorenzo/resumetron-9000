@@ -2,6 +2,7 @@ import { z } from "zod";
 import { checkProse } from "../guard.ts";
 import { type Llm, completeJson } from "../llm/index.ts";
 import type { AnswerBank, Job, Pool } from "../schema.ts";
+import { coverRequested } from "../posting.ts";
 import { normalize } from "../util.ts";
 import type { FormField } from "./extract.ts";
 
@@ -228,6 +229,10 @@ const missing = (field: FormField, reason: string): Resolution => {
   return field.required ? { field, status: "needs_human", reason } : { field, status: "skip", reason };
 };
 
+/** A form's cover letter upload or text box. */
+export const isCoverField = (f: Pick<FormField, "kind" | "label">) =>
+  (f.kind === "file" && /cover/i.test(f.label)) || (f.kind === "textarea" && /cover letter/i.test(f.label));
+
 /** Decides every field's value and where it came from, without touching the page. */
 export async function resolveFields(fields: FormField[], inp: ResolveInputs): Promise<Resolution[]> {
   const out: Resolution[] = [];
@@ -235,6 +240,10 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
 
   for (const f of fields) {
     const label = f.label;
+    if (isCoverField(f) && !f.required && !coverRequested(inp.job)) {
+      out.push({ field: f, status: "skip", reason: "cover letter not requested" });
+      continue;
+    }
     if (f.kind === "file") {
       if (/cover/i.test(label)) {
         out.push(inp.coverPath ? { field: f, status: "fill", value: inp.coverPath, source: "file" } : missing(f, "no cover letter prepared"));
