@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 const TASK = "Resumetron9000";
 const MARK = "# resumetron-9000";
 
-export interface ScheduleSpec {
+interface ScheduleSpec {
   /** Run every N hours, or once a day at `at`. */
   everyHours?: number;
   at?: string; // HH:MM
@@ -12,7 +12,7 @@ export interface ScheduleSpec {
 }
 
 /** The command a scheduler should run: this same Node binary and CLI entry point. */
-export function runCommand(spec: ScheduleSpec): string {
+function runCommand(spec: ScheduleSpec): string {
   const cli = resolve(process.argv[1]);
   const flags = cli.endsWith(".ts") ? "--disable-warning=ExperimentalWarning " : "";
   const home = spec.home ? ` --home "${resolve(spec.home)}"` : "";

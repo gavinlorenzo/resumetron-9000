@@ -15,7 +15,7 @@ export interface GuardIssue {
  * "$2.3M" and "2,300,000 dollars" are the same money; "$2.3M" and "$2.3B" are not;
  * "40%" and "40 accounts" are different claims.
  */
-export interface Quantity {
+interface Quantity {
   kind: "money" | "pct" | "mult" | "num";
   value: number;
   raw: string;
@@ -69,11 +69,6 @@ export function quantities(text: string): Quantity[] {
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
-/** Keys like "money:2300000" or "pct:40": one per number, so sets of them compare meaning, not spelling. */
-export function numbersIn(text: string): Set<string> {
-  return new Set(quantities(text).map((q) => `${q.kind}:${q.value}`));
-}
-
 /** Whether a source number supports a number in the rewrite. */
 function supports(src: Quantity, q: Quantity): boolean {
   if (src.value !== q.value) return false;
@@ -124,7 +119,7 @@ const clean = (raw: string) => raw.replace(/['’]s\b.*$/, "").replace(/^[^\w+#.
  * with internal or all capitals (PowerBI, AWS), and known tools anywhere: names of
  * organizations, tools, places, and credentials.
  */
-export function namesIn(text: string): Set<string> {
+function namesIn(text: string): Set<string> {
   const out = new Set<string>();
   const sentences = text.split(/(?<=[.!?:;])\s+|\n+|\s+[-|]\s+/);
   for (const sentence of sentences) {
@@ -202,7 +197,7 @@ function scopeWords(text: string): Set<string> {
 
 // ---------------- checks ----------------
 
-export const MAX_NOVELTY = 0.65;
+const MAX_NOVELTY = 0.65;
 
 /**
  * Checks a reworded bullet against its source. `context` is the surrounding entry

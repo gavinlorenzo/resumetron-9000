@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 
-export type FieldKind =
+type FieldKind =
   | "text" | "email" | "tel" | "url" | "number" | "date" | "textarea"
   | "select" | "radio" | "checkbox" | "checkbox-group" | "file" | "combobox"
   /** A search-and-pick input (Workday's prompts): type, then choose from what the site offers. */

@@ -79,7 +79,7 @@ const ScreenReply = z.object({
   track: z.number().nullable().optional(),
 });
 
-export type Weights = Config["matching"]["weights"];
+type Weights = Config["matching"]["weights"];
 
 /** The fit score, computed here from the model's factor ratings and your weights, never taken from the model whole. */
 export function fitFrom(factors: Record<keyof Weights, number>, w: Weights): number {
@@ -88,7 +88,7 @@ export function fitFrom(factors: Record<keyof Weights, number>, w: Weights): num
   return Math.round((sum / total) * 100);
 }
 
-export interface Screen {
+interface Screen {
   fit: number;
   factors?: Record<string, number>;
   dealbreaker: boolean;

@@ -188,7 +188,7 @@ const REJECTION = /\b(unfortunately|not (be )?moving forward|decided (to|not to)
 const OFFER = /\b(offer letter|pleased to offer|extend (you )?an offer|formal offer)\b/i;
 const ACK = /\b(received your application|thank(s| you) for (applying|your application|your interest)|application (has been )?(received|submitted))\b/i;
 
-export type ReplyKind = Exclude<Outcome, "none"> | "unclear";
+type ReplyKind = Exclude<Outcome, "none"> | "unclear";
 
 /** Classifies a reply by its wording. "unclear" goes to the model, if one is available. */
 export function classifyReply(subject: string, text: string): ReplyKind {
@@ -210,7 +210,7 @@ export function classifyReply(subject: string, text: string): ReplyKind {
 const domainOf = (addr: string) => addr.split("@")[1]?.toLowerCase() ?? "";
 
 /** Which application a message is about, if any: a reply to our email, or a named company plus a hiring context. */
-export function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentApplication; by: string } | null {
+function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentApplication; by: string } | null {
   const byThread = apps.find((a) => a.email_msg_id && m.inReplyTo.includes(a.email_msg_id));
   if (byThread) return { app: byThread, by: "thread" };
   const hay = ` ${normalize(`${m.subject} ${m.text.slice(0, 3000)} ${domainOf(m.from).replace(/\./g, " ")}`)} `;
@@ -229,7 +229,7 @@ export function matchReply(m: InboundMessage, apps: SentApplication[]): { app: S
 const Classified = z.object({ kind: z.enum(["acknowledged", "rejected", "interview", "offer", "other"]) });
 
 /** From headers alone: could this be about one of the applications? Only these bodies are downloaded. */
-export function worthReading(m: InboundMessage, apps: SentApplication[]): boolean {
+function worthReading(m: InboundMessage, apps: SentApplication[]): boolean {
   if (apps.some((a) => a.email_msg_id && m.inReplyTo.includes(a.email_msg_id))) return true;
   if (ATS_SENDERS.test(m.from)) return true;
   const hay = ` ${normalize(`${m.subject} ${domainOf(m.from).replace(/\./g, " ")}`)} `;

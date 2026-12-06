@@ -6,7 +6,7 @@ import { extractFields } from "./forms/extract.ts";
 import type { Page } from "playwright";
 import { fillForm, readOutcome, submitForm } from "./forms/fill.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
-import { type Resolution, isCoverField, resolveFields } from "./forms/resolve.ts";
+import { type AnswerSource, type Resolution, type ResolveInputs, isCoverField, resolveFields } from "./forms/resolve.ts";
 import { coverRequested } from "./posting.ts";
 import { type Ledger, type JobRow, employerForm, screenOf } from "./ledger.ts";
 import { checkGates } from "./gates.ts";
@@ -15,7 +15,7 @@ import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { goalKeywords, goalTargets, hardFilter, pickStandard, relevance, screenJob } from "./match.ts";
 import { compose, docToText } from "./resume/compose.ts";
 import { type CampaignCtx, applyPlan, discoverBoards, gather, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
-import { type AnswerBank, type Goal, type Job, type Pool, type ResumeDoc, type Standard, TailorPlan } from "./schema.ts";
+import { type AnswerBank, type Goal, type Job, type Pool, type ResumeDoc, type Standard, TailorPlan, bullets } from "./schema.ts";
 import { checkReadability, keywordCoverage, pdfText } from "./resume/verify.ts";
 import { type SourceSet, isBreezyUrl, liveSources } from "./sources.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
@@ -40,12 +40,12 @@ export interface Ctx {
   mailbox?: Mailbox;
 }
 
-export interface RunOptions {
+interface RunOptions {
   dryRun?: boolean;
   mode?: Config["mode"];
 }
 
-export interface Packet {
+interface Packet {
   dir: string;
   resumePath: string;
   resumeText: string;
@@ -114,6 +114,16 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
 
   // 2. Free filters on everything not yet judged. Broad campaigns rank instead of rejecting on keywords.
   const broad = goal.breadth === "broad";
+  const minFit = broad ? cfg.matching.minFitBroad : cfg.matching.minFit;
+  /** Rejects a job whose posting has closed; returns why, or undefined while it's open. */
+  const rejectIfClosed = async (job: Job): Promise<string | undefined> => {
+    if (!cfg.matching.checkLiveness || !camp.sources.alive) return undefined;
+    const live = await camp.sources.alive(job);
+    if (live.state !== "closed") return undefined;
+    ledger.setStatus(job.id, "rejected", { reason: `closed: ${live.detail}` });
+    bump("closed");
+    return live.detail;
+  };
   const exclusions = ledger.exclusions();
   // A broad campaign also scores a title against the search that found it. Scoring against every
   // search at once let any shared word reach the top score, so the screening order meant nothing.
@@ -185,7 +195,6 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     }
   } else {
     const candidate = docToText(ctx.pool);
-    const minFit = broad ? cfg.matching.minFitBroad : cfg.matching.minFit;
     const liveTracks = ledger.tracks("proposed", "active", "cemented");
     let screened = 0;
     for (const row of pending) {
@@ -199,14 +208,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
         ledger.setStatus(row.id, "rejected", { reason: "expired while waiting" });
         continue;
       }
-      if (cfg.matching.checkLiveness && camp.sources.alive) {
-        const live = await camp.sources.alive(job);
-        if (live.state === "closed") {
-          ledger.setStatus(row.id, "rejected", { reason: `closed: ${live.detail}` });
-          bump("closed");
-          continue;
-        }
-      }
+      if (await rejectIfClosed(job)) continue;
       try {
         const known = screenOf(row);
         const notes = [
@@ -238,7 +240,6 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
         log(`  screening ${job.company} / ${job.title} failed: ${errorMessage(e)}`);
       }
     }
-    picks.sort((a, b) => (b.row.fit ?? 0) - (a.row.fit ?? 0));
   }
 
   // A good match from an aggregator means the employer may have a board worth reading in full,
@@ -256,15 +257,14 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     // Handed-off jobs whose employer form was just found go out in this run, not the next one.
     if (mode === "tailored") {
       const have = new Set(picks.map((p) => p.job.id));
-      const minFit = broad ? cfg.matching.minFitBroad : cfg.matching.minFit;
       for (const row of ledger.byStatus("matched")) {
         if (have.has(row.id) || !row.reason?.startsWith("screened") || (row.fit ?? 0) < minFit) continue;
         const job = ledger.job(row);
         if (employerForm(job)) picks.push({ row, job });
       }
-      picks.sort((a, b) => (b.row.fit ?? 0) - (a.row.fit ?? 0));
     }
   }
+  if (mode === "tailored") picks.sort((a, b) => (b.row.fit ?? 0) - (a.row.fit ?? 0));
 
   // 3. Prepare and apply within quota: each strategy track gets its share of today's slots,
   // best fit first within a track; slots a track can't use go to the best remaining jobs.
@@ -282,14 +282,10 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     if (ledger.get(p.job.id)?.status !== "matched") continue; // a lookup may have skipped it
     if (ledger.companyCount30d(p.job.company) >= cfg.quota.maxPerCompanyPer30Days) continue;
     log(`\n> ${p.job.company} | ${p.job.title}  (fit ${p.row.fit ?? "?"})`);
-    if (cfg.matching.checkLiveness && camp.sources.alive) {
-      const live = await camp.sources.alive(p.job);
-      if (live.state === "closed") {
-        ledger.setStatus(p.job.id, "rejected", { reason: `closed: ${live.detail}` });
-        log(`  closed: ${live.detail}`);
-        bump("closed");
-        continue;
-      }
+    const closed = await rejectIfClosed(p.job);
+    if (closed) {
+      log(`  closed: ${closed}`);
+      continue;
     }
     try {
       const packet = await preparePacket(ctx, p.job, mode, p.standard);
@@ -357,10 +353,7 @@ function orderByStrategy<P extends { row: JobRow }>(ctx: Ctx, picks: P[], room: 
 
 /** Bullet tags from the pool: the vocabulary a broad search scores postings against. */
 function poolTags(pool: Pool): string[] {
-  const tags = new Set<string>();
-  for (const s of pool.sections)
-    if (s.type === "experience") for (const e of s.entries) for (const r of e.roles) for (const b of r.bullets) b.tags.forEach((t) => tags.add(t));
-  return [...tags].slice(0, 40);
+  return [...new Set([...bullets(pool)].flatMap((b) => b.bullet.tags))].slice(0, 40);
 }
 
 /** Builds the resume, cover letter, and notes for one job in its own folder. */
@@ -421,7 +414,7 @@ export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], st
 }
 
 /** Writes the cover letter into a packet and records its checks in packet.json. */
-export async function addCoverLetter(ctx: Ctx, job: Job, packet: Packet, mode: Config["mode"]): Promise<Packet> {
+async function addCoverLetter(ctx: Ctx, job: Job, packet: Packet, mode: Config["mode"]): Promise<Packet> {
   const { pool, cfg } = ctx;
   let removed: string[] = [];
   let coverCheck: { hooks: string[]; problems: string[] } | undefined;
@@ -455,47 +448,72 @@ export async function addCoverLetter(ctx: Ctx, job: Job, packet: Packet, mode: C
  * the tailor and passed every guard check), or "reverted" (the tailor's change failed a check,
  * so your wording was used).
  */
-export function bulletProvenance(doc: ResumeDoc, pool: Pool, reverted: string[]): { id: string; label: "yours" | "reworded" | "reverted"; text: string }[] {
-  const original = new Map<string, string>();
-  for (const s of pool.sections) if (s.type === "experience") for (const e of s.entries) for (const r of e.roles) for (const b of r.bullets) original.set(b.id, b.text);
-  const out: { id: string; label: "yours" | "reworded" | "reverted"; text: string }[] = [];
-  for (const s of doc.sections) {
-    if (s.type !== "experience") continue;
-    for (const e of s.entries)
-      for (const r of e.roles)
-        for (const b of r.bullets) {
-          const label = reverted.includes(b.id) ? "reverted" : b.text === original.get(b.id) ? "yours" : "reworded";
-          out.push({ id: b.id, label, text: b.text });
-        }
-  }
-  return out;
+function bulletProvenance(doc: ResumeDoc, pool: Pool, reverted: string[]): { id: string; label: "yours" | "reworded" | "reverted"; text: string }[] {
+  const original = new Map([...bullets(pool)].map(({ bullet: b }) => [b.id, b.text]));
+  return [...bullets(doc)].map(({ bullet: b }) => ({
+    id: b.id,
+    label: reverted.includes(b.id) ? "reverted" : b.text === original.get(b.id) ? "yours" : "reworded",
+    text: b.text,
+  }));
+}
+
+/** One form field as saved in a packet's fields.json. */
+export type FieldRecord = { label: string; kind: string; required: boolean; options?: string[] } & (
+  | { status: "fill"; source: AnswerSource; value: string | string[] }
+  | { status: "skip" | "needs_human"; reason: string }
+);
+
+/** A packet's fields.json: the documents' text as sent and every field's answer. */
+export interface FieldsFile {
+  resumeText: string;
+  coverText?: string;
+  fields: FieldRecord[];
+}
+
+export function readFields(dir: string): FieldsFile | undefined {
+  const path = join(dir, "fields.json");
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as FieldsFile) : undefined;
 }
 
 export function packetFor(dir: string, contactName: string): Packet {
   const base = safeFileName(contactName);
   const coverPath = join(dir, `${base}_Cover_Letter.pdf`);
-  const fieldsPath = join(dir, "fields.json");
-  const saved = existsSync(fieldsPath) ? JSON.parse(readFileSync(fieldsPath, "utf8")) : {};
+  const saved = readFields(dir);
   return {
     dir,
     resumePath: join(dir, `${base}_Resume.pdf`),
-    resumeText: saved.resumeText ?? "",
+    resumeText: saved?.resumeText ?? "",
     coverPath: existsSync(coverPath) ? coverPath : undefined,
-    coverText: saved.coverText,
+    coverText: saved?.coverText,
   };
 }
 
 /** Values chosen on a previous pass, so approval never re-asks the model. */
 function savedAnswers(dir: string): Record<string, string | string[]> {
-  const path = join(dir, "fields.json");
-  if (!existsSync(path)) return {};
-  const data = JSON.parse(readFileSync(path, "utf8"));
   const out: Record<string, string | string[]> = {};
-  for (const f of data.fields ?? []) if (f.status === "fill" && f.source !== "file" && f.value !== undefined) out[f.label] = f.value;
+  for (const f of readFields(dir)?.fields ?? []) if (f.status === "fill" && f.source !== "file") out[f.label] = f.value;
   return out;
 }
 
-export interface FormResult {
+/** What resolving a form's fields needs. The model answers only in tailored mode, or when efficiency mode allows it. */
+function resolveInputs(ctx: Ctx, job: Job, packet: Packet, mode: Config["mode"]): ResolveInputs {
+  return {
+    pool: ctx.pool, bank: ctx.bank, job, resumePath: packet.resumePath, coverPath: packet.coverPath, coverText: packet.coverText,
+    resumeText: packet.resumeText, saved: savedAnswers(packet.dir),
+    llm: mode === "tailored" || ctx.cfg.efficiency.answerQuestionsWithLlm ? ctx.llm : undefined,
+  };
+}
+
+const needsHuman = (r: Resolution): r is Resolution & { status: "needs_human" } => r.status === "needs_human";
+
+const needYou = (unresolved: { field: { label: string }; reason: string }[], failed: string[]) => {
+  const list = [...unresolved.map((r) => `${r.field.label} (${r.reason})`), ...failed.map((l) => `${l} (could not be filled)`)];
+  return `${list.length} field(s) need you: ${list.join("; ")}`;
+};
+
+const screenshotForm = (page: Page, packet: Packet) => page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
+
+interface FormResult {
   status: "ready" | "needs_human" | "submitted" | "unconfirmed" | "failed";
   detail: string;
 }
@@ -550,39 +568,25 @@ export async function processForm(
     if (fields.length < 2 || !hasIdentity) {
       return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}; documents in ${packet.dir}` };
     }
-    const useModel = opts.mode === "tailored" || ctx.cfg.efficiency.answerQuestionsWithLlm;
-    if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode ?? ctx.cfg.mode);
-    const resolutions = await resolveFields(fields, {
-      pool: ctx.pool,
-      bank: ctx.bank,
-      job,
-      resumePath: packet.resumePath,
-      coverPath: packet.coverPath,
-      coverText: packet.coverText,
-      resumeText: packet.resumeText,
-      saved: savedAnswers(packet.dir),
-      llm: useModel ? ctx.llm : undefined,
-    });
+    if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode);
+    const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, opts.mode));
     writeFields(packet, resolutions);
-    const unresolved = resolutions.filter((r) => r.status === "needs_human");
+    const unresolved = resolutions.filter(needsHuman);
     const failed = await fillForm(page, resolutions);
     if (isBreezyUrl(job.applyUrl)) {
       // Breezy turns the uploaded resume into guessed history entries: wait for it, delete them,
       // and put back anything its parser wrote over.
       const parse = await clearBreezyParse(page);
       if (!parse.uploaded) {
-        await page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
+        await screenshotForm(page, packet);
         return { status: "needs_human", detail: `the resume upload didn't finish on Breezy; documents in ${packet.dir}` };
       }
       failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
     }
-    await page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
+    await screenshotForm(page, packet);
 
-    if (unresolved.length || failed.length) {
-      const list = [...unresolved.map((r) => `${r.field.label} (${r.reason})`), ...failed.map((l) => `${l} (could not be filled)`)];
-      return { status: "needs_human", detail: `${list.length} field(s) need you: ${list.join("; ")}` };
-    }
-    if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${resolutions.filter((r) => r.source === "llm").length} model-written answer(s) to review` };
+    if (unresolved.length || failed.length) return { status: "needs_human", detail: needYou(unresolved, failed) };
+    if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${resolutions.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review` };
 
     const sent = await submitForm(page);
     await keepProof(page, packet, sent);
@@ -619,7 +623,6 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
   }
   ctx.log(`  workday: ${say(entry.detail)}`);
 
-  const useModel = ctx.cfg.mode === "tailored" || ctx.cfg.efficiency.answerQuestionsWithLlm;
   const all: Resolution[] = [];
   const answered: { label: string; value: string }[] = [];
   let resumeAttached = false;
@@ -644,24 +647,20 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
     if (/\breview\b/i.test(name)) break;
     if (how !== "check" && !resumeAttached && (await page.locator(SEL.resumeInput).count())) resumeAttached = await attachResume(page, packet.resumePath);
     const fields = (await extractFields(page)).filter((f) => f.kind !== "file");
-    const resolutions = await resolveFields(fields, {
-      pool: ctx.pool, bank: ctx.bank, job, resumePath: packet.resumePath, coverPath: packet.coverPath, coverText: packet.coverText,
-      resumeText: packet.resumeText, saved: savedAnswers(packet.dir), llm: useModel ? ctx.llm : undefined,
-    });
+    const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, ctx.cfg.mode));
     all.push(...resolutions.filter((r) => !all.some((a) => a.field.label === r.field.label)));
-    const unresolved = resolutions.filter((r) => r.status === "needs_human");
+    const unresolved = resolutions.filter(needsHuman);
     if (how === "check") {
       writeFields(packet, all);
       if (unresolved.length) return { status: "needs_human", detail: `Workday page "${name}": ${unresolved.map((r) => `${r.field.label} (${r.reason})`).join("; ")}` };
       return { status: "ready", detail: `Workday: ${say(entry.detail)}; page 1 ("${name}") is answerable. \`apply\` fills every page and stops at Review if anything's missing` };
     }
     const failed = await fillForm(page, resolutions);
-    for (const r of resolutions) if (r.status === "fill" && r.value !== undefined) answered.push({ label: r.field.label, value: Array.isArray(r.value) ? r.value.join(", ") : String(r.value) });
+    for (const r of resolutions) if (r.status === "fill") answered.push({ label: r.field.label, value: Array.isArray(r.value) ? r.value.join(", ") : String(r.value) });
     if (unresolved.length || failed.length) {
       writeFields(packet, all);
-      await page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
-      const list = [...unresolved.map((r) => `${r.field.label} (${r.reason})`), ...failed.map((l) => `${l} (could not be filled)`)];
-      return { status: "needs_human", detail: `Workday page "${name}": ${list.length} field(s) need you: ${list.join("; ")}` };
+      await screenshotForm(page, packet);
+      return { status: "needs_human", detail: `Workday page "${name}": ${needYou(unresolved, failed)}` };
     }
     if (!(await advance(page))) {
       if (await page.locator(SEL.next.join(",")).filter({ hasText: /submit/i }).count()) break; // on Review
@@ -670,7 +669,7 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
     }
   }
   writeFields(packet, all);
-  await page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
+  await screenshotForm(page, packet);
   if (!resumeAttached) return { status: "needs_human", detail: `walked ${pages} Workday pages, but the resume upload didn't take${handoff}` };
   const review = await page.locator("body").innerText().catch(() => "");
   const omitted = reviewOmissions(review, answered);
@@ -688,7 +687,7 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
 }
 
 /** Polls the inbox for Workday's verification email; returns its link, or null when time's up. */
-export function workdayLinkReader(mailbox: Mailbox, waitSeconds: number) {
+function workdayLinkReader(mailbox: Mailbox, waitSeconds: number) {
   return async (since: Date): Promise<string | null> => {
     const until = Date.now() + waitSeconds * 1000;
     let after = 0;
@@ -716,27 +715,15 @@ async function keepProof(page: Page, packet: Packet, sent: { outcome: string; de
 }
 
 function writeFields(packet: Packet, resolutions: Resolution[]): void {
-  writeFileSync(
-    join(packet.dir, "fields.json"),
-    JSON.stringify(
-      {
-        resumeText: packet.resumeText,
-        coverText: packet.coverText,
-        fields: resolutions.map((r) => ({
-          label: r.field.label,
-          kind: r.field.kind,
-          required: r.field.required,
-          options: r.field.options.length ? r.field.options : undefined,
-          status: r.status,
-          source: r.source,
-          value: r.value,
-          reason: r.reason,
-        })),
-      },
-      null,
-      2,
-    ),
-  );
+  const file: FieldsFile = {
+    resumeText: packet.resumeText,
+    coverText: packet.coverText,
+    fields: resolutions.map((r) => {
+      const base = { label: r.field.label, kind: r.field.kind, required: r.field.required, options: r.field.options.length ? r.field.options : undefined };
+      return r.status === "fill" ? { ...base, status: r.status, source: r.source, value: r.value } : { ...base, status: r.status, reason: r.reason };
+    }),
+  };
+  writeFileSync(join(packet.dir, "fields.json"), JSON.stringify(file, null, 2));
 }
 
 /** Tailors a plan for a role family instead of a single posting, for efficiency mode. */

@@ -16,7 +16,7 @@ export function wilson(k: number, n: number, z = 1.96): [number, number] {
   return [Math.max(0, (c - m) / d), Math.min(1, (c + m) / d)];
 }
 
-export interface RateRow {
+interface RateRow {
   key: string;
   sent: number;
   interviews: number;

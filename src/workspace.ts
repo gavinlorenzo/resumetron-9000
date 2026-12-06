@@ -35,7 +35,7 @@ export function workspaceAt(home?: string): Workspace {
   };
 }
 
-export function readYaml<S extends z.ZodType>(path: string, schema: S, hint: string): z.output<S> {
+function readYaml<S extends z.ZodType>(path: string, schema: S, hint: string): z.output<S> {
   if (!existsSync(path)) throw new Error(`${path} does not exist. ${hint}`);
   try {
     return schema.parse(YAML.parse(readFileSync(path, "utf8")) ?? {});

@@ -6,13 +6,13 @@ import type { Eligibility, Job } from "./schema.ts";
 // eligibility (goal.yaml) says they lack. When their side is unknown, the requirement is
 // noted for screening instead. Every decision keeps the sentence it came from.
 
-export interface GateHit {
+interface GateHit {
   gate: "sponsorship" | "citizenship" | "clearance" | "years" | "degree" | "language";
   quote: string;
   detail: string;
 }
 
-export interface GateResult {
+interface GateResult {
   reject: GateHit | null;
   /** Requirements found that the seeker's eligibility doesn't settle. */
   unknown: GateHit[];

@@ -8,7 +8,7 @@ const CONTENT_WIDTH_PX = 720;
 const CONTENT_HEIGHT_PX = 960;
 const FONT_STEPS = [11, 10.5, 10];
 
-export interface BrowserOptions {
+interface BrowserOptions {
   headless: boolean;
   channel?: string;
 }

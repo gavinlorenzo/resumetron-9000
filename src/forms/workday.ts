@@ -51,7 +51,7 @@ const bodyText = async (page: Page) => ((await page.locator("body").innerText({ 
  * Clicks a Workday control. Workday lays a transparent `click_filter` div over each real button
  * and that overlay takes the click, so a plain click can time out; the overlay is clicked instead.
  */
-export async function clickIfPresent(page: Page, selector: string, timeoutMs = 8000): Promise<boolean> {
+async function clickIfPresent(page: Page, selector: string, timeoutMs = 8000): Promise<boolean> {
   const loc = page.locator(selector).first();
   if (!(await loc.waitFor({ state: "visible", timeout: timeoutMs }).then(() => true, () => false))) return false;
   try {
@@ -106,7 +106,7 @@ export async function stepName(page: Page): Promise<string> {
 }
 
 /** The account gate is step 1 of the wizard on many tenants; only a non-account step is the form. */
-export async function atForm(page: Page): Promise<boolean> {
+async function atForm(page: Page): Promise<boolean> {
   if (new URL(page.url()).pathname.split("/").some((s) => s.toLowerCase() === "login")) return false;
   if (await atGate(page)) return false;
   const step = await stepName(page);
@@ -115,17 +115,17 @@ export async function atForm(page: Page): Promise<boolean> {
   return false;
 }
 
-export async function atGate(page: Page): Promise<boolean> {
+async function atGate(page: Page): Promise<boolean> {
   for (const sel of [SEL.password, SEL.signInWithEmail, SEL.googleSignIn, SEL.email]) if (await visible(page, sel)) return true;
   return false;
 }
 
-export interface WorkdayAccount {
+interface WorkdayAccount {
   email: string;
   password: string;
 }
 
-export interface EntryOptions {
+interface EntryOptions {
   account?: WorkdayAccount;
   /** Registering an account on this employer's tenant is allowed. */
   allowCreate: boolean;
@@ -135,7 +135,7 @@ export interface EntryOptions {
   onCreated?: (tenant: string) => void;
 }
 
-export interface EntryResult {
+interface EntryResult {
   reached: "form" | "gate" | "closed" | "blocked";
   detail: string;
 }
@@ -287,7 +287,7 @@ async function verifyThenSignIn(page: Page, a: WorkdayAccount, awaitLink: (since
   return s.ok ? { reached: "form", detail: `verified your ${tenant} account and signed in` } : { reached: "gate", detail: `verified the account, but signing in didn't complete (${s.detail})` };
 }
 
-export function isVerificationLink(link: string): boolean {
+function isVerificationLink(link: string): boolean {
   try {
     const u = new URL(link);
     return u.protocol === "https:" && !u.username && !u.password && /(^|\.)myworkday(jobs|site)?\.com$/i.test(u.hostname);

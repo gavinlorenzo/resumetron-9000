@@ -4,7 +4,7 @@ import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import { BrowserHost } from "./browser.ts";
-import { type ExclusionKind, Ledger, type Outcome, screenOf } from "./ledger.ts";
+import { type ExclusionKind, Ledger, type Outcome, SENT, screenOf } from "./ledger.ts";
 import { quantities } from "./guard.ts";
 import { importConnections, knownAt, networkCompanies } from "./network.ts";
 import { draftFollowup, draftStories, draftThanks, dueFollowups, emailTarget, followupsFor, markSent, prepPack } from "./aftercare.ts";
@@ -15,18 +15,18 @@ import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
 import { createLlm, metered } from "./llm/index.ts";
 import { importPool, interview, readSource } from "./onboard.ts";
-import { type Ctx, buildStandardPlan, packetFor, preparePacket, processForm, run } from "./pipeline.ts";
+import { type Ctx, type FieldsFile, buildStandardPlan, packetFor, preparePacket, processForm, readFields, run } from "./pipeline.ts";
 import { compose, docToText, identityPlan } from "./resume/compose.ts";
 import { removeSchedule, describeSchedule, installSchedule } from "./schedule.ts";
 import type { Job } from "./schema.ts";
 import { ATS_NAMES, type Ats, FILLABLE, boardFromUrl, checkBoard, searchSources } from "./sources.ts";
 import { checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
-import { errorMessage, htmlToText, safeFileName, shortHash } from "./util.ts";
+import { errorMessage, safeFileName, shortHash } from "./util.ts";
 import {
   type Workspace, initWorkspace, loadAnswers, loadConfig, loadGoal, loadPool, loadStandards, loadStories, workspaceAt, writeYaml,
 } from "./workspace.ts";
-import { AnswerBank, Goal } from "./schema.ts";
+import { AnswerBank, Goal, bullets } from "./schema.ts";
 
 const log = (s: string) => console.log(s);
 const program = new Command()
@@ -39,6 +39,16 @@ const ws = (): Workspace => workspaceAt(program.opts().home);
 function llmFor(w: Workspace, ledger: Ledger) {
   const cfg = loadConfig(w);
   return metered(createLlm(cfg.provider), cfg.quota.maxTokensPerRun, (p, u) => ledger.recordUsage(p, u));
+}
+
+/** Opens the ledger for one command and closes it afterwards. */
+async function withLedger<T>(fn: (ledger: Ledger) => T | Promise<T>, w = ws()): Promise<T> {
+  const ledger = new Ledger(w.ledger);
+  try {
+    return await fn(ledger);
+  } finally {
+    ledger.close();
+  }
 }
 
 /** Loads everything a pipeline command needs and tears it down afterwards. */
@@ -92,8 +102,7 @@ program
   .option("--replace", "rebuild the pool from these files instead of merging into it")
   .action(async (files: string[], o) => {
     const w = ws();
-    const ledger = new Ledger(w.ledger);
-    try {
+    return withLedger(async (ledger) => {
       const sources = [];
       for (const f of files) sources.push({ name: basename(f), text: await readSource(f) });
       const existing = !o.replace && existsSync(w.pool) ? loadPool(w) : undefined;
@@ -101,13 +110,10 @@ program
       const { pool, dropped } = await importPool(llmFor(w, ledger), sources, existing);
       if (existsSync(w.pool)) copyFileSync(w.pool, `${w.pool}.bak`);
       writeYaml(w.pool, pool);
-      const bullets = pool.sections.flatMap((s) => (s.type === "experience" ? s.entries.flatMap((e) => e.roles.flatMap((r) => r.bullets)) : []));
-      log(`Wrote ${w.pool}: ${pool.sections.length} sections, ${bullets.length} bullets, ${pool.facts.length} facts.`);
+      log(`Wrote ${w.pool}: ${pool.sections.length} sections, ${[...bullets(pool)].length} bullets, ${pool.facts.length} facts.`);
       for (const d of dropped) log(`  dropped (unverifiable): ${d}`);
       log("Read it over: it's the only source of truth the tailor uses.");
-    } finally {
-      ledger.close();
-    }
+    }, w);
   });
 
 program
@@ -148,19 +154,14 @@ program
     try {
       log("For each bullet: what was the scale or the result, in your own words? A count, a size, a before/after, a frequency.");
       log("Only what's true and you'd stand behind in an interview. Enter skips one, q stops.\n");
-      outer: for (const s of pool.sections) {
-        if (s.type !== "experience") continue;
-        for (const e of s.entries)
-          for (const r of e.roles)
-            for (const b of r.bullets) {
-              if (b.metric || quantities(b.text).length) continue;
-              if (asked++ >= Number(o.n)) break outer;
-              const a = (await rl.question(`${e.org} | ${r.title}\n  - ${b.text}\n> `)).trim();
-              if (/^q(uit)?$/i.test(a)) break outer;
-              if (!a) continue;
-              b.metric = a;
-              saved++;
-            }
+      for (const { entry: e, role: r, bullet: b } of bullets(pool)) {
+        if (b.metric || quantities(b.text).length) continue;
+        if (asked++ >= Number(o.n)) break;
+        const a = (await rl.question(`${e.org} | ${r.title}\n  - ${b.text}\n> `)).trim();
+        if (/^q(uit)?$/i.test(a)) break;
+        if (!a) continue;
+        b.metric = a;
+        saved++;
       }
       if (saved) {
         copyFileSync(w.pool, `${w.pool}.bak`);
@@ -254,9 +255,7 @@ program
       if (!board) throw new Error(`use a careers-page URL or ats:token, where ats is one of ${ATS_NAMES.join(", ")}`);
       const n = await checkBoard(board.ats, board.token);
       if (!n) throw new Error(`${board.ats}:${board.token} lists no open roles; check the token`);
-      const ledger = new Ledger(ws().ledger);
-      ledger.addBoard(board.ats, board.token, o.name ?? board.token.split("/")[0], "user");
-      ledger.close();
+      await withLedger((ledger) => ledger.addBoard(board.ats, board.token, o.name ?? board.token.split("/")[0], "user"));
       return log(`Added ${board.ats}:${board.token} (${n} open roles)${FILLABLE.includes(board.ats) ? "" : ". Its forms aren't filled automatically: packets are prepared and `apply --handoff` fills what it can for you to finish"}.`);
     }
     for (const c of loadGoal(ws()).companies) {
@@ -306,9 +305,8 @@ program
   .command("searches")
   .description("what the campaign is searching, how deep it has read, and what each search has produced")
   .option("--all", "include covered and retired searches")
-  .action((o) => {
-    const ledger = new Ledger(ws().ledger);
-    try {
+  .action((o) =>
+    withLedger((ledger) => {
       const rows = o.all ? ledger.queries() : ledger.queries("active");
       log(`${"id".padStart(4)}  ${"source".padEnd(9)} ${"status".padEnd(9)} runs  new  screened  passed  depth  query`);
       for (const q of rows) {
@@ -326,10 +324,8 @@ program
         for (const l of lookups) log(`  ${String(l.n).padStart(4)}  ${l.outcome}`);
       }
       log(`\nAdd your own: resumetron search "<query>" [--location <place>] | retire: resumetron search --retire <id>`);
-    } finally {
-      ledger.close();
-    }
-  });
+    }),
+  );
 
 program
   .command("search")
@@ -340,8 +336,7 @@ program
   .action((query: string | undefined, o) => {
     const w = ws();
     const cfg = loadConfig(w);
-    const ledger = new Ledger(w.ledger);
-    try {
+    return withLedger((ledger) => {
       if (o.retire) return log(ledger.retireQuery(Number(o.retire)) ? "Retired." : "No active search with that id.");
       if (!query) throw new Error("give a query, or --retire <id>");
       const goal = existsSync(w.goal) ? loadGoal(w) : Goal.parse({});
@@ -349,9 +344,7 @@ program
       if (!sources.length) throw new Error("no keyword search sources are enabled in config.yaml");
       for (const s of sources) ledger.addQuery(s, query, o.location, "user", "added by you");
       log(`Added "${query}" on ${sources.join(", ")}.`);
-    } finally {
-      ledger.close();
-    }
+    }, w);
   });
 
 program
@@ -361,9 +354,8 @@ program
   .argument("[pattern]")
   .option("--remove <id>", "remove an exclusion by id")
   .option("--list", "show all exclusions")
-  .action((kind: string | undefined, pattern: string | undefined, o) => {
-    const ledger = new Ledger(ws().ledger);
-    try {
+  .action((kind: string | undefined, pattern: string | undefined, o) =>
+    withLedger((ledger) => {
       if (o.remove) return log(ledger.removeExclusion(Number(o.remove)) ? "Removed." : "No exclusion with that id.");
       if (o.list || !kind) {
         for (const e of ledger.exclusions()) log(`${String(e.id).padStart(4)}  ${e.kind.padEnd(8)} ${e.pattern.padEnd(30)} ${String(e.hits).padStart(5)} hits  [${e.origin}] ${e.reason ?? ""}`);
@@ -371,17 +363,14 @@ program
       }
       if (!["title", "company", "keyword", "job"].includes(kind) || !pattern) throw new Error("usage: resumetron exclude <title|company|keyword|job> <pattern>");
       if (kind === "job") {
-        const row = ledger.get(pattern);
-        if (!row) throw new Error(`no job ${pattern}`);
+        const row = ledger.must(pattern);
         pattern = row.id;
         if (["discovered", "matched", "ready", "needs_human"].includes(row.status)) ledger.setStatus(row.id, "skipped", { reason: "excluded by you" });
       }
       ledger.addExclusion(kind as ExclusionKind, pattern, "user", "added by you");
       log(`Excluded ${kind} "${pattern}".`);
-    } finally {
-      ledger.close();
-    }
-  });
+    }),
+  );
 
 program
   .command("strategy")
@@ -389,8 +378,7 @@ program
   .action(() => {
     const w = ws();
     const cfg = loadConfig(w);
-    const ledger = new Ledger(w.ledger);
-    try {
+    return withLedger((ledger) => {
       const stats = trackStats(ledger, cfg.mode);
       const shares = allocate(stats, cfg.strategy);
       if (!stats.length) return log("No tracks yet: the first run proposes them.");
@@ -406,9 +394,7 @@ program
       const memo = latestMemo(w.root);
       if (memo) log(`\n${"-".repeat(60)}\n${memo}`);
       log(`Benchmarks: ${SOURCES.map((s) => s.url).join(" ")}`);
-    } finally {
-      ledger.close();
-    }
+    }, w);
   });
 
 program
@@ -416,9 +402,8 @@ program
   .description("approve a proposed track, or retire any track")
   .argument("<action>", "approve | retire")
   .argument("<id>")
-  .action((action: string, id: string) => {
-    const ledger = new Ledger(ws().ledger);
-    try {
+  .action((action: string, id: string) =>
+    withLedger((ledger) => {
       const t = ledger.tracks().find((x) => x.id === Number(id));
       if (!t) throw new Error(`no track ${id}`);
       if (action === "approve") ledger.updateTrack(t.id, { status: "active" });
@@ -428,10 +413,8 @@ program
       } else throw new Error("action is approve or retire");
       ledger.note("strategy", `${action}d track "${t.name}" (by you)`);
       log(`${action === "approve" ? "Approved" : "Retired"} "${t.name}".`);
-    } finally {
-      ledger.close();
-    }
-  });
+    }),
+  );
 
 program
   .command("review")
@@ -450,17 +433,13 @@ program
   .argument("<outcome>")
   .action((id: string, outcome: string) => {
     if (!["acknowledged", "rejected", "interview", "offer"].includes(outcome)) throw new Error("outcome is acknowledged, rejected, interview, or offer");
-    const ledger = new Ledger(ws().ledger);
-    try {
-      const row = ledger.get(id);
-      if (!row) throw new Error(`no job ${id}`);
-      if (!["submitted", "unconfirmed"].includes(row.status)) ledger.setStatus(row.id, "submitted", { reason: "submitted (recorded by you)", force: true });
+    return withLedger((ledger) => {
+      const row = ledger.must(id);
+      if (!SENT.has(row.status)) ledger.setStatus(row.id, "submitted", { reason: "submitted (recorded by you)", force: true });
       const changed = ledger.setOutcome(row.id, outcome as Outcome);
       ledger.note("outcome", `${row.company} | ${row.title}: ${outcome} (recorded by you)`);
       log(changed ? `Recorded: ${row.company} | ${row.title}: ${outcome}` : `Kept the existing outcome (${row.outcome}); outcomes only move forward.`);
-    } finally {
-      ledger.close();
-    }
+    });
   });
 
 const mail = program.command("email").description("employer replies and email applications");
@@ -495,43 +474,35 @@ mail
   .action(async () => {
     const w = ws();
     const cfg = loadConfig(w);
-    if (!cfg.email) throw new Error("no email section in config.yaml");
-    const ledger = new Ledger(w.ledger);
-    try {
-      const r = await syncInbox(liveMailbox(cfg.email, w.root), ledger, { llm: llmFor(w, ledger), limit: cfg.email.maxPerSync, log });
+    const email = cfg.email;
+    if (!email) throw new Error("no email section in config.yaml");
+    return withLedger(async (ledger) => {
+      const r = await syncInbox(liveMailbox(email, w.root), ledger, { llm: llmFor(w, ledger), limit: email.maxPerSync, log });
       log(`Read ${r.read} new message(s); ${r.matched} about your applications.${r.outcomes.length ? `\n${r.outcomes.join("\n")}` : ""}`);
       for (const e of ledger.recentEmails(10)) log(`  ${e.at.slice(0, 10)} ${e.kind.padEnd(12)} ${e.from_domain.padEnd(24)} ${e.subject.slice(0, 60)}`);
-    } finally {
-      ledger.close();
-    }
+    }, w);
   });
 
 program
   .command("journal")
   .description("the campaign's memory: what each run did and why the planner changed course")
   .option("-n <count>", "entries", "30")
-  .action((o) => {
-    const ledger = new Ledger(ws().ledger);
-    try {
+  .action((o) =>
+    withLedger((ledger) => {
       for (const j of ledger.journal(Number(o.n))) log(`${j.at.slice(0, 16).replace("T", " ")}  ${j.kind.padEnd(6)} ${j.text}`);
-    } finally {
-      ledger.close();
-    }
-  });
+    }),
+  );
 
 program
   .command("prune")
   .description("apply the retention policy now (also runs after every run)")
   .action(() => {
     const w = ws();
-    const ledger = new Ledger(w.ledger);
-    try {
+    return withLedger((ledger) => {
       const before = dirSize(w.root);
       const p = prune(w, ledger, loadConfig(w).retention);
       log(`${Object.entries(p).map(([k, v]) => `${k} ${v}`).join(", ")}\nWorkspace: ${formatBytes(before)} -> ${formatBytes(dirSize(w.root))}`);
-    } finally {
-      ledger.close();
-    }
+    }, w);
   });
 
 const STATUS_ORDER = ["ready", "needs_human", "unconfirmed", "submitted", "failed", "matched"] as const;
@@ -540,9 +511,8 @@ program
   .command("queue")
   .description("applications waiting on you, and recent results")
   .option("--all", "include matched and rejected jobs")
-  .action((o) => {
-    const ledger = new Ledger(ws().ledger);
-    try {
+  .action((o) =>
+    withLedger((ledger) => {
       const statuses = o.all ? [...STATUS_ORDER, "rejected" as const] : STATUS_ORDER.slice(0, 5);
       for (const status of statuses) {
         const rows = ledger.byStatus(status);
@@ -554,20 +524,16 @@ program
         }
       }
       log("\nresumetron show <id> | apply <id> | skip <id>");
-    } finally {
-      ledger.close();
-    }
-  });
+    }),
+  );
 
 program
   .command("show")
   .argument("<id>")
   .description("details and filled-in answers for one application")
-  .action((id: string) => {
-    const ledger = new Ledger(ws().ledger);
-    try {
-      const row = ledger.get(id);
-      if (!row) throw new Error(`no job ${id}`);
+  .action((id: string) =>
+    withLedger((ledger) => {
+      const row = ledger.must(id);
       log(`${row.company} | ${row.title}\n${row.location}\n${row.url}\nstatus: ${row.status}${row.reason ? ` (${row.reason})` : ""}`);
       const sc = screenOf(row);
       if (sc.factors) log(`fit ${row.fit}: ${Object.entries(sc.factors).map(([k, v]) => `${k} ${Math.round(v * 100)}`).join(", ")}`);
@@ -592,17 +558,12 @@ program
           if (k.gaps.length) log(`posting terms you haven't claimed (never added for you): ${k.gaps.join(", ")}`);
         }
       }
-      const fields = join(row.packet_dir, "fields.json");
-      if (existsSync(fields)) {
-        for (const f of JSON.parse(readFileSync(fields, "utf8")).fields) {
-          const v = Array.isArray(f.value) ? f.value.join(", ") : (f.value ?? "");
-          log(`  [${f.status}${f.source ? `:${f.source}` : ""}] ${f.label}${f.required ? " *" : ""}: ${String(v).slice(0, 200)}${f.reason ? `  (${f.reason})` : ""}`);
-        }
+      for (const f of readFields(row.packet_dir)?.fields ?? []) {
+        const v = f.status !== "fill" ? "" : Array.isArray(f.value) ? f.value.join(", ") : f.value;
+        log(`  [${f.status}${f.status === "fill" ? `:${f.source}` : ""}] ${f.label}${f.required ? " *" : ""}: ${v.slice(0, 200)}${f.status !== "fill" && f.reason ? `  (${f.reason})` : ""}`);
       }
-    } finally {
-      ledger.close();
-    }
-  });
+    }),
+  );
 
 program
   .command("apply")
@@ -616,7 +577,7 @@ program
       const row = ctx.ledger.get(id);
       if (!row?.packet_dir) throw new Error(`no prepared application ${id}`);
       // An unconfirmed submission may well have arrived: sending again risks a duplicate application.
-      if (["submitted", "unconfirmed"].includes(row.status) && !o.force) {
+      if (SENT.has(row.status) && !o.force) {
         throw new Error(`${row.company} | ${row.title} is ${row.status} (${row.reason ?? ""}); check ${join(row.packet_dir, "after-submit.png")} before using --force`);
       }
       const job = ctx.ledger.job(row);
@@ -656,13 +617,14 @@ program
       const row = ledger.get(id);
       if (!row?.packet_dir) throw new Error(`no prepared application ${id}`);
       const path = join(row.packet_dir, "fields.json");
-      const data = JSON.parse(readFileSync(path, "utf8"));
+      const data = JSON.parse(readFileSync(path, "utf8")) as FieldsFile;
       const bank = loadAnswers(w);
-      for (const f of data.fields.filter((x: any) => x.status === "needs_human")) {
+      for (const [i, f] of data.fields.entries()) {
+        if (f.status !== "needs_human") continue;
         const opts = f.options ? `  [${f.options.join(" / ")}]` : "";
         const a = (await rl.question(`${f.label}${opts}\n> `)).trim();
         if (!a) continue;
-        Object.assign(f, { status: "fill", source: "saved", value: a, reason: undefined });
+        data.fields[i] = { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill", source: "saved", value: a };
         const keep = (await rl.question("  Use this answer on future applications too? (y/n) ")).trim();
         if (/^y/i.test(keep)) bank.answers.push({ match: f.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").slice(0, 120), answer: a });
       }
@@ -683,11 +645,7 @@ program
   .action(async (ids: string[]) =>
     withCtx(async (ctx) => {
       const rows = ids.length
-        ? ids.map((id) => {
-            const row = ctx.ledger.get(id);
-            if (!row) throw new Error(`no job ${id}`);
-            return row;
-          })
+        ? ids.map((id) => ctx.ledger.must(id))
         : ctx.ledger.byStatus("ready", "needs_human");
       if (!rows.length) return log("Nothing waiting to rebuild.");
       for (const row of rows) {
@@ -713,34 +671,27 @@ program
   .command("skip")
   .argument("<id>")
   .description("pass on an application")
-  .action((id: string) => {
-    const ledger = new Ledger(ws().ledger);
-    try {
-      const row = ledger.get(id);
-      if (!row) throw new Error(`no job ${id}`);
+  .action((id: string) =>
+    withLedger((ledger) => {
+      const row = ledger.must(id);
       ledger.setStatus(row.id, "skipped", { reason: "skipped by you" });
       log(`Skipped ${row.company} | ${row.title}`);
-    } finally {
-      ledger.close();
-    }
-  });
+    }),
+  );
 
 program
   .command("connections")
   .description("import your LinkedIn connections export, or list companies where you know people")
   .argument("[csv]", "Connections.csv from LinkedIn's data export")
-  .action((csv?: string) => {
-    const ledger = new Ledger(ws().ledger);
-    try {
+  .action((csv?: string) =>
+    withLedger((ledger) => {
       if (csv) log(`Imported ${importConnections(ledger, csv)} connections. Jobs at their companies now show who you know.`);
       const top = networkCompanies(ledger, 25);
       if (!top.length) return log("No connections imported yet. LinkedIn: Settings > Data privacy > Get a copy of your data > Connections.");
       log("Where you know the most people:");
       for (const c of top) log(`  ${String(c.n).padStart(3)}  ${c.company}`);
-    } finally {
-      ledger.close();
-    }
-  });
+    }),
+  );
 
 program
   .command("followups")
@@ -750,8 +701,7 @@ program
     withCtx(async (ctx) => {
       const { ledger, cfg } = ctx;
       if (o.send) {
-        const row = ledger.get(o.send);
-        if (!row) throw new Error(`no job ${o.send}`);
+        const row = ledger.must(o.send);
         const target = emailTarget(row);
         const last = followupsFor(ledger, row.id).filter((f) => !f.sent_at).pop();
         if (!target || !last) throw new Error("only email applications with an unsent follow-up draft can be sent from here; send others yourself");
@@ -823,9 +773,8 @@ program
   .command("stats")
   .description("what the numbers say: funnel, interview rates by fit, source and channel, why jobs were turned down, recurring gaps")
   .option("--days <n>", "look back this many days", "365")
-  .action((o) => {
-    const ledger = new Ledger(ws().ledger);
-    try {
+  .action((o) =>
+    withLedger((ledger) => {
       const r = buildReport(ledger, Number(o.days));
       log(`Jobs: ${Object.entries(r.funnel).map(([k, v]) => `${k} ${v}`).join(", ") || "none yet"}`);
       log(`Sent applications: ${Object.entries(r.outcomes).map(([k, v]) => `${k} ${v}`).join(", ") || "none yet"}`);
@@ -841,10 +790,8 @@ program
         for (const g of r.gaps) log(`  ${String(g.n).padStart(4)}  ${g.gap}${g.passedScreening ? `  (${g.passedScreening} of those still passed)` : ""}`);
       }
       log("\nInterview rates around 3-6% are normal; `resumetron strategy` judges each track against published benchmarks.");
-    } finally {
-      ledger.close();
-    }
-  });
+    }),
+  );
 
 program
   .command("status")
@@ -852,8 +799,7 @@ program
   .action(() => {
     const w = ws();
     const cfg = loadConfig(w);
-    const ledger = new Ledger(w.ledger);
-    try {
+    return withLedger((ledger) => {
       log(`Workspace ${w.root}\nmode: ${cfg.mode}, submit: ${cfg.submit}, provider: ${cfg.provider.type}${"model" in cfg.provider ? ` (${cfg.provider.model})` : ""}`);
       log(`Quota today: ${ledger.usedToday()}/${cfg.quota.maxPerDay} applications, ${ledger.handoffsToday()}/${cfg.quota.maxHandoffsPerDay} handoffs`);
       log(`Jobs: ${Object.entries(ledger.counts()).map(([k, v]) => `${k} ${v}`).join(", ") || "none yet"}`);
@@ -864,9 +810,7 @@ program
         log("Tokens, last 30 days:");
         for (const u of usage) log(`  ${u.purpose.padEnd(10)} ${String(u.calls).padStart(4)} calls  ${u.input} in / ${u.output} out / ${u.cached} cached`);
       }
-    } finally {
-      ledger.close();
-    }
+    }, w);
   });
 
 const sched = program.command("schedule").description("run automatically with cron or Windows Task Scheduler");

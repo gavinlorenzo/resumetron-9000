@@ -220,10 +220,10 @@ async function workdayDetail(tenant: string, dc: string, site: string, path: str
 // Manatal career pages (careers-page.com) host one plain form per job, which the generic filler
 // handles. They have no public listing API, so they're read one posting at a time.
 const MANATAL = /^https?:\/\/(?:www\.)?careers-page\.com\/([^/?#]+)\/job\/([A-Za-z0-9]+)/i;
-export const isManatalUrl = (url: string) => MANATAL.test(url);
+const isManatalUrl = (url: string) => MANATAL.test(url);
 
 /** One Manatal posting: its title comes from the page title ("<job> - <company> | Career Page"). */
-export async function manatalPosting(raw: string, company: string): Promise<Job | null> {
+async function manatalPosting(raw: string, company: string): Promise<Job | null> {
   const m = raw.match(MANATAL);
   if (!m) return null;
   const url = `https://www.careers-page.com/${m[1]}/job/${m[2]}`;
@@ -246,7 +246,7 @@ const BREEZY = /^https?:\/\/([\w-]+)\.breezy\.hr\/p\/([\w-]+)/i;
 export const isBreezyUrl = (url: string) => BREEZY.test(url);
 
 /** One Breezy posting: its title comes from the page title ("<job> at <company>"). */
-export async function breezyPosting(raw: string, company: string): Promise<Job | null> {
+async function breezyPosting(raw: string, company: string): Promise<Job | null> {
   const m = raw.match(BREEZY);
   if (!m) return null;
   const url = `https://${m[1]}.breezy.hr/p/${m[2]}`;
@@ -268,11 +268,11 @@ export async function breezyPosting(raw: string, company: string): Promise<Job |
 export const isSinglePostingUrl = (url: string) => isManatalUrl(url) || isBreezyUrl(url);
 
 /** A single posting read from its URL, on the boards that are read one posting at a time. */
-export const singlePosting = (url: string, company: string) =>
+const singlePosting = (url: string, company: string) =>
   isManatalUrl(url) ? manatalPosting(url, company) : isBreezyUrl(url) ? breezyPosting(url, company) : workdayPosting(url, company);
 
 /** One Workday posting from its public URL (".../<site>/job/<slug>_<req id>"). */
-export async function workdayPosting(raw: string, company: string): Promise<Job | null> {
+async function workdayPosting(raw: string, company: string): Promise<Job | null> {
   const board = boardFromUrl(raw);
   if (board?.ats !== "workday") return null;
   const [tenant, dc, site] = board.token.split("/");
@@ -281,7 +281,7 @@ export async function workdayPosting(raw: string, company: string): Promise<Job 
 }
 
 /** Titles worth a detail request: boards that charge one request per posting read only these. */
-export type TitleFilter = (title: string) => boolean;
+type TitleFilter = (title: string) => boolean;
 const DETAIL_CAP = 40;
 
 const BOARDS: Record<Ats, (token: string, name?: string, keep?: TitleFilter) => Promise<Job[]>> = {
@@ -342,7 +342,7 @@ export function boardFromUrl(raw: string): { ats: Ats; token: string } | null {
 }
 
 /** Likely board tokens for a company name: "Acme Robotics, Inc." -> acmerobotics, acme-robotics, acme. */
-export function tokenGuesses(company: string): string[] {
+function tokenGuesses(company: string): string[] {
   const words = company
     .toLowerCase()
     .replace(/&/g, " and ")

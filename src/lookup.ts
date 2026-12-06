@@ -8,7 +8,7 @@ import { fetchJson } from "./util.ts";
 // proposes URLs: code decides which ones lead to a board it can fill, and a posting is only
 // linked after its board lists the same job (see `sameJob` in ledger.ts).
 
-export type LookupConfig = NonNullable<Config["sources"]["lookup"]>;
+type LookupConfig = NonNullable<Config["sources"]["lookup"]>;
 
 const URL_RE = /https?:\/\/[^\s"'<>)\]]+/g;
 

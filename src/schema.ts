@@ -21,14 +21,14 @@ export const Role = z.object({
   bullets: z.array(Bullet).default([]),
 });
 
-export const ExperienceEntry = z.object({
+const ExperienceEntry = z.object({
   id: z.string(),
   org: z.string(),
   location: z.string().optional(),
   roles: z.array(Role),
 });
 
-export const EducationEntry = z.object({
+const EducationEntry = z.object({
   id: z.string(),
   degree: z.string(),
   date: z.string(),
@@ -38,13 +38,13 @@ export const EducationEntry = z.object({
   right: z.array(z.string()).default([]),
 });
 
-export const InlineItem = z.object({
+const InlineItem = z.object({
   id: z.string(),
   text: z.string(),
   note: z.string().optional(),
 });
 
-export const InlineEntry = z.object({
+const InlineEntry = z.object({
   id: z.string(),
   label: z.string().optional(),
   items: z.array(InlineItem),
@@ -89,9 +89,17 @@ export type Contact = z.infer<typeof Contact>;
 export type Pool = z.infer<typeof Pool>;
 export type ResumeDoc = Pick<Pool, "contact" | "sections">;
 
+/** Every bullet in a pool or resume, with the entry and role it sits under. */
+export function* bullets(doc: Pick<Pool, "sections">) {
+  for (const s of doc.sections) {
+    if (s.type !== "experience") continue;
+    for (const entry of s.entries) for (const role of entry.roles) for (const bullet of role.bullets) yield { entry, role, bullet };
+  }
+}
+
 // ---- Search goal, produced by the interview. ----
 
-export const CompanyBoard = z.object({
+const CompanyBoard = z.object({
   ats: z.enum(["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "recruitee", "workday"]),
   token: z.string(),
   name: z.string().optional(),

@@ -19,7 +19,7 @@ const FILE_TYPES: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-export interface DashboardOptions {
+interface DashboardOptions {
   ws: Workspace;
   cfg: Config;
   password: string;
@@ -75,7 +75,7 @@ export function plainReason(reason: string | null): string | null {
 
 const dayAgo = () => new Date(Date.now() - 86_400_000).toISOString();
 
-export class DashboardData {
+class DashboardData {
   private db: DatabaseSync;
   private ws: Workspace;
   private cfg: Config;
@@ -238,7 +238,7 @@ function send(res: ServerResponse, status: number, type: string, body: string | 
 
 const json = (res: ServerResponse, value: unknown) => send(res, 200, "application/json; charset=utf-8", JSON.stringify(value));
 
-export function dashboardHandler(o: Pick<DashboardOptions, "ws" | "cfg" | "password">) {
+function dashboardHandler(o: Pick<DashboardOptions, "ws" | "cfg" | "password">) {
   return (req: IncomingMessage, res: ServerResponse): void => {
     if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "text/plain", "read-only");
     if (!authorized(req.headers.authorization, o.password)) {

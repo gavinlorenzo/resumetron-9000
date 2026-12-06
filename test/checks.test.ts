@@ -10,7 +10,10 @@ import { Ledger } from "../src/ledger.ts";
 import { fitFrom } from "../src/match.ts";
 import { coverRequested } from "../src/posting.ts";
 import { Eligibility, type Job } from "../src/schema.ts";
+import type { Resolution } from "../src/forms/resolve.ts";
 import { canonicalUrl } from "../src/util.ts";
+
+const valueOf = (r: Resolution) => (r.status === "fill" ? r.value : undefined);
 
 const dirs: string[] = [];
 const ledgers: Ledger[] = [];
@@ -186,10 +189,10 @@ test("form answers pick the right option and the right part of an address", asyn
     { pool, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
   );
   const by = Object.fromEntries(res.map((r) => [r.field.label, r]));
-  assert.equal(by["Address Line 1"].value, "12 Elm St");
+  assert.equal(valueOf(by["Address Line 1"]), "12 Elm St");
   assert.equal(by["Address Line 2"].status, "needs_human", "required but you have no unit: asked, not invented");
-  assert.equal(by["Phone Number"].value, "555-0100");
-  assert.notEqual(by["Phone Extension"].value, "555-0100");
+  assert.equal(valueOf(by["Phone Number"]), "555-0100");
+  assert.notEqual(valueOf(by["Phone Extension"]), "555-0100");
   assert.equal(by["Phone Device Type"].status, "skip", "an ordinary question the site already answered");
   assert.equal(by["Have you been employed by Acme in the past?"].status, "needs_human", "a prefilled personal question is still yours");
 
@@ -200,7 +203,7 @@ test("form answers pick the right option and the right part of an address", asyn
     [f("What is your highest level of education?", "radio", undefined, levels), f("What degree have you earned?", "select", undefined, levels), f("Which US state are you located in?", "select", undefined, ["Indiana", "Illinois"])],
     { pool, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
   );
-  assert.deepEqual(more.map((r) => r.value), ["College Degree", "College Degree", "Illinois"]);
+  assert.deepEqual(more.map(valueOf), ["College Degree", "College Degree", "Illinois"]);
 
   // A date inside an education entry never takes a standing "start date" answer.
   const dates = await resolveFields(
@@ -218,7 +221,7 @@ test("form answers pick the right option and the right part of an address", asyn
     [f("What is your highest level of education?", "radio", undefined, levels), f("What degree have you earned?", "select", undefined, ["Associates", "Bachelors", "No Degree"]), f("Degree", "select", undefined, ["Bachelor's Degree", "Master's Degree"])],
     { pool: student, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
   );
-  assert.deepEqual(earned.map((r) => r.value), ["Some College", "No Degree", "Bachelor's Degree"]);
+  assert.deepEqual(earned.map(valueOf), ["Some College", "No Degree", "Bachelor's Degree"]);
 
   for (const q of ["What is your expected hourly rate?", "Desired rate of pay", "How much do you expect per hour?"]) assert.ok(SENSITIVE.test(q), `${q} is the applicant's to answer`);
 });
@@ -299,8 +302,8 @@ test("answers your pool states outright: latest employer and title, school, degr
     { pool, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
   );
   const exp = pool.sections.find((s) => s.type === "experience") as any;
-  assert.equal(res[0].value, exp.entries[0].org);
-  assert.equal(res[1].value, exp.entries[0].roles[0].title);
+  assert.equal(valueOf(res[0]), exp.entries[0].org);
+  assert.equal(valueOf(res[1]), exp.entries[0].roles[0].title);
   const current = /present|current|now/i.test(exp.entries[0].roles[0].dates);
   assert.equal(res[2].status === "fill", current, "current company only if your latest role is ongoing");
   assert.equal(res[3].status, "fill");

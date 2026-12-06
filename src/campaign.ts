@@ -96,7 +96,7 @@ export async function gather(ctx: CampaignCtx): Promise<{ requests: number; fres
  * Titles worth fetching in full from boards that charge a request per posting (Workday,
  * SmartRecruiters): not excluded, and sharing a meaningful word with a target role or search.
  */
-export function titleFilter(ctx: Pick<CampaignCtx, "goal" | "ledger">): (title: string) => boolean {
+function titleFilter(ctx: Pick<CampaignCtx, "goal" | "ledger">): (title: string) => boolean {
   const { goal } = ctx;
   const generic = new Set(["and", "of", "the", "for", "to", "a", "in", "i", "ii", "iii", "senior", "junior", "sr", "jr", "associate", "lead", "staff", "specialist", "manager", "coordinator", "assistant"]);
   const words = new Set(
@@ -153,7 +153,7 @@ export function matchesExclusion(e: Pick<ExclusionRow, "kind" | "pattern">, job:
 }
 
 /** Evidence for an agent-proposed exclusion: screened rejections it explains versus jobs worth applying to it would block. */
-export function exclusionEvidence(ledger: Ledger, kind: ExclusionKind, pattern: string): { rejected: number; kept: number } {
+function exclusionEvidence(ledger: Ledger, kind: ExclusionKind, pattern: string): { rejected: number; kept: number } {
   let rejected = 0;
   let kept = 0;
   for (const r of ledger.decided()) {
@@ -231,7 +231,7 @@ export async function planCampaign(ctx: CampaignCtx): Promise<Plan> {
 }
 
 /** Unscreened postings at which the planner stops adding searches: about three runs of screening. */
-export const backlogHold = (cfg: Config) => cfg.matching.maxScreenPerRun * 3;
+const backlogHold = (cfg: Config) => cfg.matching.maxScreenPerRun * 3;
 
 /** Applies a plan within limits. Returns what changed, for the journal. */
 export function applyPlan(ctx: CampaignCtx, plan: Plan): string[] {
@@ -369,7 +369,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
   return found;
 }
 
-export const lookupKey = (j: Pick<Job, "company" | "title">) => `form ${j.company} ${j.title}`;
+const lookupKey = (j: Pick<Job, "company" | "title">) => `form ${j.company} ${j.title}`;
 
 /** Links a job to the first proposed URL that leads to its posting on a fillable board; otherwise names the system it's on. */
 async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, urls: string[], found: string[]): Promise<string> {

@@ -55,17 +55,9 @@ export function parseConnections(csv: string): Contact[] {
   return out;
 }
 
-function ensure(ledger: Ledger): void {
-  ledger.db.exec(`CREATE TABLE IF NOT EXISTS contacts (
-    url TEXT, name TEXT NOT NULL, company TEXT NOT NULL, company_key TEXT NOT NULL, position TEXT, connected_on TEXT,
-    PRIMARY KEY (name, company_key)
-  ); CREATE INDEX IF NOT EXISTS contacts_company ON contacts(company_key);`);
-}
-
 /** Replaces the stored connections with a fresh export. Returns how many were stored. */
 export function importConnections(ledger: Ledger, path: string): number {
   const contacts = parseConnections(readFileSync(path, "utf8"));
-  ensure(ledger);
   ledger.batch(() => {
     ledger.db.exec("DELETE FROM contacts");
     const ins = ledger.db.prepare("INSERT OR REPLACE INTO contacts (url, name, company, company_key, position, connected_on) VALUES (?, ?, ?, ?, ?, ?)");
@@ -76,13 +68,11 @@ export function importConnections(ledger: Ledger, path: string): number {
 
 /** People you're connected to at a company. */
 export function knownAt(ledger: Ledger, company: string): Contact[] {
-  ensure(ledger);
   return ledger.db.prepare("SELECT name, company, position, url, connected_on FROM contacts WHERE company_key = ? ORDER BY name").all(companyKey(company)) as any[];
 }
 
 /** Companies where you know someone, with counts: worth adding as boards to watch. */
 export function networkCompanies(ledger: Ledger, limit = 30): { company: string; n: number }[] {
-  ensure(ledger);
   return ledger.db
     .prepare("SELECT MIN(company) AS company, COUNT(*) AS n FROM contacts GROUP BY company_key ORDER BY n DESC LIMIT ?")
     .all(limit) as any[];

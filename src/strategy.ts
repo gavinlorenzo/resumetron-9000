@@ -18,7 +18,7 @@ import { type Posterior, probBelow, thompsonShares } from "./stats.ts";
 // decided here, by statistics against published base rates, so a quiet month in a slow
 // market is read as a quiet month.
 
-export interface StrategyCtx {
+interface StrategyCtx {
   cfg: Config;
   goal: Goal;
   pool: Pool;
@@ -29,9 +29,9 @@ export interface StrategyCtx {
   now?: Date;
 }
 
-export type Verdict = "too_early" | "inconclusive" | "underperforming" | "outperforming";
+type Verdict = "too_early" | "inconclusive" | "underperforming" | "outperforming";
 
-export interface TrackStats {
+interface TrackStats {
   track: TrackRow;
   sent: number;
   interviews: number;

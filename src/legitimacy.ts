@@ -5,7 +5,7 @@ import type { Job } from "./schema.ts";
 // triggered it. Scam signals reject the job; the rest are shown to you and to screening,
 // because each has innocent explanations on its own.
 
-export interface Signals {
+interface Signals {
   /** Reasons to never apply: the posting asks for money or looks like a known scam pattern. */
   severe: string[];
   /** Worth knowing before you apply. */

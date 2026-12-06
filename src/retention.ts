@@ -15,7 +15,7 @@ const olderThan = (path: string, days: number) => {
   }
 };
 
-export interface PruneReport {
+interface PruneReport {
   slimmed: number;
   deletedJobs: number;
   backlogDropped: number;

@@ -8,13 +8,10 @@ import type { FormField } from "./extract.ts";
 
 export type AnswerSource = "file" | "bank" | "identity" | "cover" | "llm" | "saved";
 
-export interface Resolution {
-  field: FormField;
-  status: "fill" | "skip" | "needs_human";
-  value?: string | string[];
-  source?: AnswerSource;
-  reason?: string;
-}
+export type Resolution = { field: FormField } & (
+  | { status: "fill"; value: string | string[]; source: AnswerSource }
+  | { status: "skip" | "needs_human"; reason: string }
+);
 
 export interface ResolveInputs {
   pool: Pool;
@@ -261,7 +258,8 @@ function settle(field: FormField, answer: string | string[], source: AnswerSourc
     if (picked.some((p) => !p)) {
       return { field, status: "needs_human", reason: `answer "${answers.join(", ")}" matches none of: ${field.options.join(" / ")}` };
     }
-    return { field, status: "fill", value: field.kind === "checkbox-group" ? (picked as string[]) : picked[0], source };
+    const chosen = picked as string[];
+    return { field, status: "fill", value: field.kind === "checkbox-group" ? chosen : chosen[0], source };
   }
   return { field, status: "fill", value: Array.isArray(answer) ? answer.join(", ") : answer, source };
 }

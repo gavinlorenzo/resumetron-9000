@@ -7,7 +7,7 @@ import { normalize } from "../util.ts";
 // A resume that looks right but parses badly (contact details missing from the text layer,
 // broken glyphs, dates an ATS drops) loses to one that parses cleanly.
 
-export interface Readability {
+interface Readability {
   ok: boolean;
   problems: string[];
 }
@@ -36,7 +36,7 @@ export function checkReadability(text: string, contact: Contact): Readability {
   return { ok: problems.length === 0, problems };
 }
 
-export interface Coverage {
+interface Coverage {
   /** Terms from the posting that the resume uses. */
   covered: string[];
   /** Terms your pool has but this resume left out: worth a look. */

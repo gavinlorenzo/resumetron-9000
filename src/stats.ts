@@ -2,7 +2,7 @@
 // distributions and compared by sampling, which is plenty precise for weekly decisions.
 
 /** Deterministic PRNG so the same data always yields the same verdict. */
-export function rng(seed = 0x9e3779b9): () => number {
+function rng(seed = 0x9e3779b9): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -37,7 +37,7 @@ function gamma(shape: number, r: () => number): number {
   }
 }
 
-export function betaSample(a: number, b: number, r: () => number): number {
+function betaSample(a: number, b: number, r: () => number): number {
   const x = gamma(a, r);
   const y = gamma(b, r);
   return x / (x + y);

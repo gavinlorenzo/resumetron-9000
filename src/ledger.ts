@@ -5,7 +5,7 @@ import type { Ats } from "./sources.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { canonicalUrl, normalize } from "./util.ts";
 
-export type JobStatus =
+type JobStatus =
   | "discovered" // fetched, not yet evaluated
   | "rejected" // filtered out; `reason` says why
   | "matched" // passed filters (and screening, once `reason` starts with "screened"), waiting for quota
@@ -45,7 +45,7 @@ export interface JobRow {
 }
 
 /** What screening and the code-side checks found about one job. */
-export interface ScreenDetail {
+interface ScreenDetail {
   factors?: Record<string, number>;
   gaps?: string[];
   strengths?: string[];
@@ -56,7 +56,7 @@ export interface ScreenDetail {
 
 export const screenOf = (row: Pick<JobRow, "screen">): ScreenDetail => (row.screen ? JSON.parse(row.screen) : {});
 
-export interface QueryRow {
+interface QueryRow {
   id: number;
   source: string;
   query: string;
@@ -94,7 +94,7 @@ export type ExclusionKind = "title" | "company" | "keyword" | "job";
 
 /** What an employer did with an application. Silence is inferred from age, never stored. */
 export type Outcome = "none" | "acknowledged" | "rejected" | "interview" | "offer";
-export const OUTCOME_RANK: Record<Outcome, number> = { none: 0, acknowledged: 1, rejected: 2, interview: 3, offer: 4 };
+const OUTCOME_RANK: Record<Outcome, number> = { none: 0, acknowledged: 1, rejected: 2, interview: 3, offer: 4 };
 
 export interface TrackRow {
   id: number;
@@ -130,7 +130,7 @@ export interface ExclusionRow {
 }
 
 /** Which status changes are allowed. Anything else is a bug, so it throws. */
-export const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
+const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
   discovered: ["rejected", "matched", "skipped"],
   matched: ["rejected", "ready", "needs_human", "submitted", "unconfirmed", "failed", "skipped"],
   ready: ["needs_human", "submitted", "unconfirmed", "failed", "skipped", "rejected"],
@@ -143,6 +143,8 @@ export const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
   rejected: [],
 };
 
+/** Statuses of an application that went out. */
+export const SENT: ReadonlySet<JobStatus> = new Set(["submitted", "unconfirmed"]);
 /** Statuses that count as an application against quotas. */
 const ATTEMPTED = `('ready','needs_human','submitted','unconfirmed','failed')`;
 /** Statuses that will never change on their own. Their stored postings can be slimmed. */
@@ -160,9 +162,10 @@ const titleCore = (title: string) => [...new Set(normalize(title).split(" ").fil
 export const sameJob = (a: string, b: string) => titleCore(a) !== "" && titleCore(a) === titleCore(b);
 
 /** One posting, whichever board listed it: the same title at the same company. */
-export const fingerprint = (j: Pick<Job, "company" | "title">) => `${companyKey(j.company)}|${normalize(j.title)}`;
+const fingerprint = (j: Pick<Job, "company" | "title">) => `${companyKey(j.company)}|${normalize(j.title)}`;
 
 const now = () => new Date().toISOString();
+const whereIn = (statuses: string[]) => (statuses.length ? `WHERE status IN (${statuses.map(() => "?").join(",")})` : "");
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
 
 export class Ledger {
@@ -217,6 +220,15 @@ export class Ledger {
         message_id TEXT PRIMARY KEY, job_id TEXT, at TEXT NOT NULL, from_domain TEXT, subject TEXT,
         kind TEXT NOT NULL, matched_by TEXT
       );
+      CREATE TABLE IF NOT EXISTS followups (
+        job_id TEXT NOT NULL, n INTEGER NOT NULL, kind TEXT NOT NULL, drafted_at TEXT NOT NULL, sent_at TEXT, path TEXT,
+        PRIMARY KEY (job_id, kind, n)
+      );
+      CREATE TABLE IF NOT EXISTS contacts (
+        url TEXT, name TEXT NOT NULL, company TEXT NOT NULL, company_key TEXT NOT NULL, position TEXT, connected_on TEXT,
+        PRIMARY KEY (name, company_key)
+      );
+      CREATE INDEX IF NOT EXISTS contacts_company ON contacts(company_key);
     `);
     for (const [table, col] of [
       ["jobs", "origin TEXT"], ["jobs", "updated_at TEXT"], ["jobs", "track_id INTEGER"], ["jobs", "outcome TEXT"],
@@ -227,7 +239,9 @@ export class Ledger {
     ]) {
       try {
         this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
-      } catch {} // already present
+      } catch (e) {
+        if (!/duplicate column/i.test(String(e))) throw e; // already present
+      }
     }
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status);
@@ -260,9 +274,10 @@ export class Ledger {
     );
     const upgrade = this.db.prepare("UPDATE jobs SET url = ?, apply_url = ?, job_json = ?, updated_at = ? WHERE id = ?");
     // Jobs waiting without an employer form, by company: a board's own listing can claim one under a looser title.
-    const formless = new Map<string, { id: string; status: string; job_json: string; discovered_at: string; aliases: string | null; title: string; reason: string | null }[]>();
+    type Known = Pick<JobRow, "id" | "status" | "job_json" | "discovered_at" | "reason"> & { aliases: string | null };
+    const formless = new Map<string, (Known & { title: string })[]>();
     if (jobs.some(employerForm)) {
-      const rows = this.db.prepare("SELECT id, status, job_json, discovered_at, aliases, title, company, reason FROM jobs WHERE status IN ('discovered','matched','needs_human')").all() as any[];
+      const rows = this.db.prepare("SELECT id, status, job_json, discovered_at, aliases, title, company, reason FROM jobs WHERE status IN ('discovered','matched','needs_human')").all() as (Known & { title: string; company: string })[];
       for (const r of rows) {
         if (employerForm(JSON.parse(r.job_json))) continue;
         const k = companyKey(r.company);
@@ -270,44 +285,33 @@ export class Ledger {
       }
     }
     let fresh = 0;
-    this.db.exec("BEGIN");
-    try {
-      fresh = this.addJobsInner(jobs, origin, find, insert, upgrade, formless);
-      this.db.exec("COMMIT");
-    } catch (e) {
-      this.db.exec("ROLLBACK");
-      throw e;
-    }
-    return { fresh, seen: jobs.length };
-  }
-
-  private addJobsInner(jobs: Job[], origin: string, find: any, insert: any, upgrade: any, formless: Map<string, any[]>): number {
-    let fresh = 0;
-    for (const j of jobs) {
-      const existing =
-        (find.get(j.id, fingerprint(j), canonicalUrl(j.url), canonicalUrl(j.applyUrl)) as any) ??
-        (employerForm(j) ? formless.get(companyKey(j.company))?.find((r) => sameJob(r.title, j.title)) : undefined);
-      if (existing) {
-        this.noteRepost(existing, j);
-        const old: Job = JSON.parse(existing.job_json);
-        const handedOff = existing.status === "needs_human" && /^finish on /.test(existing.reason ?? "");
-        if ((["discovered", "matched"].includes(existing.status) || handedOff) && employerForm(j) && !employerForm(old)) {
-          const merged = { ...old, url: j.url, applyUrl: j.applyUrl, autoApplicable: j.autoApplicable, description: j.description.length > old.description.length ? j.description : old.description };
-          upgrade.run(j.url, j.applyUrl, JSON.stringify(merged), now(), existing.id);
-          // Screened before the handoff, so it goes straight back to the run's picks.
-          if (handedOff) this.setStatus(existing.id, "matched", { reason: `screened: employer form found at ${new URL(j.applyUrl).host}` });
-          for (const list of formless.values()) {
-            const i = list.indexOf(existing);
-            if (i >= 0) list.splice(i, 1);
+    this.batch(() => {
+      for (const j of jobs) {
+        const existing =
+          (find.get(j.id, fingerprint(j), canonicalUrl(j.url), canonicalUrl(j.applyUrl)) as Known | undefined) ??
+          (employerForm(j) ? formless.get(companyKey(j.company))?.find((r) => sameJob(r.title, j.title)) : undefined);
+        if (existing) {
+          this.noteRepost(existing, j);
+          const old: Job = JSON.parse(existing.job_json);
+          const handedOff = existing.status === "needs_human" && /^finish on /.test(existing.reason ?? "");
+          if ((["discovered", "matched"].includes(existing.status) || handedOff) && employerForm(j) && !employerForm(old)) {
+            const merged = { ...old, url: j.url, applyUrl: j.applyUrl, autoApplicable: j.autoApplicable, description: j.description.length > old.description.length ? j.description : old.description };
+            upgrade.run(j.url, j.applyUrl, JSON.stringify(merged), now(), existing.id);
+            // Screened before the handoff, so it goes straight back to the run's picks.
+            if (handedOff) this.setStatus(existing.id, "matched", { reason: `screened: employer form found at ${new URL(j.applyUrl).host}` });
+            for (const list of formless.values()) {
+              const i = list.findIndex((r) => r === existing);
+              if (i >= 0) list.splice(i, 1);
+            }
           }
+          continue;
         }
-        continue;
+        const t = now();
+        insert.run(j.id, j.source, j.company, j.title, j.location, j.url, j.applyUrl, fingerprint(j), canonicalUrl(j.url), JSON.stringify(j), origin, t, t);
+        fresh++;
       }
-      const t = now();
-      insert.run(j.id, j.source, j.company, j.title, j.location, j.url, j.applyUrl, fingerprint(j), canonicalUrl(j.url), JSON.stringify(j), origin, t, t);
-      fresh++;
-    }
-    return fresh;
+    });
+    return { fresh, seen: jobs.length };
   }
 
   /**
@@ -340,6 +344,13 @@ export class Ledger {
 
   get(id: string): JobRow | undefined {
     return this.db.prepare("SELECT * FROM jobs WHERE id = ? OR id LIKE ?").get(id, `${id}%`) as JobRow | undefined;
+  }
+
+  /** The job with this id (or id prefix); throws when there is none. */
+  must(id: string): JobRow {
+    const row = this.get(id);
+    if (!row) throw new Error(`no job ${id}`);
+    return row;
   }
 
   job(row: JobRow): Job {
@@ -477,8 +488,7 @@ export class Ledger {
   }
 
   tracks(...statuses: TrackRow["status"][]): TrackRow[] {
-    const where = statuses.length ? `WHERE status IN (${statuses.map(() => "?").join(",")})` : "";
-    return (this.db.prepare(`SELECT * FROM tracks ${where} ORDER BY id`).all(...statuses) as any[]).map((r) => ({ ...r, roles: JSON.parse(r.roles) }));
+    return (this.db.prepare(`SELECT * FROM tracks ${whereIn(statuses)} ORDER BY id`).all(...statuses) as any[]).map((r) => ({ ...r, roles: JSON.parse(r.roles) }));
   }
 
   updateTrack(id: number, fields: Partial<Pick<TrackRow, "hypothesis" | "status" | "note" | "roles">>): void {
@@ -517,8 +527,7 @@ export class Ledger {
   }
 
   queries(...statuses: QueryRow["status"][]): QueryRow[] {
-    const where = statuses.length ? `WHERE status IN (${statuses.map(() => "?").join(",")})` : "";
-    return this.db.prepare(`SELECT * FROM queries ${where} ORDER BY id`).all(...statuses) as unknown as QueryRow[];
+    return this.db.prepare(`SELECT * FROM queries ${whereIn(statuses)} ORDER BY id`).all(...statuses) as unknown as QueryRow[];
   }
 
   queryRan(id: number, r: { seen: number; fresh: number; next: number; exhaustAfter: number }): QueryRow["status"] {
@@ -551,8 +560,7 @@ export class Ledger {
   }
 
   boards(...statuses: BoardRow["status"][]): BoardRow[] {
-    const where = statuses.length ? `WHERE status IN (${statuses.map(() => "?").join(",")})` : "";
-    return this.db.prepare(`SELECT * FROM boards ${where} ORDER BY created_at`).all(...statuses) as unknown as BoardRow[];
+    return this.db.prepare(`SELECT * FROM boards ${whereIn(statuses)} ORDER BY created_at`).all(...statuses) as unknown as BoardRow[];
   }
 
   boardSwept(b: BoardRow, r: { seen: number; fresh: number } | null): void {

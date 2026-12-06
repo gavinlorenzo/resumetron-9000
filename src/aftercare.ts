@@ -4,6 +4,7 @@ import { z } from "zod";
 import { checkProse } from "./guard.ts";
 import type { Ledger, JobRow } from "./ledger.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
+import { readFields } from "./pipeline.ts";
 import { docToText } from "./resume/compose.ts";
 import { type Goal, type Job, type Pool, Story } from "./schema.ts";
 
@@ -13,7 +14,7 @@ import { type Goal, type Job, type Pool, Story } from "./schema.ts";
 // a follow-up in the same thread when you say so). Every draft goes through the same
 // fabrication check as cover letters: it may only cite what you've told Resumetron.
 
-export interface FollowupPolicy {
+interface FollowupPolicy {
   afterDays: number;
   everyDays: number;
   max: number;
@@ -21,15 +22,7 @@ export interface FollowupPolicy {
 
 const DAY = 86_400_000;
 
-function ensure(ledger: Ledger): void {
-  ledger.db.exec(`CREATE TABLE IF NOT EXISTS followups (
-    job_id TEXT NOT NULL, n INTEGER NOT NULL, kind TEXT NOT NULL, drafted_at TEXT NOT NULL, sent_at TEXT, path TEXT,
-    PRIMARY KEY (job_id, kind, n)
-  )`);
-}
-
 export function followupsFor(ledger: Ledger, jobId: string, kind = "followup"): { n: number; drafted_at: string; sent_at: string | null; path: string }[] {
-  ensure(ledger);
   return ledger.db.prepare("SELECT n, drafted_at, sent_at, path FROM followups WHERE job_id = ? AND kind = ? ORDER BY n").all(jobId, kind) as any[];
 }
 
@@ -38,7 +31,6 @@ export function followupsFor(ledger: Ledger, jobId: string, kind = "followup"): 
  * for `afterDays` (then every `everyDays`), at most `max` follow-ups each. Silence after that is an answer.
  */
 export function dueFollowups(ledger: Ledger, p: FollowupPolicy, now = Date.now()): { row: JobRow; n: number; days: number }[] {
-  ensure(ledger);
   const rows = ledger.db
     .prepare("SELECT * FROM jobs WHERE status IN ('submitted','unconfirmed') AND COALESCE(outcome, 'none') IN ('none','acknowledged') AND packet_dir IS NOT NULL")
     .all() as unknown as JobRow[];
@@ -56,13 +48,12 @@ const Draft = z.object({ subject: z.string(), body: z.string() });
 
 /** What a note may cite: the application as sent, your facts, and the posting. */
 function groundsFor(pool: Pool, row: JobRow): { own: string; posting: string } {
-  const dir = row.packet_dir ?? "";
-  const read = (f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : "");
-  const fields = read("fields.json");
-  const sent = fields ? JSON.parse(fields) : {};
+  const dir = row.packet_dir;
+  const sent = dir ? readFields(dir) : undefined;
+  const posting = dir ? join(dir, "job.md") : "";
   return {
-    own: `${sent.resumeText ?? docToText(pool)}\n${sent.coverText ?? ""}\n${pool.facts.join("\n")}\n${row.company}\n${row.title}\n${pool.contact.name}`,
-    posting: read("job.md"),
+    own: `${sent?.resumeText ?? docToText(pool)}\n${sent?.coverText ?? ""}\n${pool.facts.join("\n")}\n${row.company}\n${row.title}\n${pool.contact.name}`,
+    posting: posting && existsSync(posting) ? readFileSync(posting, "utf8") : "",
   };
 }
 
@@ -79,7 +70,6 @@ function guard(text: string, own: string, posting: string): { text: string; remo
 
 /** Drafts the n-th follow-up for one application into its packet. */
 export async function draftFollowup(llm: Llm | undefined, ledger: Ledger, pool: Pool, row: JobRow, n: number, days: number): Promise<string> {
-  ensure(ledger);
   const g = groundsFor(pool, row);
   let draft = {
     subject: `Following up: ${row.title} application`,
@@ -122,13 +112,11 @@ export function emailTarget(row: JobRow): { to: string; subject: string } | null
 }
 
 export function markSent(ledger: Ledger, jobId: string, n: number, kind = "followup"): void {
-  ensure(ledger);
   ledger.db.prepare("UPDATE followups SET sent_at = ? WHERE job_id = ? AND n = ? AND kind = ?").run(new Date().toISOString(), jobId, n, kind);
 }
 
 /** A thank-you note after an interview, citing only the application and what you say you discussed. */
 export async function draftThanks(llm: Llm, ledger: Ledger, pool: Pool, row: JobRow, who: string, discussed: string): Promise<string> {
-  ensure(ledger);
   const g = groundsFor(pool, row);
   const own = `${g.own}\n${who}\n${discussed}`;
   const draft = await completeJson(

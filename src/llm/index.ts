@@ -19,7 +19,7 @@ export interface LlmUsage {
   cached: number;
 }
 
-export interface LlmResponse {
+interface LlmResponse {
   text: string;
   usage: LlmUsage;
 }
@@ -142,7 +142,7 @@ export function createLlm(cfg: ProviderConfig): Llm {
   }
 }
 
-export function extractJson(text: string): unknown {
+function extractJson(text: string): unknown {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   const body = fenced ? fenced[1] : text;
   const start = body.search(/[{[]/);

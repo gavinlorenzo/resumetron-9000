@@ -12,12 +12,12 @@ const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const GMAIL_SCOPE = "https://mail.google.com/";
 
-export interface OAuthPaths {
+interface OAuthPaths {
   clientFile: string;
   tokenFile: string;
 }
 
-export interface OAuthClient {
+interface OAuthClient {
   clientId: string;
   clientSecret: string;
 }

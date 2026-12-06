@@ -6,7 +6,7 @@ import { decodeEntities, htmlToText } from "./util.ts";
 // that read like instructions to an AI. Nothing is blocked: the posting stays readable and the
 // flags travel with the job, so a person can see why it was marked.
 
-export interface CleanPosting {
+interface CleanPosting {
   text: string;
   flags: string[];
 }

@@ -148,13 +148,12 @@ export function identityPlan(pool: Pool): TailorPlan {
     reserve: [],
     sections: pool.sections.map((s) => ({
       key: s.key,
-      entries: s.entries.map((e: any) =>
+      entries:
         s.type === "experience"
-          ? { id: e.id, roles: e.roles.map((r: any) => ({ id: r.id, bullets: r.bullets.map((b: any) => ({ id: b.id, text: b.text })) })) }
+          ? s.entries.map((e) => ({ id: e.id, roles: e.roles.map((r) => ({ id: r.id, bullets: r.bullets.map((b) => ({ id: b.id, text: b.text })) })) }))
           : s.type === "inline"
-            ? { id: e.id, items: e.items.map((i: any) => i.id) }
-            : { id: e.id },
-      ),
+            ? s.entries.map((e) => ({ id: e.id, items: e.items.map((i) => i.id) }))
+            : s.entries.map((e) => ({ id: e.id })),
     })),
   };
 }
@@ -189,18 +188,18 @@ export function docToText(doc: ResumeDoc): string {
   const lines: string[] = [doc.contact.name];
   for (const s of doc.sections) {
     lines.push("", s.heading.toUpperCase());
-    for (const e of s.entries as any[]) {
-      if (s.type === "experience") {
+    if (s.type === "experience") {
+      for (const e of s.entries) {
         lines.push(`${e.org}${e.location ? ` | ${e.location}` : ""}`);
         for (const r of e.roles) {
           lines.push(`${r.title} | ${r.dates}${r.meta ? ` | ${r.meta}` : ""}`);
           for (const b of r.bullets) lines.push(`- ${b.text}`);
         }
-      } else if (s.type === "education") {
-        lines.push(`${e.degree}, ${e.date}`, `${e.school}${e.location ? `, ${e.location}` : ""}`, ...e.left, ...e.right);
-      } else {
-        lines.push(`${e.label ? `${e.label}: ` : ""}${e.items.map((i: any) => (i.note ? `${i.text} (${i.note})` : i.text)).join(", ")}`);
       }
+    } else if (s.type === "education") {
+      for (const e of s.entries) lines.push(`${e.degree}, ${e.date}`, `${e.school}${e.location ? `, ${e.location}` : ""}`, ...e.left, ...e.right);
+    } else {
+      for (const e of s.entries) lines.push(`${e.label ? `${e.label}: ` : ""}${e.items.map((i) => (i.note ? `${i.text} (${i.note})` : i.text)).join(", ")}`);
     }
   }
   return lines.join("\n");

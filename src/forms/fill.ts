@@ -8,7 +8,7 @@ const el = (page: Page, id: string) => page.locator(`[data-rt-id="${id}"]`);
 export async function fillForm(page: Page, resolutions: Resolution[]): Promise<string[]> {
   const failed: string[] = [];
   for (const r of resolutions) {
-    if (r.status !== "fill" || r.value === undefined) continue;
+    if (r.status !== "fill") continue;
     const f = r.field;
     // Already showing this answer (a site default or saved draft): re-picking can only break it.
     if (f.value && ["prompt", "combobox", "select"].includes(f.kind) && matchOption(String(r.value), [f.value])) continue;
@@ -86,7 +86,7 @@ async function pickPrompt(page: Page, rtId: string, value: string): Promise<bool
   return chosen();
 }
 
-export type SubmitOutcome = "submitted" | "unconfirmed" | "failed" | "blocked";
+type SubmitOutcome = "submitted" | "unconfirmed" | "failed" | "blocked";
 
 const CONFIRM = /thank(s| you)[^.]{0,40}(appl|submit|interest)|application submitted|you('ve| have) (successfully )?applied|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied)/i;
 const CONFIRM_URL = /\/(thank-?you|thanks|confirmation|confirmed|success|submitted|application-submitted)\b/i;
