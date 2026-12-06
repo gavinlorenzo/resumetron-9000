@@ -62,6 +62,13 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: ctx.sources ?? liveSources(cfg), log };
   const runNo = Number(ledger.meta("runs") ?? 0) + 1;
   ledger.setMeta("runs", String(runNo));
+  // When the model provider itself stops answering (an outage, a used-up subscription), the run
+  // ends and every job stays where it was, so the next run picks up where this one stopped.
+  const stopForOutage = (e: unknown) => {
+    log(`The model provider isn't answering (${errorMessage(e)}). Stopping this run; no job was changed.`);
+    ledger.note("run", `run ${runNo}: stopped, the model provider isn't answering`);
+    return tally;
+  };
 
   // 0a. Outcomes: read employer replies so the strategy works from real results.
   if (ctx.mailbox) {
@@ -227,6 +234,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
         }
       } catch (e) {
         if (e instanceof BudgetExceededError) break;
+        if (await providerDown(ctx.llm)) return stopForOutage(e);
         log(`  screening ${job.company} / ${job.title} failed: ${errorMessage(e)}`);
       }
     }
@@ -298,6 +306,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
         log(`Token budget reached: ${e.message}. Stopping this run.`);
         break;
       }
+      if (await providerDown(ctx.llm)) return stopForOutage(e);
       log(`  failed to prepare: ${errorMessage(e)}`);
       ledger.setStatus(p.job.id, "needs_human", { reason: `preparation error: ${errorMessage(e)}` });
       bump("needs_human");
@@ -305,6 +314,19 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   }
   ledger.note("run", `run ${runNo}: ${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(", ") || "nothing new"}`);
   return tally;
+}
+
+/**
+ * After a model call fails, tells an outage from a problem with one job: a trivial request that
+ * also fails means the provider is down, so no job should be judged by that failure.
+ */
+async function providerDown(llm: Llm): Promise<boolean> {
+  try {
+    await llm.complete({ purpose: "probe", system: "Reply with the word OK.", messages: [{ role: "user", content: "OK?" }], maxTokens: 16 });
+    return false;
+  } catch (e) {
+    return !(e instanceof BudgetExceededError);
+  }
 }
 
 /** The track of the search that surfaced a job, if it has one. */

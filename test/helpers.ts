@@ -55,6 +55,8 @@ export function mockLlm(pool: Pool): Llm & { calls: LlmRequest[] } {
             const qs = JSON.parse(req.messages[0].content.split("<questions>\n")[1].split("\n</questions>")[0]);
             return { answers: qs.map((q: any) => ({ id: q.id, answer: /interested/i.test(q.question) ? "I want to turn research into policy that serves residents." : null })) };
           }
+          case "probe":
+            return "OK";
           default:
             throw new Error(`unexpected purpose ${req.purpose}`);
         }

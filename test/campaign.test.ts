@@ -134,12 +134,15 @@ test("planner additions are deduped and capped; board discovery is cached", asyn
 test("new searches wait while the screening backlog is full", () => {
   const { ledger, ctx } = setup();
   const plan = { addQueries: [{ query: "program coordinator", why: "" }], retire: [], addExclusions: [], addCompanies: [], note: "" };
+  // Postings the free filters haven't judged yet cost nothing to clear, so they never hold a search.
   ledger.addJobs(Array.from({ length: ctx.cfg.matching.maxScreenPerRun * 3 }, (_, i) => mk(i + 1)), "q:1");
+  assert.equal(ledger.unscreened(), 0);
+  for (const row of ledger.byStatus("discovered")) ledger.setStatus(row.id, "matched", { fit: 10, reason: "keyword match" });
   const held = applyPlan(ctx, plan);
   assert.ok(held[0].startsWith("held 1 new search"));
   assert.equal(ledger.queries("active").length, 0);
 
-  for (const row of ledger.byStatus("discovered").slice(0, 5)) ledger.setStatus(row.id, "rejected", { reason: "screened: not a fit" });
+  for (const row of ledger.byStatus("matched").slice(0, 5)) ledger.setStatus(row.id, "rejected", { reason: "screened: not a fit" });
   applyPlan(ctx, plan);
   assert.ok(ledger.queries("active").some((q) => q.query === "program coordinator"));
 });
@@ -235,7 +238,10 @@ test("retention keeps the workspace bounded", () => {
   const cfg = Config.parse({ provider: { type: "openai", model: "x" }, retention: { backlogMax: 5, journalMax: 3, tombstoneDays: 30, packetDays: 7, screenshotsDays: 7, logDays: 7 } });
 
   ledger.addJobs(Array.from({ length: 12 }, (_, i) => mk(i)), "q:1");
-  for (let i = 0; i < 12; i++) ledger.setStatus(`j${i}`, "matched", { fit: i });
+  for (let i = 0; i < 12; i++) ledger.setStatus(`j${i}`, "matched", { fit: i, reason: "keyword match" });
+  // Neither a posting the free filters haven't judged nor a job the model screened in ever drops for queue size.
+  ledger.addJobs([mk(20), mk(21)], "q:1");
+  ledger.setStatus("j21", "matched", { fit: 1, reason: "screened: a credible stretch" });
   ledger.setStatus("j0", "rejected", { reason: "screened: no" });
   ledger.db.prepare("UPDATE jobs SET updated_at = '2020-01-01' WHERE id = 'j0'").run();
   ledger.setStatus("j1", "submitted", { reason: "ok" });
@@ -251,8 +257,9 @@ test("retention keeps the workspace bounded", () => {
   const r = prune(ws, ledger, cfg.retention);
   assert.equal(r.deletedJobs, 1, "old rejection deleted");
   assert.equal(r.backlogDropped, 5, "10 waiting, capped at 5");
-  assert.equal(ledger.byStatus("matched").length, 5);
-  assert.deepEqual(ledger.byStatus("matched").map((x) => x.fit), [11, 10, 9, 8, 7], "the best are kept");
+  assert.deepEqual(ledger.byStatus("matched").filter((x) => x.reason === "keyword match").map((x) => x.fit), [11, 10, 9, 8, 7], "the best are kept");
+  assert.equal(ledger.get("j20")!.status, "discovered", "an unjudged posting waits for the free filters");
+  assert.equal(ledger.get("j21")!.status, "matched", "a screened match stays");
   assert.equal(ledger.job(ledger.get("j1")!).description, undefined, "finished jobs drop the posting text");
   assert.ok(ledger.get("j1"), "sent applications stay as history");
   assert.equal(ledger.journal(100).length, 3);

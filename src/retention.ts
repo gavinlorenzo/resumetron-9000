@@ -40,13 +40,15 @@ export function prune(ws: Workspace, ledger: Ledger, r: Config["retention"]): Pr
     db.prepare("DELETE FROM jobs WHERE status IN ('rejected','skipped') AND COALESCE(updated_at, discovered_at) < ?").run(daysAgo(r.tombstoneDays)).changes,
   );
 
-  // 3. The waiting backlog is capped; the lowest-scored drop off and become dedupe records.
+  // 3. The screening backlog is capped; the lowest keyword scores drop off and become dedupe records.
+  // Only keyword matches waiting for a model can drop. Postings the free filters haven't judged yet
+  // have no score, and a job the model screened in is never given up for the size of the queue.
   report.backlogDropped = Number(
     db
       .prepare(
         `UPDATE jobs SET status = 'rejected', reason = 'dropped from a full backlog (low score)',
            job_json = json_remove(job_json, '$.description'), updated_at = ?
-         WHERE id IN (SELECT id FROM jobs WHERE status IN ('discovered','matched') ORDER BY fit DESC, discovered_at DESC LIMIT -1 OFFSET ?)`,
+         WHERE id IN (SELECT id FROM jobs WHERE status = 'matched' AND reason = 'keyword match' ORDER BY fit DESC, discovered_at DESC LIMIT -1 OFFSET ?)`,
       )
       .run(new Date().toISOString(), r.backlogMax).changes,
   );

@@ -197,6 +197,48 @@ test("missing standing answers park the application for a human", async () => {
   ledger.close();
 });
 
+test("a provider outage stops the run and leaves every job where it was", async () => {
+  const before = board.submissions.length;
+  const { ctx, llm, ledger } = makeCtx({ submit: "auto" });
+  // The subscription runs out after screening: every call from then on fails, the probe included.
+  let down = false;
+  const failing = (purpose: string) => {
+    if (purpose === "tailor") down = true;
+    if (down) throw new Error("provider command exited 1: ");
+  };
+  ctx.llm = metered({ complete: async (req) => (failing(req.purpose), llm.complete(req)) }, 1_000_000, () => {});
+  const tally = await run(ctx);
+  assert.equal(tally.needs_human, undefined, "nothing is handed to the user");
+  assert.equal(board.submissions.length, before);
+  const waiting = ledger.byStatus("matched").filter((r) => r.reason?.startsWith("screened"));
+  assert.equal(waiting.length, 2, "both screened matches still wait to be prepared");
+
+  down = false;
+  ctx.llm = metered(llm, 1_000_000, () => {});
+  const again = await run(ctx);
+  assert.equal(again.submitted, 2, "the next run picks up where the outage stopped");
+  ledger.close();
+});
+
+test("a failure with one job still parks that job when the provider is answering", async () => {
+  const { ctx, llm, ledger } = makeCtx({ submit: "auto" });
+  ctx.llm = metered(
+    {
+      complete: async (req) => {
+        if (req.purpose === "tailor" && req.messages[0].content.includes("Program Coordinator")) throw new Error("no JSON found in model reply");
+        return llm.complete(req);
+      },
+    },
+    1_000_000,
+    () => {},
+  );
+  const tally = await run(ctx);
+  assert.equal(tally.submitted, 1);
+  assert.equal(tally.needs_human, 1);
+  assert.match(ledger.get("job2")!.reason!, /preparation error/);
+  ledger.close();
+});
+
 test("handoffs and submissions draw on separate quotas, and sendable forms go first", async () => {
   const before = board.submissions.length;
   const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 1 });
