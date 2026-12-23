@@ -184,7 +184,7 @@ export type Goal = z.infer<typeof Goal>;
 // ---- Standing answers to form questions. Only you write these facts. ----
 
 export const AnswerEntry = z.object({
-  match: z.string(), // case-insensitive regex tested against the field label
+  match: z.string(), // what the answer is about; `^...` is one exact question
   answer: z.string(),
   note: z.string().optional(),
 });

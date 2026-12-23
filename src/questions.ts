@@ -1,8 +1,8 @@
-import { join } from "node:path";
-import { AI_CHECK, exactMatch, questionKey, resolveFields } from "./forms/resolve.ts";
+import { type Applicant, applicantKey, judge } from "./forms/judge.ts";
+import { AI_CHECK, type Resolution, SENSITIVE, exactMatch, questionKey, settle } from "./forms/resolve.ts";
+import type { Llm } from "./llm/index.ts";
 import type { Ledger } from "./ledger.ts";
-import { readFields, writeFieldsFile } from "./packets.ts";
-import type { AnswerBank, Pool } from "./schema.ts";
+import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
 import { shortHash } from "./util.ts";
 import { type Workspace, loadAnswers, writeYaml } from "./workspace.ts";
 
@@ -23,7 +23,7 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
   for (const row of ledger.byStatus("needs_human")) {
     for (const f of (row.packet_dir && readFields(row.packet_dir)?.fields) || []) {
       if (f.status !== "needs_human" || AI_CHECK.test(f.label)) continue;
-      const key = `${questionKey(f.label)}|${(f.options ?? []).join("|")}`;
+      const key = keyOf(f);
       const q = out.get(key) ?? { id: shortHash(key).slice(0, 4), label: f.label, options: f.options ?? [], why: f.reason, jobs: [] };
       q.jobs.push({ id: row.id, company: row.company, title: row.title });
       out.set(key, q);
@@ -50,26 +50,48 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
   writeFieldsFile(row.packet_dir, data);
 }
 
-/** Uses the answers you have given since: applications with nothing left open go back in line, the rest keep only their open questions. Returns how many went back. */
-export async function releaseAnswered(ledger: Ledger, pool: Pool, bank: AnswerBank): Promise<number> {
-  let n = 0;
-  for (const row of ledger.byStatus("needs_human")) {
-    const data = row.packet_dir ? readFields(row.packet_dir) : undefined;
-    if (!row.packet_dir || !data?.fields.some((f) => f.status === "needs_human")) continue;
-    const saved = Object.fromEntries(data.fields.flatMap((f) => (f.status === "fill" && f.source === "saved" ? [[f.label, f.value]] : [])));
-    const fields = data.fields.map((f, i) => ({ rtId: String(i), kind: f.kind, label: f.label, required: f.required, options: f.options ?? [] }));
-    const placeholder = join(row.packet_dir, "resume.pdf");
-    const again = await resolveFields(fields, { pool, bank, job: ledger.job(row), resumePath: placeholder, coverPath: placeholder, coverText: "-", resumeText: "", saved, draftLater: true });
-    if (again.some((r) => r.status === "needs_human")) {
-      const settled = data.fields.map((f, i) => {
-        const r = again[i];
-        return f.status === "needs_human" && r.status === "fill" ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: r.status, source: r.source, value: r.value } : f;
-      });
-      if (settled.some((f, i) => f !== data.fields[i])) writeFieldsFile(row.packet_dir, { ...data, fields: settled });
-      continue;
+/**
+ * Uses what you've said since: applications with nothing left open go back in line, the rest keep
+ * only their open questions. Your answer to the exact question always counts. With `llm`, open
+ * questions are also read again when anything you've said has changed. Returns how many went back.
+ */
+export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?: Llm): Promise<number> {
+  const key = applicantKey(applicant);
+  const waiting = ledger.byStatus("needs_human").flatMap((row) => {
+    const file = row.packet_dir ? readFields(row.packet_dir) : undefined;
+    return file?.fields.some(isOpen) ? [{ row, file }] : [];
+  });
+  const decided = new Map<string, Resolved>();
+  for (const { file } of waiting) {
+    for (const f of file.fields.filter(isOpen)) {
+      const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
+      const r = own && settle({ rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [] }, own.answer, "bank", "your answer to this question");
+      if (r?.status === "fill") decided.set(keyOf(f), r);
     }
-    ledger.setStatus(row.id, "matched", { reason: "its questions are answered now" });
-    n++;
   }
-  return n;
+  if (llm) {
+    const again = new Map(waiting.filter((w) => w.file.key !== key).flatMap(({ row, file }) => file.fields.filter((f) => isOpen(f) && f.kind !== "file" && !decided.has(keyOf(f))).map((f) => [keyOf(f), { ...f, options: f.options ?? [], employer: row.company }])));
+    const fields = [...again.values()];
+    for (let i = 0; i < fields.length; i += 25) {
+      const batch = fields.slice(i, i + 25);
+      const verdicts = await judge(llm, batch.map((f) => ({ ...f, label: `${f.label} [asked by ${f.employer}]` })), applicant, "several; each question names its own", (label) => SENSITIVE.test(label));
+      for (const [k, v] of verdicts.entries()) if (v.verdict === "answer") decided.set(keyOf(batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because });
+    }
+  }
+  let released = 0;
+  for (const { row, file } of waiting) {
+    const fields = file.fields.map((f): FieldRecord => {
+      const r = isOpen(f) ? decided.get(keyOf(f)) : undefined;
+      return r ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill", source: r.source, value: r.value, because: r.because } : f;
+    });
+    writeFieldsFile(row.packet_dir!, { ...file, fields, key: llm ? key : file.key });
+    if (fields.some(isOpen)) continue;
+    ledger.setStatus(row.id, "matched", { reason: "its questions are answered now" });
+    released++;
+  }
+  return released;
 }
+
+type Resolved = Extract<Resolution, { status: "fill" }> extends infer R ? Omit<R, "field"> : never;
+const isOpen = (f: FieldRecord) => f.status === "needs_human";
+const keyOf = (f: Pick<FieldRecord, "label" | "options">) => `${questionKey(f.label)}|${(f.options ?? []).join("|")}`;

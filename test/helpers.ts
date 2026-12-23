@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 import YAML from "yaml";
 import type { Llm, LlmRequest } from "../src/llm/index.ts";
 import { identityPlan } from "../src/resume/compose.ts";
-import { Pool } from "../src/schema.ts";
+import type { ResolveInputs } from "../src/forms/resolve.ts";
+import { type Job, Pool } from "../src/schema.ts";
 
 export const examplePool = () =>
   Pool.parse(YAML.parse(readFileSync(new URL("../examples/pool.example.yaml", import.meta.url), "utf8")));
@@ -49,6 +50,18 @@ export function mockLlm(pool: Pool): Llm & { calls: LlmRequest[] } {
                 "Your posting also asks for help to support community engagement programs; I organized 3 public listening sessions attended by over 200 residents.",
                 "I also won a Pulitzer Prize in 2019.",
               ],
+            };
+          }
+          case "judge": {
+            // Settles a question when a saved answer's words appear in it; written questions go to "form".
+            const said = [...req.stable!.matchAll(/^S(\d+)\. When a form asks about "([^"]+)", they answer: "([^"]*)"/gm)];
+            const qs = JSON.parse(req.messages[0].content.split("<questions>\n")[1].split("\n</questions>")[0]);
+            return {
+              questions: qs.map((q: any) => {
+                const hit = said.find((x) => x[2].split(" / ").some((w) => q.question.toLowerCase().includes(w.trim().toLowerCase())));
+                if (hit) return { id: q.id, verdict: "answer", answer: hit[3], basis: `S${hit[1]}` };
+                return { id: q.id, verdict: q.options ? "ask" : "write" };
+              }),
             };
           }
           case "form": {
@@ -97,3 +110,14 @@ export async function fakeBoard(): Promise<FakeBoard> {
   const { port } = server.address() as AddressInfo;
   return { url: `http://127.0.0.1:${port}`, submissions, close: () => new Promise((r) => server.close(() => r())) };
 }
+
+/** What resolveFields needs, for a pool and saved answers, with the scripted model. */
+export const formInputs = (pool: Pool, answers: { match: string; answer: string }[] = [], over: Partial<ResolveInputs> = {}): ResolveInputs => ({
+  applicant: { pool, bank: { answers } },
+  job: { company: "Acme", title: "Clerk", description: "" } as Job,
+  resumePath: "r.pdf",
+  resumeText: "",
+  llm: mockLlm(pool),
+  write: "later",
+  ...over,
+});

@@ -1,26 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { workedHereAnswer } from "../src/forms/resolve.ts";
-import { examplePool } from "./helpers.ts";
-
-const pool = examplePool();
-
-test("'worked here before?' is answered from the pool's employers, by code", () => {
-  assert.equal(workedHereAnswer("Have you previously worked for Corner Cafe?", "Corner Cafe", pool), "Yes");
-  assert.equal(workedHereAnswer("Have you ever been employed by us?", "Corner Cafe, Inc.", pool), "Yes");
-  assert.equal(workedHereAnswer("Are you currently, or have you previously, worked for Acme?", "Acme", pool), "No");
-  assert.equal(workedHereAnswer("Have you worked at this company before?", "Acme Corp", pool), "No");
-});
-
-test("'currently employed here' needs a role that runs to the present", () => {
-  assert.equal(workedHereAnswer("Are you currently employed by Corner Cafe?", "Corner Cafe", pool), "No");
-});
-
-test("questions about other employers or past applications are left alone", () => {
-  assert.equal(workedHereAnswer("Have you ever worked for a government agency?", "Acme", pool), undefined);
-  assert.equal(workedHereAnswer("Have you previously applied to Acme?", "Acme", pool), undefined);
-  assert.equal(workedHereAnswer("Why do you want to work here?", "Acme", pool), undefined);
-});
 
 test("an answer matches the option that means the same thing, and only that one", async () => {
   const { matchOption } = await import("../src/forms/resolve.ts");
@@ -35,6 +14,7 @@ test("an answer matches the option that means the same thing, and only that one"
   assert.equal(matchOption("United States", ["Canada", "USA", "Mexico"]), "USA");
   assert.equal(matchOption("I prefer not to say", ["Yes", "No", "I don't wish to answer"]), "I don't wish to answer");
   assert.equal(matchOption("Yes", ["Bachelor's", "Master's"]), undefined);
+  assert.equal(matchOption("Yes", ["Yes, I'm a citizen", "Yes, but I need a visa", "No"]), undefined, "which yes is yours to say");
   const earned = ["Associates", "Bachelors", "Masters", "P.H.D", "No Degree"];
   assert.equal(matchOption("Bachelor's Degree", earned), "Bachelors");
   assert.equal(matchOption("Master's Degree", earned), "Masters");

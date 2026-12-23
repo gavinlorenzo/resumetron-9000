@@ -180,14 +180,14 @@ test("form answers pick the right option and the right part of an address", asyn
   assert.equal(fullState("ga"), "Georgia");
   assert.deepEqual(streetParts("7440 Main St, Apt 2, Springfield, IL 62704"), ["7440 Main St", "Apt 2"]);
   assert.deepEqual(streetParts("7440 Main St, Springfield, IL 62704"), ["7440 Main St", undefined]);
-  const { examplePool } = await import("./helpers.ts");
+  const { examplePool, formInputs } = await import("./helpers.ts");
   const pool = examplePool();
   pool.contact.address = "12 Elm St, Springfield, IL 62704";
   pool.contact.phone = "555-0100";
   const f = (label: string, kind = "text", value?: string, options: string[] = []) => ({ rtId: label, kind, label, required: true, options, value }) as any;
   const res = await resolveFields(
     [f("Address Line 1"), f("Address Line 2"), f("Phone Number"), f("Phone Extension"), f("Phone Device Type", "combobox", "Mobile", ["Mobile", "Home"]), f("Have you been employed by Acme in the past?", "radio", "Yes", ["Yes", "No"])],
-    { pool, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
+    formInputs(pool, []),
   );
   const by = Object.fromEntries(res.map((r) => [r.field.label, r]));
   assert.equal(valueOf(by["Address Line 1"]), "12 Elm St");
@@ -202,14 +202,14 @@ test("form answers pick the right option and the right part of an address", asyn
   const levels = ["High School", "Some College", "College Degree"];
   const more = await resolveFields(
     [f("What is your highest level of education?", "radio", undefined, levels), f("What degree have you earned?", "select", undefined, levels), f("Which US state are you located in?", "select", undefined, ["Indiana", "Illinois"])],
-    { pool, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
+    formInputs(pool, []),
   );
   assert.deepEqual(more.map(valueOf), ["College Degree", "College Degree", "Illinois"]);
 
   // A date inside an education entry never takes a standing "start date" answer.
   const dates = await resolveFields(
     [f("Start date year"), f("End date month", "select", undefined, ["January", "May"]), f("Earliest start date")],
-    { pool, bank: { answers: [{ match: "start date|earliest", answer: "Immediately" }] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
+    formInputs(pool, [{ match: "start date|earliest", answer: "Immediately" }]),
   );
   assert.deepEqual(dates.map((r) => r.status), ["needs_human", "needs_human", "fill"]);
   assert.ok(!SENSITIVE.test("Preferred First Name"), "'preferred' isn't a referral question");
@@ -220,7 +220,7 @@ test("form answers pick the right option and the right part of an address", asyn
   for (const s of student.sections) if (s.type === "education") s.entries[0].date = "2023 - Present";
   const earned = await resolveFields(
     [f("What is your highest level of education?", "radio", undefined, levels), f("What degree have you earned?", "select", undefined, ["Associates", "Bachelors", "No Degree"]), f("Degree", "select", undefined, ["Bachelor's Degree", "Master's Degree"])],
-    { pool: student, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
+    formInputs(student, []),
   );
   assert.deepEqual(earned.map(valueOf), ["Some College", "No Degree", "Bachelor's Degree"]);
 
@@ -293,14 +293,14 @@ test("pay ranges from Ashby, DC is not Washington State, and agent-building jobs
 
 test("answers your pool states outright: latest employer and title, school, degree level", async () => {
   const { resolveFields, degreeLevel } = await import("../src/forms/resolve.ts");
-  const { examplePool } = await import("./helpers.ts");
+  const { examplePool, formInputs } = await import("./helpers.ts");
   assert.equal(degreeLevel("Honors Bachelor of Arts"), "Bachelor's Degree");
   assert.equal(degreeLevel("M.P.P., Public Policy"), "Master's Degree");
   const pool = examplePool();
   const f = (label: string, kind = "text", options: string[] = []) => ({ rtId: label, kind, label, required: true, options }) as any;
   const res = await resolveFields(
     [f("Who is your current or previous employer?"), f("What is your current or previous job title?"), f("Current company"), f("Degree", "combobox", ["Associate's Degree", "Bachelor's Degree", "Master's Degree"])],
-    { pool, bank: { answers: [] }, job: { description: "" } as any, resumePath: "", resumeText: "" },
+    formInputs(pool, []),
   );
   const exp = pool.sections.find((s) => s.type === "experience") as any;
   assert.equal(valueOf(res[0]), exp.entries[0].org);
@@ -363,4 +363,23 @@ test("the Claude API screens with the smaller model and writes with the main one
     for (const [k, v] of [["ANTHROPIC_BASE_URL", old.url], ["ANTHROPIC_API_KEY", old.key]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v);
   }
   assert.deepEqual(models, ["small", "main"]);
+});
+
+test("an equal-opportunity statement isn't a language requirement", async () => {
+  const { checkGates } = await import("../src/gates.ts");
+  const { Eligibility } = await import("../src/schema.ts");
+  const el = Eligibility.parse({ languages: ["Spanish"] });
+  assert.equal(checkGates({ title: "Clerk", description: "We welcome American Indian or Native Alaskan applicants and native Hawaiian or American applicants." }, el).reject, null);
+  assert.ok(checkGates({ title: "Clerk", description: "Fluent American Sign Language is required." }, el).reject);
+});
+
+test("part of a job id must point at one job", async () => {
+  const { Ledger } = await import("../src/ledger.ts");
+  const ledger = new Ledger(":memory:");
+  const job = (id: string, title: string) => ({ id, source: "x", company: "Acme", title, location: "", url: `https://x.example/${id}`, applyUrl: `https://x.example/${id}`, description: "", remote: true, autoApplicable: false }) as any;
+  ledger.addJobs([job("ab12", "Clerk"), job("ab34", "Analyst")], "q:1");
+  assert.equal(ledger.must("ab1").title, "Clerk");
+  assert.throws(() => ledger.must("ab"), /more than one job/);
+  assert.throws(() => ledger.must(""), /no job/);
+  ledger.close();
 });

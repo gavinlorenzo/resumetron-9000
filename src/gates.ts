@@ -61,7 +61,7 @@ const DEGREE: [RegExp, number][] = [
 ];
 const DEGREE_LEVEL: Record<NonNullable<Eligibility["degree"]>, number> = { none: 0, associate: 1, bachelor: 2, master: 3, doctorate: 4 };
 const EQUIVALENT = /\b(or equivalent|equivalent (work |professional )?experience|or (related|relevant) experience|in lieu of)\b/i;
-const LANGUAGES = "spanish french german mandarin chinese cantonese japanese korean portuguese italian arabic russian hindi urdu vietnamese tagalog polish dutch hebrew farsi persian turkish greek swahili haitian creole somali ukrainian bengali punjabi gujarati tamil telugu amharic asl american sign language".split(" ");
+const LANGUAGES = "spanish french german mandarin chinese cantonese japanese korean portuguese italian arabic russian hindi urdu vietnamese tagalog polish dutch hebrew farsi persian turkish greek swahili haitian creole somali ukrainian bengali punjabi gujarati tamil telugu amharic asl".split(" ").concat("american sign language", "sign language");
 const LANG_REQ = new RegExp(
   String.raw`\b(fluen(t|cy)|proficien(t|cy)|bilingual|native|business-level|conversational|written and (spoken|verbal))\b[^.]{0,40}\b(${LANGUAGES.join("|")})\b|\b(${LANGUAGES.join("|")})\b[^.]{0,30}\b(fluen(t|cy)|proficien(t|cy)|required|is a must)\b`,
   "i",

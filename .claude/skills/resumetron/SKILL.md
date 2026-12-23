@@ -30,6 +30,8 @@ npm install -g https://github.com/gavinlorenzo/resumetron-9000/releases/latest/d
 
 Read `pool.yaml` and tell them in two or three sentences what you see in it and what you think they're a strong candidate for. Ask about the one or two biggest holes, such as a job with no detail or a missing degree date. Check that the contact section has their street address, city, state, ZIP code and country, because many forms require them; `resumetron doctor` names what is missing. Improve the rest later.
 
+If they already have a job in mind, show them something at once: `resumetron preview <link> --title "<title>" --company "<employer>"` writes a resume for it in about a minute.
+
 **3. Ask what they want.** One message is enough for most people:
 
 - What kinds of work are you after, and is there anything you won't do?
@@ -41,8 +43,9 @@ Read `pool.yaml` and tell them in two or three sentences what you see in it and 
 Then ask, in one more message, for the answers forms want most. Every one you get now is a job that won't stop later:
 
 - Are you authorized to work here, will you ever need sponsorship, and are you over 18?
+- What is your LinkedIn address? It's fine if you don't have one.
 - When can you start, and what should I say about pay?
-- Which hours can you work? Evenings, weekends, holidays?
+- Which hours can you work? Evenings, weekends, holidays, on call?
 - Are you fine with a background check and a drug test? Many forms also ask about past convictions: what should I answer?
 - May employers text you about an application?
 - Would you relocate or travel for work? Do you have a driver's license and a car?
@@ -74,18 +77,22 @@ tracks:                     # one to four bets on where interviews will come fro
 ```
 
 ```yaml
-# answers.yaml: "match" is a case-insensitive regex tested against the question; the first match wins
+# answers.yaml: "match" says what the answer is about, in a few words. Each form question is read against
+# all of these, so write down exactly what they said, with any limits, and nothing they didn't say.
 answers:
-  - { match: 'authori[sz]ed to work', answer: "Yes" }
-  - { match: 'sponsor', answer: "No" }          # do they need it? "Can you work without it?" is turned around for you
-  - { match: 'over the age of 18|18 years', answer: "Yes" }
-  - { match: 'how did you hear', answer: "Online job board" }
-  - { match: '\b(gender|race|ethnicity|hispanic|veteran|disability)\b', answer: "Decline to self-identify" }
-  - { match: 'start date|when can you start', answer: "Two weeks after an offer" }
-  - { match: '(willing|able|available).*weekend', answer: "Yes" }
-  - { match: 'quiet|dedicated (work)?space|reliable internet|high.speed', answer: "Yes" }
-  - { match: '(8|eight).hour|40 hours|full.time', answer: "Yes" }
-  - { match: '(willing|consent|agree|submit|undergo|pass).*background check', answer: "Yes" }
+  - { match: authorized to work in the United States, answer: "Yes" }
+  - { match: need visa sponsorship, answer: "No" }
+  - { match: over 18, answer: "Yes" }
+  - { match: "gender, race, ethnicity, veteran status, disability", answer: "Decline to answer" }
+  - { match: linkedin, answer: "" }                 # an empty answer means they have none
+  - { match: start date, answer: "Two weeks after an offer" }
+  - { match: expected salary, answer: "$50,000 to $60,000 a year" }
+  - { match: hours, answer: "Full-time, any weekday hours. Weekends yes. No holidays, not on call." }
+  - { match: background check and drug test, answer: "Yes to both" }
+  - { match: past convictions, answer: "None" }
+  - { match: relocation, answer: "No" }
+  - { match: working from home, answer: "Has a quiet room and fast internet" }
+  - { match: "privacy notices, terms, text messages about an application", answer: "Agrees" }
 ```
 
 Set in `eligibility` only what they told you, and leave the rest null. For each employer they named, find the careers page and run `resumetron boards --add <url> --name "<employer>"`.
@@ -105,7 +112,7 @@ Finish with what to expect. About 3 to 6 applications in 100 lead to an intervie
 Run `resumetron queue` and `resumetron strategy`, then tell them in a few sentences what went out, what came back and what needs them.
 
 - **Questions.** `resumetron queue --json` gives every question in full with its options, once each, and the applications waiting on it. Group the ones about the same thing, ask the person, then run `resumetron answer <question id> "<answer>"`. That releases every application waiting on it. Add `--only <job id>` when the answer fits only one employer.
-- **Good matches it can't send.** Open the link with them, or run `resumetron apply <job id> --handoff` to open the form filled in as far as possible.
+- **Good matches it can't send.** Open the link with them, or run `resumetron apply <job id> --handoff` to open the form filled in as far as possible. When they have sent it, run `resumetron outcome <job id> submitted`.
 - **Something they'd change.** If it applies to every application, add it to `lessons:` in `goal.yaml`.
 - **Too few jobs.** Look at `resumetron searches`. Loosen a dealbreaker, a place or `titleExclude` with them, or add a search with `resumetron search "<words>"`.
 - **News from outside email,** such as a phone call: `resumetron outcome <job id> interview` (or `rejected`, `offer`).

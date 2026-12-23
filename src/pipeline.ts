@@ -9,6 +9,7 @@ import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, pressSubmit, re
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields } from "./forms/resolve.ts";
 import { type Packet, packetDir, packetIn, readFields, resumePathIn, writeFieldsFile } from "./packets.ts";
 import { coverRequested } from "./posting.ts";
+import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { releaseAnswered } from "./questions.ts";
 import { type Researcher, followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
 import { type Ledger, type JobRow, screenOf } from "./ledger.ts";
@@ -77,7 +78,7 @@ class Outage extends Error {
   }
 }
 
-type Pick = { row: JobRow; job: Job; standard?: Standard };
+type Candidate = { row: JobRow; job: Job; standard?: Standard };
 
 /** One scheduled pass: read mail, plan, search, filter, screen, apply (or prepare), then write to people. */
 export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<string, number>> {
@@ -145,7 +146,7 @@ async function readMail(ctx: Ctx, dryRun: boolean): Promise<void> {
 /** Puts back applications that can move again: their questions are answered now, or their form was never sent. */
 async function requeue(ctx: Ctx): Promise<void> {
   const { ledger, log } = ctx;
-  const released = await releaseAnswered(ledger, ctx.pool, ctx.bank);
+  const released = await releaseAnswered(ledger, applicant(ctx), ctx.llm);
   if (released) log(`${released} application(s) released: their questions are answered now.`);
   for (const row of ledger.byStatus("failed")) {
     const known = screenOf(row);
@@ -232,9 +233,9 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
 }
 
 /** The jobs worth applying to now. Tailored mode asks the model; efficiency mode matches standards. */
-async function choose(ctx: Ctx, run: Run): Promise<Pick[]> {
+async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
   const { cfg, ledger, log } = ctx;
-  const picks: Pick[] = [];
+  const picks: Candidate[] = [];
   if (run.mode === "efficiency") {
     if (!ctx.standards.length) throw new Error("efficiency mode needs at least one standard resume: run `resumetron standard build`");
     for (const row of ledger.byStatus("matched")) {
@@ -269,7 +270,7 @@ async function choose(ctx: Ctx, run: Run): Promise<Pick[]> {
  * Prepares and applies within quota: each strategy track gets its share of today's slots,
  * best fit first within a track; slots a track can't use go to the best remaining jobs.
  */
-async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: Run, picks: Pick[]): Promise<void> {
+async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: Run, picks: Candidate[]): Promise<void> {
   const { cfg, ledger, log } = ctx;
   let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday());
   if (room <= 0) log("Today's quota is used; the rest wait for the next run.");
@@ -286,7 +287,7 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
       const dir = packetDir(ctx.ws.applications, p.job);
       const ready = p.row.packet_dir ? packetIn(p.row.packet_dir, ctx.pool.contact.name) : undefined;
       // Read the form before writing anything for it: one only you can answer costs no tokens.
-      const blocked = ready ? undefined : await checkForm(ctx, p.job, dir);
+      const blocked = ready ? undefined : await checkForm(ctx, p.job, dir, mode);
       const result = blocked ?? (await processForm(ctx, p.job, ready ?? (await preparePacket(ctx, p.job, mode, p.standard)), { submit: sending, mode, signIn: !dryRun }));
       ledger.setStatus(p.job.id, result.status, { reason: result.detail, packet_dir: ready?.dir ?? dir });
       bump(result.status);
@@ -544,19 +545,21 @@ function bulletProvenance(doc: ResumeDoc, pool: Pool, reverted: string[]): { id:
   }));
 }
 
-/** What you or the model answered on an earlier pass. Everything else is worked out again, from your answers as they are now. */
-function savedAnswers(dir: string): Record<string, string | string[]> {
-  const out: Record<string, string | string[]> = {};
-  for (const f of readFields(dir)?.fields ?? []) if (f.status === "fill" && (f.source === "saved" || f.source === "llm")) out[f.label] = f.value;
-  return out;
+const applicant = (ctx: Pick<Ctx, "pool" | "bank" | "goal">): Applicant => ({ pool: ctx.pool, bank: ctx.bank, goal: ctx.goal });
+
+/** What an earlier pass decided. It still counts while nothing you've said has changed; your answers to this one form always do. */
+function knownAnswers(ctx: Ctx, dir: string) {
+  const file = readFields(dir);
+  const current = file?.key === applicantKey(applicant(ctx));
+  return (file?.fields ?? []).filter((f) => (f.status === "fill" && f.source === "saved") || (current && f.status !== "needs_human"));
 }
 
-/** What resolving a form's fields needs. The model answers only in tailored mode, or when efficiency mode allows it. */
+/** What resolving a form's fields needs. Written answers are drafted in tailored mode, or when efficiency mode allows them. */
 function resolveInputs(ctx: Ctx, job: Job, packet: Packet, mode: Config["mode"]): ResolveInputs {
   return {
-    pool: ctx.pool, bank: ctx.bank, job, resumePath: packet.resumePath, coverPath: packet.coverPath, coverText: packet.coverText,
-    resumeText: packet.resumeText, saved: savedAnswers(packet.dir), minSalary: ctx.goal.minSalary,
-    llm: mode === "tailored" || ctx.cfg.efficiency.answerQuestionsWithLlm ? ctx.llm : undefined,
+    applicant: applicant(ctx), job, resumePath: packet.resumePath, coverPath: packet.coverPath, coverText: packet.coverText,
+    resumeText: packet.resumeText, known: knownAnswers(ctx, packet.dir), llm: ctx.llm,
+    write: mode === "tailored" || ctx.cfg.efficiency.answerQuestionsWithLlm ? "now" : "never",
   };
 }
 
@@ -604,7 +607,7 @@ async function openForm(ctx: Ctx, page: Page, job: Job) {
 }
 
 /** Reads a form with nothing prepared yet. Returns what stops it, or undefined when it can be completed. */
-async function checkForm(ctx: Ctx, job: Job, dir: string): Promise<FormResult | undefined> {
+async function checkForm(ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): Promise<FormResult | undefined> {
   if (isWorkdayUrl(job.applyUrl) || !job.autoApplicable) return undefined;
   const page = await ctx.browser.newPage();
   try {
@@ -615,10 +618,10 @@ async function checkForm(ctx: Ctx, job: Job, dir: string): Promise<FormResult | 
     mkdirSync(dir, { recursive: true });
     const later = resumePathIn(dir, ctx.pool.contact.name);
     const packet: Packet = { dir, resumePath: later, resumeText: "", coverPath: later, coverText: "-" };
-    const resolutions = await resolveFields(fields, { ...resolveInputs(ctx, job, packet, "tailored"), llm: undefined, draftLater: true });
+    const resolutions = await resolveFields(fields, { ...resolveInputs(ctx, job, packet, mode), write: mode === "tailored" || ctx.cfg.efficiency.answerQuestionsWithLlm ? "later" : "never" });
     const unresolved = resolutions.filter(needsHuman);
+    writeFields(ctx, { ...packet, coverText: undefined }, resolutions);
     if (!unresolved.length) return undefined;
-    writeFields({ ...packet, coverText: undefined }, resolutions);
     return { status: "needs_human", detail: needYou(unresolved, []) };
   } finally {
     await page.close().catch(() => {});
@@ -655,7 +658,7 @@ export async function processForm(
     }
     if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode);
     const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, opts.mode));
-    writeFields(packet, resolutions);
+    writeFields(ctx, packet, resolutions);
     const unresolved = resolutions.filter(needsHuman);
     const failed = await fillForm(page, resolutions);
     if (isBreezyUrl(job.applyUrl)) {
@@ -723,7 +726,7 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
     if (name && name === last) {
       if (++stalls >= 3) {
         const missing = requiredErrors(await page.locator("body").innerText().catch(() => ""));
-        writeFields(packet, all);
+        writeFields(ctx, packet, all);
         return { status: "needs_human", detail: `Workday's "${name}" page won't save${missing.length ? `: it still wants ${missing.join("; ")}` : ""}${handoff}` };
       }
     } else {
@@ -738,24 +741,24 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
     all.push(...resolutions.filter((r) => !all.some((a) => a.field.label === r.field.label)));
     const unresolved = resolutions.filter(needsHuman);
     if (how === "check") {
-      writeFields(packet, all);
+      writeFields(ctx, packet, all);
       if (unresolved.length) return { status: "needs_human", detail: `Workday page "${name}": ${unresolved.map((r) => `${r.field.label} (${r.reason})`).join("; ")}` };
       return { status: "ready", detail: `Workday: ${say(entry.detail)}; page 1 ("${name}") is answerable. \`apply\` fills every page and stops at Review if anything's missing` };
     }
     const failed = await fillForm(page, resolutions);
     for (const r of resolutions) if (r.status === "fill") answered.push({ label: r.field.label, value: Array.isArray(r.value) ? r.value.join(", ") : String(r.value) });
     if (unresolved.length || failed.length) {
-      writeFields(packet, all);
+      writeFields(ctx, packet, all);
       await screenshotForm(page, packet);
       return { status: "needs_human", detail: `Workday page "${name}": ${needYou(unresolved, failed)}` };
     }
     if (!(await advance(page))) {
       if (await page.locator(SEL.next.join(",")).filter({ hasText: /submit/i }).count()) break; // on Review
-      writeFields(packet, all);
+      writeFields(ctx, packet, all);
       return { status: "needs_human", detail: `couldn't move past Workday's "${name}" page${handoff}` };
     }
   }
-  writeFields(packet, all);
+  writeFields(ctx, packet, all);
   await screenshotForm(page, packet);
   if (!resumeAttached) return { status: "needs_human", detail: `walked ${pages} Workday pages, but the resume upload didn't take${handoff}` };
   const review = await page.locator("body").innerText().catch(() => "");
@@ -802,13 +805,14 @@ async function keepProof(page: Page, packet: Packet, sent: { outcome: string; de
   writeFileSync(join(packet.dir, "after-submit.txt"), `${new Date().toISOString()}\n${page.url()}\n${sent.outcome}: ${sent.detail}\n\n${proof.slice(0, 20_000)}`);
 }
 
-function writeFields(packet: Packet, resolutions: Resolution[]): void {
+function writeFields(ctx: Ctx, packet: Packet, resolutions: Resolution[]): void {
   writeFieldsFile(packet.dir, {
     resumeText: packet.resumeText,
     coverText: packet.coverText,
+    key: applicantKey(applicant(ctx)),
     fields: resolutions.map((r) => {
       const base = { label: r.field.label, kind: r.field.kind, required: r.field.required, options: r.field.options.length ? r.field.options : undefined };
-      return r.status === "fill" ? { ...base, status: r.status, source: r.source, value: r.value } : { ...base, status: r.status, reason: r.reason };
+      return r.status === "fill" ? { ...base, status: r.status, source: r.source, value: r.value, because: r.because } : { ...base, status: r.status, reason: r.reason };
     }),
   });
 }

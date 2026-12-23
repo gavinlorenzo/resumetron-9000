@@ -448,14 +448,15 @@ program
 
 program
   .command("outcome")
-  .description("record what an employer did, when it didn't come by email (acknowledged | rejected | interview | offer)")
+  .description("record what an employer did, when it didn't come by email (submitted | acknowledged | rejected | interview | offer)")
   .argument("<id>")
   .argument("<outcome>")
   .action((id: string, outcome: string) => {
-    if (!["acknowledged", "rejected", "interview", "offer"].includes(outcome)) throw new Error("outcome is acknowledged, rejected, interview, or offer");
+    if (!["submitted", "acknowledged", "rejected", "interview", "offer"].includes(outcome)) throw new Error("outcome is submitted, acknowledged, rejected, interview, or offer");
     return withLedger((ledger) => {
       const row = ledger.must(id);
       if (!SENT.has(row.status)) ledger.setStatus(row.id, "submitted", { reason: "submitted (recorded by you)", force: true });
+      if (outcome === "submitted") return log(`Recorded: ${row.company} | ${row.title}: submitted`);
       const changed = ledger.setOutcome(row.id, outcome as Outcome);
       ledger.note("outcome", `${row.company} | ${row.title}: ${outcome} (recorded by you)`);
       log(changed ? `Recorded: ${row.company} | ${row.title}: ${outcome}` : `Kept the existing outcome (${row.outcome}); outcomes only move forward.`);
@@ -535,7 +536,7 @@ program
     const w = ws();
     const cfg = loadConfig(w);
     return withLedger(async (ledger) => {
-      if (existsSync(w.pool)) await releaseAnswered(ledger, loadPool(w), loadAnswers(w));
+      if (existsSync(w.pool)) await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
       if (o.json) {
         const brief = (r: JobRow) => ({ id: r.id.slice(0, 8), company: r.company, title: r.title, fit: r.fit, reason: r.reason, url: r.url });
         return log(JSON.stringify({ questions: openQuestions(ledger), ready: ledger.byStatus("ready").map(brief), stopped: ledger.byStatus("needs_human").map(brief) }, null, 2));
@@ -602,7 +603,7 @@ program
       }
       for (const f of readFields(row.packet_dir)?.fields ?? []) {
         const v = f.status !== "fill" ? "" : Array.isArray(f.value) ? f.value.join(", ") : f.value;
-        log(`  [${f.status}${f.status === "fill" ? `:${f.source}` : ""}] ${f.label}${f.required ? " *" : ""}: ${v.slice(0, 200)}${f.status !== "fill" && f.reason ? `  (${f.reason})` : ""}`);
+        log(`  [${f.status}${f.status === "fill" ? `:${f.source}` : ""}] ${f.label}${f.required ? " *" : ""}: ${v.slice(0, 200)}${f.status !== "fill" ? (f.reason ? `  (${f.reason})` : "") : f.because ? `  (because: ${f.because.slice(0, 200)})` : ""}`);
       }
     }),
   );
@@ -632,6 +633,12 @@ program
       const packet = (row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name)) || (await preparePacket(ctx, job, ctx.cfg.mode));
       if (o.handoff) {
         await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode, headless: false, keepOpen: true, createAccount: o.createAccount });
+        if (!process.stdin.isTTY) {
+          // Run by an assistant: nobody can type an answer here. The window stays open until it is closed.
+          ctx.ledger.setStatus(row.id, "needs_human", { reason: "opened for you to finish", packet_dir: packet.dir });
+          log(`The form is open in a browser window, filled in as far as possible. When it's sent, run: resumetron outcome ${row.id.slice(0, 8)} submitted`);
+          return ctx.browser.closed();
+        }
         const rl = createInterface({ input: process.stdin, output: process.stdout });
         const answer = await rl.question("Finish in the browser window. Did you submit it? (y/n) ");
         rl.close();
@@ -655,7 +662,7 @@ program
   .action((id: string | undefined, answer: string | undefined, o) => {
     const w = ws();
     return withLedger(async (ledger) => {
-      await releaseAnswered(ledger, loadPool(w), loadAnswers(w));
+      await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
       const questions = openQuestions(ledger);
       if (!questions.length) return log("No questions are waiting.");
       if (id) {
@@ -676,7 +683,7 @@ program
           rl.close();
         }
       }
-      const n = await releaseAnswered(ledger, loadPool(w), loadAnswers(w));
+      const n = await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
       log(n ? `Saved. ${n} application(s) can go out on the next run.` : "Saved.");
     }, w);
   });
@@ -895,8 +902,13 @@ program
     check(existsSync(w.config), `config ${w.config}`);
     if (!existsSync(w.config)) return;
     const cfg = loadConfig(w);
-    const env = "apiKeyEnv" in cfg.provider ? cfg.provider.apiKeyEnv : undefined;
-    check(!env || Boolean(process.env[env]) || cfg.provider.type === "anthropic", `provider ${cfg.provider.type}${env ? ` (key in $${env}${process.env[env] ? "" : ": not set"})` : ""}`);
+    // One tiny request, so a missing key or a signed-out assistant shows up here and not halfway through a run.
+    try {
+      await createLlm(cfg.provider).complete({ purpose: "probe", system: "Reply with the word OK.", messages: [{ role: "user", content: "OK?" }], maxTokens: 200, fast: true });
+      check(true, `provider ${cfg.provider.type}`);
+    } catch (e) {
+      check(false, `provider ${cfg.provider.type}: ${errorMessage(e).slice(0, 200)}`);
+    }
     for (const [path, what] of [[w.pool, "pool"], [w.goal, "goal"], [w.answers, "answers"]] as const) {
       try {
         if (what === "pool") loadPool(w);
@@ -920,6 +932,8 @@ program
     if (existsSync(w.pool) && existsSync(w.goal)) {
       const pool = loadPool(w);
       const missing = (["phone", "email", "address", "city", "state", "zip", "country"] as const).filter((k) => !pool.contact[k]);
+      const linkedin = pool.contact.links.some((l) => /linkedin/i.test(l)) || loadAnswers(w).answers.some((a) => /linkedin/i.test(a.match));
+      check(linkedin, linkedin ? "LinkedIn" : "LinkedIn: add the profile to the pool's links, or an answers.yaml entry with an empty answer if there is none; most forms ask");
       check(!missing.length, missing.length ? `contact details forms ask for, missing from the pool: ${missing.join(", ")}` : "contact details");
       log(`\nPool summary:\n${docToText(pool).split("\n").slice(0, 6).join("\n")}...`);
     }

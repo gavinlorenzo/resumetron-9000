@@ -19,7 +19,7 @@ export const packetDir = (applications: string, job: Pick<Job, "company" | "id">
 
 /** One form field as saved in a packet's fields.json. */
 export type FieldRecord = { label: string; kind: FieldKind; required: boolean; options?: string[] } & (
-  | { status: "fill"; source: AnswerSource; value: string | string[] }
+  | { status: "fill"; source: AnswerSource; value: string | string[]; because?: string }
   | { status: "skip" | "needs_human" | "draft"; reason: string }
 );
 
@@ -27,6 +27,8 @@ export type FieldRecord = { label: string; kind: FieldKind; required: boolean; o
 export interface FieldsFile {
   resumeText: string;
   coverText?: string;
+  /** What you had said when these were decided (see `applicantKey`). */
+  key?: string;
   fields: FieldRecord[];
 }
 

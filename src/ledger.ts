@@ -379,7 +379,11 @@ export class Ledger {
   }
 
   get(id: string): JobRow | undefined {
-    return this.db.prepare("SELECT * FROM jobs WHERE id = ? OR id LIKE ?").get(id, `${id}%`) as JobRow | undefined;
+    const exact = this.db.prepare("SELECT * FROM jobs WHERE id = ?").get(id) as JobRow | undefined;
+    if (exact || !id.trim()) return exact;
+    const rows = this.db.prepare("SELECT * FROM jobs WHERE substr(id, 1, ?) = ? LIMIT 2").all(id.length, id) as unknown as JobRow[];
+    if (rows.length > 1) throw new Error(`more than one job starts with "${id}"; use more of the id`);
+    return rows[0];
   }
 
   /** The job with this id (or id prefix); throws when there is none. */

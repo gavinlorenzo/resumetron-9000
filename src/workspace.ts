@@ -119,23 +119,22 @@ sources:
 #   passwordEnv: RESUMETRON_EMAIL_PASSWORD
 `;
 
-const DEFAULT_ANSWERS = `# Standing answers to application questions. The AI never answers questions
-# about work authorization, salary, demographics, criminal history, or legal
-# attestations: it uses what you write here, or stops and asks you.
-# "match" is a case-insensitive regex tested against the question's label.
+const DEFAULT_ANSWERS = `# What you say to the questions application forms ask. Work authorization, pay, demographics,
+# criminal history and legal questions are answered only from what you write here.
+# "match" says in a few words what the answer is about. Write each answer with its limits.
 
 answers: []
 
 # Examples:
 # answers:
-#   - match: authorized to work
+#   - match: authorized to work in the United States
 #     answer: "Yes"
-#   - match: sponsorship
+#   - match: need visa sponsorship
 #     answer: "No"
-#   - match: how did you hear
-#     answer: Company website
-#   - match: gender|race|ethnic|veteran|disability
-#     answer: Decline to self-identify
+#   - match: hours
+#     answer: Full-time on weekdays. No weekends.
+#   - match: gender, race, veteran status, disability
+#     answer: Decline to answer
 `;
 
 const DEFAULT_COVER = `Dear {{company}} Hiring Team,
