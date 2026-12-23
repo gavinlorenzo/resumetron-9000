@@ -7,6 +7,7 @@ import { coverRequested } from "../posting.ts";
 import { STATES, fullState } from "../places.ts";
 import { collapse, escapeRegex, normalize } from "../util.ts";
 import type { FormField } from "./extract.ts";
+import { NARRATIVE, standingAnswer } from "./standing.ts";
 
 export type AnswerSource = "file" | "bank" | "identity" | "cover" | "llm" | "saved";
 
@@ -35,6 +36,8 @@ export interface ResolveInputs {
 
 const WORKED_HERE =
   /\b(previously|ever|formerly|in the past|currently)\b.{0,60}\b(work|worked|working|employed|employee)\b|\bformer (employee|worker|contractor)\b|\b(work|worked|employed)\b.{0,60}\b(before|previously|in the past)\b/i;
+/** Relatives, customers and the like: nothing in a work history answers for them. */
+const ABOUT_OTHERS = /\b(relatives?|family|spouse|partners?|friends?|household|anyone|someone|customers?|clients?|vendors?|suppliers?|competitors?|affiliates?|subsidiar\w+)\b/i;
 const THIS_EMPLOYER = /\b(us|our|this (company|organization|organisation|employer|firm))\b/i;
 const ORG_SUFFIX = /\b(inc|llc|ltd|co|corp|corporation|company|group|holdings|plc|the)\b/g;
 const orgKey = (s: string) => normalize(s).replace(ORG_SUFFIX, " ").replace(/\s+/g, " ").trim();
@@ -47,7 +50,7 @@ const sameOrg = (a: string, b: string) => Boolean(a && b) && (a === b || ` ${a} 
  */
 export function workedHereAnswer(label: string, company: string | undefined, pool: Pool): "Yes" | "No" | undefined {
   if (!company || !label) return undefined;
-  if (!WORKED_HERE.test(label)) return undefined;
+  if (!WORKED_HERE.test(label) || ABOUT_OTHERS.test(label)) return undefined;
   const key = orgKey(company);
   if (!key) return undefined;
   if (!` ${orgKey(label)} `.includes(` ${key} `) && !THIS_EMPLOYER.test(label)) return undefined;
@@ -120,6 +123,10 @@ const IDENTITY: [RegExp, (p: Pool) => string | undefined][] = [
   [/zip|postal/i, (p) => p.contact.zip],
   [/^country|country (are you|do you live|of residence|where you (currently )?(reside|live))|which country/i, (p) => p.contact.country],
 ];
+
+/** Whether a label names a contact detail, rather than a question that happens to mention one ("experience with email support"). */
+const asksForDetail = (label: string) =>
+  label.length <= 90 && !NARRATIVE.test(label) && !/^(do|does|did|have|has|are|is|can|could|would|will|how) \b/i.test(label) && !/\b(experience|years|skills?|support|identif\w+|solv\w+)\b/i.test(label);
 
 /**
  * Your most recent role and its organization. With `orPast` false it counts only a role you're
@@ -355,10 +362,13 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
       out.push(known ? settle(f, known, "identity") : missing(f, "a date in an education or work history entry"));
       continue;
     }
-    // An answer you gave to this exact question outranks a broader rule.
-    const bank = inp.bank.answers.find((a) => a.match === exactMatch(label)) ?? inp.bank.answers.find((a) => new RegExp(a.match, "i").test(label));
-    if (bank) {
-      const settled = settle(f, bank.answer, "bank");
+    const standing = standingAnswer(label, inp.bank.answers, exactMatch(label), inp.pool.contact.country);
+    if (standing && "unclear" in standing) {
+      out.push(missing(f, `not sure which way this asks about ${standing.unclear}`));
+      continue;
+    }
+    if (standing) {
+      const settled = settle(f, standing.answer, "bank");
       const heard = settled.status === "needs_human" && HEARD.test(label) ? heardOption(f.options) : undefined;
       if (settled.status === "needs_human" && !f.required) out.push({ field: f, status: "skip", reason: settled.reason });
       else out.push(heard ? { field: f, status: "fill", value: heard, source: "bank" } : settled);
@@ -380,7 +390,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
       out.push(inp.coverText ? { field: f, status: "fill", value: inp.coverText, source: "cover" } : missing(f, "no cover letter prepared"));
       continue;
     }
-    const identity = IDENTITY.find(([re]) => re.test(label));
+    const identity = asksForDetail(label) ? IDENTITY.find(([re]) => re.test(label)) : undefined;
     if (identity && !SENSITIVE.test(label)) {
       const v = identity[1](inp.pool);
       const settled = v ? settle(f, v, "identity") : missing(f, "not in your pool's contact details");

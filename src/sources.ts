@@ -4,6 +4,7 @@ import type { Home } from "./places.ts";
 import type { Goal, Job } from "./schema.ts";
 import { type Liveness, checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
+import type { RecordUsage } from "./llm/index.ts";
 import { createLookup } from "./lookup.ts";
 import { canonicalUrl, decodeEntities, fetchJson, htmlToText, shortHash } from "./util.ts";
 
@@ -479,7 +480,7 @@ async function himalayas(query: string, page: number): Promise<Page> {
 const OPENINGS_PER_PAGE = 10;
 
 /** Live sources for one campaign. `cacheDir` holds the day's copy of the job index. */
-export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDir: string; log: (s: string) => void }): SourceSet {
+export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDir: string; log: (s: string) => void; record: RecordUsage }): SourceSet {
   const directory = cfg.sources.directory
     ? new Directory({ dir: camp.cacheDir, goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays, log: camp.log })
     : undefined;
@@ -496,7 +497,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDi
       if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
       return (await res.text()).slice(0, 2_000_000);
     },
-    lookup: cfg.sources.lookup ? createLookup(cfg.sources.lookup) : undefined,
+    lookup: cfg.sources.lookup ? createLookup(cfg.sources.lookup, camp.record) : undefined,
     async search(source, query, location, page) {
       switch (source) {
         case "directory": {

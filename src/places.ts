@@ -21,6 +21,13 @@ const ABROAD =
 const HERE = /\b(united states|usa|us|u\.s\.?(a\.?)?|america|americas|north america|nationwide|anywhere|worldwide|global(ly)?)\b/i;
 const isUs = (country?: string) => /^(united states( of america)?|usa|us|u\.?s\.?a?\.?|america)$/i.test(country?.trim() ?? "United States");
 
+/** Whether a question names other countries and not the one the applicant lives in. */
+export function onlyAbroad(question: string, home: string): boolean {
+  const named = /\bunited states\b/i.test(question) || /\bU\.?S\b/.test(question) || /\bUSA\b/.test(question);
+  if (isUs(home)) return ABROAD.test(question) && !named;
+  return (ABROAD.test(question) || named) && !` ${normalize(question)} `.includes(` ${normalize(home)} `);
+}
+
 /** US states named in a location: full names anywhere, codes only in capitals ("Atlanta, GA", "Remote - TX"). */
 export function statesIn(text: string): string[] {
   const out = new Set<string>();

@@ -8,7 +8,7 @@ import { canonicalUrl, normalize } from "./util.ts";
 type JobStatus =
   | "discovered" // fetched, not yet evaluated
   | "rejected" // filtered out; `reason` says why
-  | "matched" // passed filters (and screening, once `reason` starts with "screened"), waiting for quota
+  | "matched" // passed filters (and screening, once `screened_at` is set), waiting for quota
   | "ready" // packet prepared and form pre-filled, awaiting your approval
   | "needs_human" // something only you can answer or do
   | "submitted" // submitted and the site confirmed it
@@ -44,6 +44,8 @@ export interface JobRow {
   updated_at: string | null;
   /** When the employer's other channels and contacts were worked through. */
   outreach_at: string | null;
+  /** When a model judged the posting; null while it waits for that. */
+  screened_at: string | null;
 }
 
 /** What screening and the code-side checks found about one job. */
@@ -262,6 +264,12 @@ export class Ledger {
     } catch (e) {
       if (!/duplicate column/i.test(String(e))) throw e;
     }
+    try {
+      this.db.exec("ALTER TABLE jobs ADD COLUMN screened_at TEXT");
+      this.db.exec("UPDATE jobs SET screened_at = updated_at WHERE reason LIKE 'screened%' OR status IN ('ready','needs_human','failed','submitted','unconfirmed')");
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e))) throw e;
+    }
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status);
       CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint);
@@ -277,7 +285,7 @@ export class Ledger {
       });
     }
     // Matches found only on an aggregator used to wait in the queue; they are kept with the other matches now.
-    this.db.exec("UPDATE jobs SET status = 'matched', reason = 'screened: a good match' WHERE status = 'needs_human' AND reason LIKE 'finish on %'");
+    this.db.exec("UPDATE jobs SET status = 'matched', reason = 'screened: a good match', screened_at = updated_at WHERE status = 'needs_human' AND reason LIKE 'finish on %'");
     this.db.exec("DELETE FROM queries WHERE source = 'remotive'"); // no longer searched: it ignored the query
     // Older workspaces logged one row per model call; fold them into daily totals.
     if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'usage'").get()) {
@@ -396,7 +404,7 @@ export class Ledger {
    * Moves a job to a new status. Only the moves in TRANSITIONS are allowed; `force` is for
    * things you record yourself ("I applied to this one on my own").
    */
-  setStatus(id: string, status: JobStatus, fields: { fit?: number; reason?: string; packet_dir?: string; force?: boolean } = {}): void {
+  setStatus(id: string, status: JobStatus, fields: { fit?: number; reason?: string; packet_dir?: string; screened?: boolean; force?: boolean } = {}): void {
     const cur = (this.db.prepare("SELECT status FROM jobs WHERE id = ?").get(id) as { status: JobStatus } | undefined)?.status;
     if (cur && !fields.force && cur !== status && !TRANSITIONS[cur].includes(status)) {
       throw new Error(`a job can't go from ${cur} to ${status}`);
@@ -406,11 +414,12 @@ export class Ledger {
       .prepare(
         `UPDATE jobs SET status = ?, fit = COALESCE(?, fit), reason = COALESCE(?, reason),
            packet_dir = COALESCE(?, packet_dir), updated_at = ?,
+           screened_at = COALESCE(screened_at, ?),
            prepared_at = CASE WHEN ? IN ('ready','needs_human') AND prepared_at IS NULL THEN ? ELSE prepared_at END,
            submitted_at = CASE WHEN ? IN ('submitted','unconfirmed') THEN ? ELSE submitted_at END
          WHERE id = ?`,
       )
-      .run(status, fields.fit ?? null, fields.reason ?? null, fields.packet_dir ?? null, t, status, t, status, t, id);
+      .run(status, fields.fit ?? null, fields.reason ?? null, fields.packet_dir ?? null, t, fields.screened ? t : null, status, t, status, t, id);
   }
 
   /** Applications sent, or prepared for you to approve, in the last 24 hours: the daily quota. */
@@ -423,19 +432,20 @@ export class Ledger {
 
   /** Jobs that passed screening and wait their turn, best fit first. */
   screened(minFit: number): JobRow[] {
-    return this.byStatus("matched").filter((r) => r.reason?.startsWith("screened") && (r.fit ?? 0) >= minFit);
+    return this.byStatus("matched").filter((r) => r.screened_at && (r.fit ?? 0) >= minFit);
   }
 
-  companyCount30d(company: string): number {
+  /** Applications to one employer in the last 30 days; `prepared` also counts those waiting for an answer from you. */
+  companyCount30d(company: string, prepared = false): number {
     const rows = this.db
-      .prepare(`SELECT company FROM jobs WHERE status IN ${ATTEMPTED} AND COALESCE(submitted_at, prepared_at) >= ?`)
+      .prepare(`SELECT company FROM jobs WHERE (status IN ${ATTEMPTED}${prepared ? " OR status = 'needs_human'" : ""}) AND COALESCE(submitted_at, prepared_at) >= ?`)
       .all(daysAgo(30)) as { company: string }[];
     return rows.filter((r) => companyKey(r.company) === companyKey(company)).length;
   }
 
   /** Jobs that passed the free filters and are still waiting for a model to screen them. */
   unscreened(): number {
-    return (this.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'matched' AND reason = 'keyword match'").get() as any).n;
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'matched' AND screened_at IS NULL").get() as any).n;
   }
 
   counts(): Record<string, number> {

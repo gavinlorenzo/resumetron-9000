@@ -41,6 +41,11 @@ const WARN: [RegExp, string][] = [
   [/\b(no (experience|interview) (necessary|needed|required)|hired on the spot|start (today|immediately) (and|with) (earn|make))\b/i, "promises hiring without the usual steps"],
 ];
 
+/** What an application form says when it's a sales pitch and not a job, quoted; null for a real job. */
+export function notAJob(formText: string): string | null {
+  return quote(formText, /\b(this|our|the) (independent )?business opportunity\b|\b(this is (a|an) )?(100% commission|commission[- ]only)\b|\b(start|own|run) your own (travel )?(business|agency)\b/i);
+}
+
 // US places that require a pay range in job postings (as of 2026). Matched against the job's location.
 const PAY_TRANSPARENCY = [
   ["california", "ca"], ["colorado", "co"], ["new york", "ny"], ["washington", "wa"], ["illinois", "il"], ["maryland", "md"],

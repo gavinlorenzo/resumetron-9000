@@ -11,23 +11,22 @@ export function createAnthropic(cfg: Extract<ProviderConfig, { type: "anthropic"
   const apiKey = process.env[cfg.apiKeyEnv];
   // With no key the SDK still resolves `ant auth login` profiles.
   const client = new Anthropic(apiKey ? { apiKey } : {});
-  const modern = MODERN.test(cfg.model);
-  const fallback = FALLBACK.test(cfg.model);
 
   return {
     async complete(req) {
+      const model = req.fast ? cfg.fastModel : cfg.model;
       const system: any[] = [{ type: "text", text: req.system }];
       if (req.stable) {
         // The pool and goal repeat on every job, so they sit behind a cache breakpoint.
         system.push({ type: "text", text: req.stable, cache_control: { type: "ephemeral" } });
       }
       const params: any = {
-        model: cfg.model,
+        model,
         max_tokens: req.maxTokens ?? 16_000,
         system,
         messages: req.messages,
-        ...(modern ? { thinking: { type: "adaptive" }, output_config: { effort: cfg.effort } } : {}),
-        ...(fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),
+        ...(MODERN.test(model) ? { thinking: { type: "adaptive" }, output_config: { effort: cfg.effort } } : {}),
+        ...(FALLBACK.test(model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),
       };
       const message: any = await client.beta.messages.stream(params).finalMessage();
       if (message.stop_reason === "refusal") throw new Error("the model declined this request");

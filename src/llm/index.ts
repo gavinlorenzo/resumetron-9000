@@ -32,10 +32,12 @@ export interface Llm {
 
 export class BudgetExceededError extends Error {}
 
+export type RecordUsage = (purpose: string, usage: LlmUsage) => void;
+
 export function metered(
   inner: Llm,
   limit: number,
-  record: (purpose: string, usage: LlmUsage) => void,
+  record: RecordUsage,
 ): Llm & { spent(): number } {
   let spent = 0;
   return {

@@ -212,7 +212,7 @@ test("a provider outage stops the run and leaves every job where it was", async 
   const tally = await run(ctx);
   assert.equal(tally.needs_human, undefined, "nothing is handed to the user");
   assert.equal(board.submissions.length, before);
-  const waiting = ledger.byStatus("matched").filter((r) => r.reason?.startsWith("screened"));
+  const waiting = ledger.byStatus("matched").filter((r) => r.screened_at);
   assert.equal(waiting.length, 2, "both screened matches still wait to be prepared");
 
   down = false;

@@ -33,7 +33,8 @@ function contactLine(c: Contact): string {
   if (c.phone) parts.push(h(c.phone));
   if (c.email) parts.push(`<a href="mailto:${h(c.email)}">${h(c.email)}</a>`);
   for (const l of c.links) parts.push(`<a href="${h(l.startsWith("http") ? l : `https://${l}`)}">${h(l)}</a>`);
-  const where = c.address ?? [c.city, c.state].filter(Boolean).join(", ");
+  // City and state are enough on a resume; the street is for forms that ask.
+  const where = [c.city, c.state].filter(Boolean).join(", ") || c.address;
   return `<header><h1>${h(c.name)}</h1><div>${parts.join(" | ")}</div>${where ? `<div>${h(where)}</div>` : ""}</header>`;
 }
 

@@ -92,8 +92,8 @@ test("exclusions: agent rules need evidence and can't block target roles", () =>
   const { ledger, ctx } = setup();
   ledger.addJobs([1, 2, 3].map((n) => mk(n, { title: `Registered Nurse ${n}` })), "q:1");
   ledger.addJobs([mk(4, { title: "Senior Policy Analyst" })], "q:1");
-  for (const id of ["j1", "j2", "j3"]) ledger.setStatus(id, "rejected", { reason: "screened: clinical license required" });
-  ledger.setStatus("j4", "matched", { reason: "screened: strong fit" });
+  for (const id of ["j1", "j2", "j3"]) ledger.setStatus(id, "rejected", { reason: "screened: clinical license required", screened: true });
+  ledger.setStatus("j4", "matched", { reason: "screened: strong fit", screened: true });
 
   const changes = applyPlan(ctx, {
     addQueries: [], retire: [], addCompanies: [], note: "",
@@ -144,7 +144,7 @@ test("new searches wait while the screening backlog is full", () => {
   assert.ok(held[0].startsWith("held 1 new search"));
   assert.equal(ledger.queries("active").length, 0);
 
-  for (const row of ledger.byStatus("matched").slice(0, 5)) ledger.setStatus(row.id, "rejected", { reason: "screened: not a fit" });
+  for (const row of ledger.byStatus("matched").slice(0, 5)) ledger.setStatus(row.id, "rejected", { reason: "screened: not a fit", screened: true });
   applyPlan(ctx, plan);
   assert.ok(ledger.queries("active").some((q) => q.query === "program coordinator"));
 });
@@ -152,7 +152,7 @@ test("new searches wait while the screening backlog is full", () => {
 test("a board's own listing claims an aggregator job under a looser title", () => {
   const { ledger } = setup();
   ledger.addJobs([mk(1, { company: "Acme Inc", title: "Data Entry Specialist" })], "q:1");
-  ledger.setStatus("j1", "matched", { fit: 80, reason: "screened: good fit" });
+  ledger.setStatus("j1", "matched", { fit: 80, reason: "screened: good fit", screened: true });
   const board = mk(2, { source: "lever", company: "Acme", title: "Data Entry Specialist (Remote)", url: "https://jobs.lever.co/acme/2", applyUrl: "https://jobs.lever.co/acme/2/apply", autoApplicable: true });
   const other = mk(3, { source: "lever", company: "Acme", title: "Senior Data Entry Specialist", url: "https://jobs.lever.co/acme/3", applyUrl: "https://jobs.lever.co/acme/3/apply", autoApplicable: true });
   assert.equal(ledger.addJobs([board, other], "b:lever:acme").fresh, 1, "only the different job is new");
@@ -166,7 +166,7 @@ test("a web lookup moves an aggregator match onto the employer's Workday form", 
   const wd = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Cyber-Intern_R1";
   ledger.addJobs([mk(1, { company: "Acme", title: "Cyber Intern" }), mk(2, { company: "Beta", title: "Fraud Associate" })], "q:1");
   for (const id of ["j1", "j2"]) {
-    ledger.setStatus(id, "matched", { fit: 80, reason: "screened: good fit" });
+    ledger.setStatus(id, "matched", { fit: 80, reason: "screened: good fit", screened: true });
   }
   const asked: string[] = [];
   sources.lookup = async (company) => (asked.push(company), company === "Acme" ? ["https://example.test/elsewhere", wd] : [wd]);
@@ -190,7 +190,7 @@ test("lookups follow a careers page to its form, name the system they miss, and 
   const titles = ["Cyber Intern", "Records Clerk", "Data Entry Clerk"];
   ledger.addJobs(["Acme", "Beta", "Gamma"].map((company, i) => mk(i + 1, { company, title: titles[i] })), "q:1");
   for (const id of ["j1", "j2", "j3"]) {
-    ledger.setStatus(id, "matched", { fit: 80, reason: "screened: good fit" });
+    ledger.setStatus(id, "matched", { fit: 80, reason: "screened: good fit", screened: true });
   }
   const wd = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Cyber-Intern_R1";
   sources.lookup = async (company) =>
@@ -220,7 +220,7 @@ test("lookups keep only boards Resumetron can fill", () => {
 test("a self-service page counts only when the employer's own site links to it, the link naming the job first", async () => {
   const { ledger, ctx, sources } = setup();
   ledger.addJobs([mk(1, { company: "Acme", title: "Data Entry Clerk" })], "q:1");
-  ledger.setStatus("j1", "matched", { fit: 80, reason: "screened: good fit" });
+  ledger.setStatus("j1", "matched", { fit: 80, reason: "screened: good fit", screened: true });
   const others = ["sales-lead", "account-exec", "field-tech", "engineer", "designer"].map((s, i) => `<a href="https://acme.breezy.hr/p/${i}0-${s}">x</a>`).join("");
   sources.page = async () => `${others}<a href="https://acme.breezy.hr/p/99-data-entry-clerk">Data Entry Clerk</a>`;
   const read: string[] = [];
@@ -245,8 +245,8 @@ test("retention keeps the workspace bounded", () => {
   for (let i = 0; i < 12; i++) ledger.setStatus(`j${i}`, "matched", { fit: i, reason: "keyword match" });
   // Neither a posting the free filters haven't judged nor a job the model screened in ever drops for queue size.
   ledger.addJobs([mk(20), mk(21)], "q:1");
-  ledger.setStatus("j21", "matched", { fit: 1, reason: "screened: a credible stretch" });
-  ledger.setStatus("j0", "rejected", { reason: "screened: no" });
+  ledger.setStatus("j21", "matched", { fit: 1, reason: "screened: a credible stretch", screened: true });
+  ledger.setStatus("j0", "rejected", { reason: "screened: no", screened: true });
   ledger.db.prepare("UPDATE jobs SET updated_at = '2020-01-01' WHERE id = 'j0'").run();
   ledger.setStatus("j1", "submitted", { reason: "ok" });
   for (let i = 0; i < 10; i++) ledger.note("run", `entry ${i}`);
@@ -261,7 +261,7 @@ test("retention keeps the workspace bounded", () => {
   const r = prune(ws, ledger, cfg.retention);
   assert.equal(r.deletedJobs, 1, "old rejection deleted");
   assert.equal(r.backlogDropped, 5, "10 waiting, capped at 5");
-  assert.deepEqual(ledger.byStatus("matched").filter((x) => x.reason === "keyword match").map((x) => x.fit), [11, 10, 9, 8, 7], "the best are kept");
+  assert.deepEqual(ledger.byStatus("matched").filter((x) => !x.screened_at).map((x) => x.fit), [11, 10, 9, 8, 7], "the best are kept");
   assert.equal(ledger.get("j20")!.status, "discovered", "an unjudged posting waits for the free filters");
   assert.equal(ledger.get("j21")!.status, "matched", "a screened match stays");
   assert.equal(ledger.job(ledger.get("j1")!).description, undefined, "finished jobs drop the posting text");

@@ -61,7 +61,7 @@ export async function releaseAnswered(ledger: Ledger, pool: Pool, bank: AnswerBa
     const placeholder = join(row.packet_dir, "resume.pdf");
     const again = await resolveFields(fields, { pool, bank, job: ledger.job(row), resumePath: placeholder, coverPath: placeholder, coverText: "-", resumeText: "", saved, draftLater: true });
     if (again.some((r) => r.status === "needs_human")) continue;
-    ledger.setStatus(row.id, "matched", { reason: "screened: its questions are answered now" });
+    ledger.setStatus(row.id, "matched", { reason: "its questions are answered now" });
     n++;
   }
   return n;

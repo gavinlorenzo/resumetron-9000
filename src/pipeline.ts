@@ -13,7 +13,7 @@ import { releaseAnswered } from "./questions.ts";
 import { type Researcher, followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
 import { type Ledger, type JobRow, screenOf } from "./ledger.ts";
 import { checkGates } from "./gates.ts";
-import { postingSignals } from "./legitimacy.ts";
+import { notAJob, postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { goalKeywords, goalTargets, hardFilter, pickStandard, relevance, SCREEN_BATCH, screenJobs } from "./match.ts";
 import { compose, docToText } from "./resume/compose.ts";
@@ -26,6 +26,7 @@ import { type Mailbox, applicationEmail, applyByEmailAddress, canSend, hasSendIn
 import { allocate, maybeReview, slots, trackStats } from "./strategy.ts";
 import { tailorPlan, templateCoverLetter, writeCoverLetter } from "./tailor.ts";
 import { errorMessage, safeFileName, sleep } from "./util.ts";
+import type { Home } from "./places.ts";
 import type { Workspace } from "./workspace.ts";
 
 export interface Ctx {
@@ -49,60 +50,113 @@ interface RunOptions {
   mode?: Config["mode"];
 }
 
-/** One scheduled pass: plan, search, filter, screen, prepare, (in auto mode) submit, and prune. */
+/** What the stages of one run share. */
+interface Run {
+  mode: Config["mode"];
+  /** Applications and emails really go out. */
+  sending: boolean;
+  dryRun: boolean;
+  home: Home;
+  minFit: number;
+  /** Screened jobs to keep in stock. */
+  enough: number;
+  /** Screened jobs Resumetron can apply to. */
+  sendable(): JobRow[];
+  camp: CampaignCtx;
+  tally: Record<string, number>;
+  bump(key: string): void;
+  /** Rejects a job whose posting has closed; returns why, or undefined while it's open. */
+  rejectIfClosed(job: Job): Promise<string | undefined>;
+}
+
+/** The model provider stopped answering (an outage, a used-up subscription). Every job stays where it was. */
+class Outage extends Error {
+  constructor(cause: unknown) {
+    super(errorMessage(cause));
+  }
+}
+
+type Pick = { row: JobRow; job: Job; standard?: Standard };
+
+/** One scheduled pass: read mail, plan, search, filter, screen, apply (or prepare), then write to people. */
 export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<string, number>> {
   const { cfg, goal, ledger, log } = ctx;
-  const mode = opts.mode ?? cfg.mode;
   const home = { country: ctx.pool.contact.country, state: ctx.pool.contact.state };
-  const sending = cfg.submit === "auto" && !opts.dryRun;
   const tally: Record<string, number> = {};
-  const bump = (k: string) => (tally[k] = (tally[k] ?? 0) + 1);
-  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: ctx.sources ?? liveSources(cfg, { goal, home, cacheDir: join(ctx.ws.root, "cache"), log }), log };
+  const bump = (k: string) => void (tally[k] = (tally[k] ?? 0) + 1);
+  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: ctx.sources ?? liveSources(cfg, { goal, home, cacheDir: join(ctx.ws.root, "cache"), log, record: (p, u) => ledger.recordUsage(p, u) }), log };
+  const minFit = goal.breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit;
+  const r: Run = {
+    mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
+    enough: cfg.quota.maxPerDay * STOCK_DAYS,
+    sendable: () => ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg.email)),
+    async rejectIfClosed(job) {
+      if (!cfg.matching.checkLiveness || !camp.sources.alive) return undefined;
+      const live = await camp.sources.alive(job);
+      if (live.state !== "closed") return undefined;
+      ledger.setStatus(job.id, "rejected", { reason: `closed: ${live.detail}` });
+      bump("closed");
+      return live.detail;
+    },
+  };
   const runNo = Number(ledger.meta("runs") ?? 0) + 1;
   ledger.setMeta("runs", String(runNo));
-  // When the model provider itself stops answering (an outage, a used-up subscription), the run
-  // ends and every job stays where it was, so the next run picks up where this one stopped.
-  const stopForOutage = (e: unknown) => {
-    log(`The model provider isn't answering (${errorMessage(e)}). Stopping this run; no job was changed.`);
-    ledger.note("run", `run ${runNo}: stopped, the model provider isn't answering`);
-    return tally;
-  };
 
-  // 0a. Outcomes: read employer replies so the strategy works from real results.
-  if (ctx.mailbox) {
-    try {
-      const inbox = await syncInbox(ctx.mailbox, ledger, { llm: ctx.llm, limit: cfg.email?.maxPerSync ?? 200, log });
-      if (inbox.outcomes.length) log(`Inbox: ${inbox.outcomes.join("; ")}`);
-      for (const o of inbox.outcomes) ledger.note("outcome", o);
-      await passOn(ctx, inbox.replies);
-    } catch (e) {
-      log(`  inbox check skipped: ${errorMessage(e)}`);
-    }
-  }
-
-  // 0b. Strategy: opening hypotheses on the first run, then a weekly review.
+  await readMail(ctx);
   try {
     const memo = await maybeReview({ cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, root: ctx.ws.root, log });
     if (memo) log(`Strategy memo: ${memo}`);
   } catch (e) {
     log(`  strategy review skipped: ${errorMessage(e)}`);
   }
+  await requeue(ctx);
+  await widenSearch(ctx, r);
+  try {
+    await search(ctx, r);
+    filterNew(ctx, r);
+    await apply(ctx, r, await choose(ctx, r));
+  } catch (e) {
+    if (!(e instanceof Outage)) throw e;
+    log(`The model provider isn't answering (${e.message}). Stopping this run; no job was changed.`);
+    ledger.note("run", `run ${runNo}: stopped, the model provider isn't answering`);
+    return tally;
+  }
+  if (r.sending && ctx.mailbox) await writeToPeople(ctx, r);
+  log(`${r.sendable().length} more job(s) ready to apply to on the next runs.`);
+  ledger.note("run", `run ${runNo}: ${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(", ") || "nothing new"}`);
+  return tally;
+}
 
-  // 0c. Applications that can move again: their questions are answered now, or their form was never sent.
+/** Reads employers' replies, so the strategy works from real results. */
+async function readMail(ctx: Ctx): Promise<void> {
+  const { cfg, ledger, log } = ctx;
+  if (!ctx.mailbox) return;
+  try {
+    const inbox = await syncInbox(ctx.mailbox, ledger, { llm: ctx.llm, limit: cfg.email?.maxPerSync ?? 200, log });
+    if (inbox.outcomes.length) log(`Inbox: ${inbox.outcomes.join("; ")}`);
+    for (const o of inbox.outcomes) ledger.note("outcome", o);
+    await passOn(ctx, inbox.replies);
+  } catch (e) {
+    log(`  inbox check skipped: ${errorMessage(e)}`);
+  }
+}
+
+/** Puts back applications that can move again: their questions are answered now, or their form was never sent. */
+async function requeue(ctx: Ctx): Promise<void> {
+  const { ledger, log } = ctx;
   const released = await releaseAnswered(ledger, ctx.pool, ctx.bank);
   if (released) log(`${released} application(s) released: their questions are answered now.`);
   for (const row of ledger.byStatus("failed")) {
     const known = screenOf(row);
     if (known.retried || !row.reason?.endsWith(TRY_AGAIN)) continue;
     ledger.setScreen(row.id, { ...known, retried: true });
-    ledger.setStatus(row.id, "matched", { reason: "screened: trying again, the form was never sent" });
+    ledger.setStatus(row.id, "matched", { reason: "trying again: the form was never sent" });
   }
+}
 
-  // 0d. Plan: widen the search when the supply of jobs to send runs low.
-  const broad = goal.breadth === "broad";
-  const minFit = broad ? cfg.matching.minFitBroad : cfg.matching.minFit;
-  const sendable = () => ledger.screened(minFit).filter((r) => canSend(ledger.job(r), cfg.email));
-  const enough = cfg.quota.maxPerDay * STOCK_DAYS;
+/** Adds searches when the supply of jobs to send runs low. */
+async function widenSearch(ctx: Ctx, { camp, mode, enough, sendable }: Run): Promise<void> {
+  const { cfg, ledger, log } = ctx;
   syncGoal(camp);
   const untried = ledger.queries("active").filter((q) => q.runs === 0).length;
   const plannedLately = Date.now() - Date.parse(ledger.meta("plannedAt") ?? "1970-01-01") < 20 * 3_600_000;
@@ -117,25 +171,21 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
       log(`  planner skipped: ${errorMessage(e)}`);
     }
   }
+}
 
-  // 1. Search.
+async function search({ ledger, log }: Ctx, { camp, tally }: Run): Promise<void> {
   const boards = ledger.boards("active").length;
   const queries = ledger.queries("active").length;
   log(`Searching ${boards} company board(s) and ${queries} active search(es)...`);
   const got = await gather(camp);
   tally.new = got.fresh;
   log(`  ${got.requests} request(s), ${got.seen} postings, ${got.fresh} new.`);
+}
 
-  // 2. Free filters on everything not yet judged. Broad campaigns rank instead of rejecting on keywords.
-  /** Rejects a job whose posting has closed; returns why, or undefined while it's open. */
-  const rejectIfClosed = async (job: Job): Promise<string | undefined> => {
-    if (!cfg.matching.checkLiveness || !camp.sources.alive) return undefined;
-    const live = await camp.sources.alive(job);
-    if (live.state !== "closed") return undefined;
-    ledger.setStatus(job.id, "rejected", { reason: `closed: ${live.detail}` });
-    bump("closed");
-    return live.detail;
-  };
+/** Free filters on everything not yet judged. Broad campaigns rank instead of rejecting on keywords. */
+function filterNew(ctx: Ctx, { home, bump }: Run): void {
+  const { cfg, goal, ledger } = ctx;
+  const broad = goal.breadth === "broad";
   const exclusions = ledger.exclusions();
   // A broad campaign also scores a title against the search that found it. Scoring against every
   // search at once let any shared word reach the top score, so the screening order meant nothing.
@@ -149,7 +199,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   ledger.batch(() => {
   // Rescore what is still waiting for screening, so the order follows the current scoring.
   for (const row of ledger.byStatus("matched")) {
-    if (row.reason !== "keyword match") continue;
+    if (row.screened_at) continue;
     ledger.setStatus(row.id, "matched", { fit: Math.round(relevance(ledger.job(row), targetsFor(row.origin), keywords) * 100) });
   }
   for (const row of ledger.byStatus("discovered")) {
@@ -178,11 +228,13 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   }
   for (const [id, n] of hits) ledger.hitExclusion(id, n);
   });
+}
 
-  // 3. Judge what's left. Tailored mode asks the model; efficiency mode matches standards.
-  type Pick = { row: JobRow; job: Job; standard?: Standard };
+/** The jobs worth applying to now. Tailored mode asks the model; efficiency mode matches standards. */
+async function choose(ctx: Ctx, run: Run): Promise<Pick[]> {
+  const { cfg, ledger, log } = ctx;
   const picks: Pick[] = [];
-  if (mode === "efficiency") {
+  if (run.mode === "efficiency") {
     if (!ctx.standards.length) throw new Error("efficiency mode needs at least one standard resume: run `resumetron standard build`");
     for (const row of ledger.byStatus("matched")) {
       const job = ledger.job(row);
@@ -195,28 +247,34 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
       picks.push({ row, job, standard: best.standard });
     }
   } else {
-    const down = await screen(ctx, minFit, () => enough - sendable().length, rejectIfClosed, bump);
-    if (down) return stopForOutage(down);
+    const down = await screen(ctx, run.minFit, () => run.enough - run.sendable().length, run.rejectIfClosed, run.bump);
+    if (down) throw new Outage(down);
     // A good match from an aggregator can go out once the employer's own form is found.
-    const formless = ledger.screened(minFit).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg.email));
-    const found = await discoverBoards(camp, formless.map((j) => j.company), formless);
+    const formless = ledger.screened(run.minFit).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg.email));
+    const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless);
     if (found.length) {
       log(`Found employers' own postings: ${found.join(", ")}`);
-      const more = await sweepNewBoards(camp);
+      const more = await sweepNewBoards(run.camp);
       if (more) log(`  read their boards: ${more} more new postings, screened on the next run`);
     }
-    for (const row of ledger.screened(minFit)) picks.push({ row, job: ledger.job(row) });
+    for (const row of ledger.screened(run.minFit)) picks.push({ row, job: ledger.job(row) });
   }
   // Forms prepared while every application needed your approval go out once submitting is automatic.
-  if (sending) for (const row of ledger.byStatus("ready")) picks.unshift({ row, job: ledger.job(row) });
+  if (run.sending) for (const row of ledger.byStatus("ready")) picks.unshift({ row, job: ledger.job(row) });
+  return picks;
+}
 
-  // 4. Prepare and apply within quota: each strategy track gets its share of today's slots,
-  // best fit first within a track; slots a track can't use go to the best remaining jobs.
+/**
+ * Prepares and applies within quota: each strategy track gets its share of today's slots,
+ * best fit first within a track; slots a track can't use go to the best remaining jobs.
+ */
+async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: Run, picks: Pick[]): Promise<void> {
+  const { cfg, ledger, log } = ctx;
   let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday());
   if (room <= 0) log("Today's quota is used; the rest wait for the next run.");
   for (const p of orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg.email)), room, mode)) {
     if (room <= 0) break;
-    if (p.row.status !== "ready" && ledger.companyCount30d(p.job.company) >= cfg.quota.maxPerCompanyPer30Days) continue;
+    if (p.row.status !== "ready" && ledger.companyCount30d(p.job.company, true) >= cfg.quota.maxPerCompanyPer30Days) continue;
     log(`\n> ${p.job.company} | ${p.job.title}  (fit ${p.row.fit ?? "?"})`);
     const closed = await rejectIfClosed(p.job);
     if (closed) {
@@ -228,7 +286,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
       const ready = p.row.packet_dir ? packetIn(p.row.packet_dir, ctx.pool.contact.name) : undefined;
       // Read the form before writing anything for it: one only you can answer costs no tokens.
       const blocked = ready ? undefined : await checkForm(ctx, p.job, dir);
-      const result = blocked ?? (await processForm(ctx, p.job, ready ?? (await preparePacket(ctx, p.job, mode, p.standard)), { submit: sending, mode }));
+      const result = blocked ?? (await processForm(ctx, p.job, ready ?? (await preparePacket(ctx, p.job, mode, p.standard)), { submit: sending, mode, signIn: !dryRun }));
       ledger.setStatus(p.job.id, result.status, { reason: result.detail, packet_dir: ready?.dir ?? dir });
       bump(result.status);
       log(`  ${result.status}: ${result.detail}`);
@@ -239,46 +297,44 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
         log(`Token budget reached: ${e.message}. Stopping this run.`);
         break;
       }
-      if (await providerDown(ctx.llm)) return stopForOutage(e);
+      if (await providerDown(ctx.llm)) throw new Outage(e);
       log(`  failed to prepare: ${errorMessage(e)}`);
       ledger.setStatus(p.job.id, "needs_human", { reason: `preparation error: ${errorMessage(e)}` });
       bump("needs_human");
     }
   }
+}
 
-  // 5. Around each application: people to write to, follow-ups that are due, and a summary for you.
-  if (sending && ctx.mailbox) {
-    const lookup = cfg.sources.lookup;
-    const researcher = ctx.researcher ?? (lookup?.type === "command" ? webResearcher(lookup) : undefined);
-    const formless: JobRow[] = [];
-    const stopped = ledger.byStatus("needs_human").filter((r) => r.reason?.startsWith(HUMAN_CHECK));
-    for (const row of [...stopped, ...ledger.screened(minFit).filter((r) => !canSend(ledger.job(r), cfg.email))]) {
-      if (formless.length >= cfg.quota.maxPerRun) break;
-      if (row.outreach_at || (row.fit ?? 0) < cfg.outreach.minFit) continue;
-      if (!(await rejectIfClosed(ledger.job(row)))) formless.push(row);
-    }
-    const sent = await reachOut(
-      {
-        ...ctx,
-        researcher,
-        applications: ctx.ws.applications,
-        prepare: (job) => preparePacket(ctx, job, mode),
-        linkForm: async (job, urls) => {
-          await linkForm(camp, job, urls, []);
-          await sweepNewBoards(camp);
-          return canSend(ledger.job(ledger.must(job.id)), cfg.email);
-        },
-      },
-      formless,
-    );
-    const followups = await followUp(ctx);
-    if (sent.applied) tally.submitted = (tally.submitted ?? 0) + sent.applied;
-    if (sent.notes) tally.emails = sent.notes;
-    if (followups) tally.followups = followups;
+/** Around each application: people to write to, follow-ups that are due, and a summary for you. */
+async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClosed }: Run): Promise<void> {
+  const { cfg, ledger } = ctx;
+  const lookup = cfg.sources.lookup;
+  const researcher = ctx.researcher ?? (lookup?.type === "command" ? webResearcher(lookup, (p, u) => ledger.recordUsage(p, u)) : undefined);
+  const formless: JobRow[] = [];
+  const stopped = ledger.byStatus("needs_human").filter((r) => r.reason?.startsWith(HUMAN_CHECK));
+  for (const row of [...stopped, ...ledger.screened(minFit).filter((r) => !canSend(ledger.job(r), cfg.email))]) {
+    if (formless.length >= cfg.quota.maxPerRun) break;
+    if (row.outreach_at || (row.fit ?? 0) < cfg.outreach.minFit) continue;
+    if (!(await rejectIfClosed(ledger.job(row)))) formless.push(row);
   }
-  log(`${sendable().length} more job(s) ready to apply to on the next runs.`);
-  ledger.note("run", `run ${runNo}: ${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(", ") || "nothing new"}`);
-  return tally;
+  const sent = await reachOut(
+    {
+      ...ctx,
+      researcher,
+      applications: ctx.ws.applications,
+      prepare: (job) => preparePacket(ctx, job, mode),
+      linkForm: async (job, urls) => {
+        await linkForm(camp, job, urls, []);
+        await sweepNewBoards(camp);
+        return canSend(ledger.job(ledger.must(job.id)), cfg.email);
+      },
+    },
+    formless,
+  );
+  const followups = await followUp(ctx);
+  if (sent.applied) tally.submitted = (tally.submitted ?? 0) + sent.applied;
+  if (sent.notes) tally.emails = sent.notes;
+  if (followups) tally.followups = followups;
 }
 
 /** Days of applications to keep screened and waiting. Screening stops there, so no tokens go to jobs that would expire unsent. */
@@ -293,7 +349,7 @@ const SCREENERS = 3;
  */
 async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClosed: (j: Job) => Promise<string | undefined>, bump: (k: string) => void): Promise<unknown> {
   const { cfg, goal, ledger, log } = ctx;
-  const waiting = ledger.byStatus("matched").filter((r) => r.reason === "keyword match").map((row) => ({ row, job: ledger.job(row) }));
+  const waiting = ledger.byStatus("matched").filter((r) => !r.screened_at).map((row) => ({ row, job: ledger.job(row) }));
   const fillable = waiting.filter((w) => canSend(w.job, cfg.email));
   const others = waiting.filter((w) => !canSend(w.job, cfg.email));
   // Without a form, most matches only ever become a suggestion, so they get a small share.
@@ -322,7 +378,7 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
         const passed = !s.dealbreaker && s.fit >= minFit;
         ledger.setScreen(row.id, { ...screenOf(row), factors: s.factors, gaps: s.gaps, strengths: s.strengths });
         ledger.setTrack(row.id, tracks.some((t) => t.id === s.track) ? s.track! : originTrack(ledger, row.origin));
-        ledger.setStatus(row.id, passed ? "matched" : "rejected", { fit: s.fit, reason: `screened: ${s.reason}` });
+        ledger.setStatus(row.id, passed ? "matched" : "rejected", { fit: s.fit, reason: `screened: ${s.reason}`, screened: true });
         ledger.credit(row.origin, passed);
         if (!passed) bump("rejected");
       }
@@ -481,10 +537,10 @@ function bulletProvenance(doc: ResumeDoc, pool: Pool, reverted: string[]): { id:
   }));
 }
 
-/** Values chosen on a previous pass, so approval never re-asks the model. */
+/** What you or the model answered on an earlier pass. Everything else is worked out again, from your answers as they are now. */
 function savedAnswers(dir: string): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
-  for (const f of readFields(dir)?.fields ?? []) if (f.status === "fill" && f.source !== "file") out[f.label] = f.value;
+  for (const f of readFields(dir)?.fields ?? []) if (f.status === "fill" && (f.source === "saved" || f.source === "llm")) out[f.label] = f.value;
   return out;
 }
 
@@ -507,7 +563,7 @@ const needYou = (unresolved: { field: { label: string }; reason: string }[], fai
 const screenshotForm = (page: Page, packet: Packet) => page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
 
 interface FormResult {
-  status: "ready" | "needs_human" | "submitted" | "unconfirmed" | "failed";
+  status: "ready" | "needs_human" | "submitted" | "unconfirmed" | "failed" | "rejected";
   detail: string;
 }
 
@@ -545,6 +601,8 @@ async function checkForm(ctx: Ctx, job: Job, dir: string): Promise<FormResult | 
   try {
     const fields = await openForm(ctx, page, job);
     if (!fields) return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}` };
+    const pitch = notAJob(`${await page.locator("body").innerText().catch(() => "")}\n${fields.map((f) => f.label).join("\n")}`);
+    if (pitch) return { status: "rejected", detail: `the form shows this isn't a job: ${pitch}` };
     mkdirSync(dir, { recursive: true });
     const later = resumePathIn(dir, ctx.pool.contact.name);
     const packet: Packet = { dir, resumePath: later, resumeText: "", coverPath: later, coverText: "-" };
@@ -563,7 +621,7 @@ export async function processForm(
   ctx: Ctx,
   job: Job,
   packet: Packet,
-  opts: { submit: boolean; mode: Config["mode"]; headless?: boolean; keepOpen?: boolean; createAccount?: boolean },
+  opts: { submit: boolean; mode: Config["mode"]; headless?: boolean; keepOpen?: boolean; createAccount?: boolean; signIn?: boolean },
 ): Promise<FormResult> {
   // A handoff fills what it can on any site, since you finish and submit it yourself.
   const assisted = opts.keepOpen && opts.headless === false && !opts.submit;
@@ -571,7 +629,7 @@ export async function processForm(
     const page = await ctx.browser.newPage(opts.headless);
     try {
       await page.goto(job.applyUrl.replace(/\/apply\/?$/, ""), { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs });
-      return await processWorkday(ctx, page, job, packet, opts.submit ? "submit" : assisted ? "walk" : "check", opts.mode, Boolean(opts.createAccount));
+      return await processWorkday(ctx, page, job, packet, opts.submit ? "submit" : assisted ? "walk" : "check", opts.mode, { create: Boolean(opts.createAccount), signIn: opts.signIn !== false });
     } finally {
       if (!opts.keepOpen) await page.close().catch(() => {});
     }
@@ -621,20 +679,21 @@ export async function processForm(
  * leaves it to you; "submit" walks, checks the Review page says back what you answered, and
  * submits. Any question it can't answer stops it on that page.
  */
-async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, how: "check" | "walk" | "submit", mode: Config["mode"], createAccount: boolean): Promise<FormResult> {
+async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, how: "check" | "walk" | "submit", mode: Config["mode"], access: { create: boolean; signIn: boolean }): Promise<FormResult> {
   const w = ctx.cfg.workday;
   const password = process.env[w.passwordEnv];
   const email = w.email ?? ctx.pool.contact.email;
-  const account = password && email ? { email, password } : undefined;
+  const account = access.signIn && password && email ? { email, password } : undefined;
   const handoff = ` (\`resumetron apply ${job.id.slice(0, 8)} --handoff\` to do it in a browser)`;
   const entry = await enterWorkday(page, {
     account,
-    allowCreate: createAccount || w.createAccounts,
+    allowCreate: access.create || w.createAccounts,
     awaitLink: ctx.mailbox ? workdayLinkReader(ctx.mailbox, w.verifyWaitSeconds) : undefined,
     onCreated: (tenant) => ctx.ledger.note("workday", `created a Workday account on ${tenant} for ${account?.email}`),
   });
   const say = (s: string) => (password ? redact(s, password) : s);
   if (entry.reached === "closed") return { status: "failed", detail: `closed: ${entry.detail}` };
+  if (entry.reached === "gate" && !access.signIn && password) return { status: "ready", detail: "the resume is ready; a dry run doesn't sign in to Workday, so the form is read when you apply" };
   if (entry.reached !== "form") {
     await page.screenshot({ path: join(packet.dir, "workday-entry.png") }).catch(() => {});
     return { status: "needs_human", detail: say(entry.detail) + handoff };

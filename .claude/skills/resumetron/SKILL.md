@@ -38,7 +38,15 @@ Read `pool.yaml` and tell them in two or three sentences what you see in it and 
 - Should I stick to jobs that clearly fit, or go wide?
 - Are there employers you'd love to work for, or ones I should avoid (such as your current one)?
 
-Then ask for the answers nearly every form wants: whether they're authorized to work here, whether they need sponsorship, whether they're over 18, when they can start, what to say about pay, and whether to decline the demographic questions.
+Then ask, in one more message, for the answers forms want most. Every one you get now is a job that won't stop later:
+
+- Are you authorized to work here, will you ever need sponsorship, and are you over 18?
+- When can you start, and what should I say about pay?
+- Which hours can you work? Evenings, weekends, holidays?
+- Are you fine with a background check and a drug test?
+- Would you relocate or travel for work? Do you have a driver's license and a car?
+- For remote jobs: do you have a quiet place to work and a good internet connection?
+- Should I decline the demographic questions (gender, race, veteran, disability)?
 
 **4. Write the plan.** Write `goal.yaml` and `answers.yaml` in the workspace, then run `resumetron doctor` until every line says ok.
 
@@ -65,18 +73,21 @@ tracks:                     # one to four bets on where interviews will come fro
 ```
 
 ```yaml
-# answers.yaml: "match" is a case-insensitive regex tested against the question
+# answers.yaml: "match" is a case-insensitive regex tested against the question; the first match wins
 answers:
-  - { match: "authori[sz]ed to work", answer: "Yes" }
-  - { match: "sponsor", answer: "No" }
-  - { match: "18 years|over the age of 18", answer: "Yes" }
-  - { match: "how did you hear", answer: "Online job board" }
-  - { match: "gender|race|ethnic|hispanic|veteran|disab", answer: "Decline to self-identify" }
+  - { match: 'authori[sz]ed to work', answer: "Yes" }
+  - { match: 'sponsor', answer: "No" }          # do they need it? "Can you work without it?" is turned around for you
+  - { match: 'over the age of 18|18 years', answer: "Yes" }
+  - { match: 'how did you hear', answer: "Online job board" }
+  - { match: '\b(gender|race|ethnicity|hispanic|veteran|disability)\b', answer: "Decline to self-identify" }
+  - { match: 'start date|when can you start', answer: "Two weeks after an offer" }
+  - { match: '(willing|able|available).*weekend', answer: "Yes" }
+  - { match: '(willing|consent|agree|submit|undergo|pass).*background check', answer: "Yes" }
 ```
 
 Set in `eligibility` only what they told you, and leave the rest null. For each employer they named, find the careers page and run `resumetron boards --add <url> --name "<employer>"`.
 
-**5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes, so use the time to talk about their experience and add what you learn to the pool. When it finishes, pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and ask: "Would you be happy if I sent this?" Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF.
+**5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes, so use the time to talk about their experience and add what you learn to the pool. When it finishes, pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and read them the answers it filled in (`resumetron show <id>`). Ask: "Would you be happy if I sent this?" Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF.
 
 **6. Turn it on.** Recommend automatic sending and a schedule once they like what they see. Set `submit: auto` in `config.yaml` and run `resumetron schedule install --every 6`. If they'd rather approve each one, leave `submit: review` and go through the queue together.
 
@@ -88,7 +99,7 @@ Finish with what to expect. About 3 to 6 applications in 100 lead to an intervie
 
 Run `resumetron queue` and `resumetron strategy`, then tell them in a few sentences what went out, what came back and what needs them.
 
-- **Questions.** The queue lists each question that forms are waiting on, once. Ask the person, then run `resumetron answer <question id> "<answer>"`. That releases every application waiting on it. Add `--only <job id>` when the answer fits only one employer.
+- **Questions.** `resumetron queue --json` gives every question in full with its options, once each, and the applications waiting on it. Group the ones about the same thing, ask the person, then run `resumetron answer <question id> "<answer>"`. That releases every application waiting on it. Add `--only <job id>` when the answer fits only one employer.
 - **Good matches it can't send.** Open the link with them, or run `resumetron apply <job id> --handoff` to open the form filled in as far as possible.
 - **Something they'd change.** If it applies to every application, add it to `lessons:` in `goal.yaml`.
 - **Too few jobs.** Look at `resumetron searches`. Loosen a dealbreaker, a place or `titleExclude` with them, or add a search with `resumetron search "<words>"`.

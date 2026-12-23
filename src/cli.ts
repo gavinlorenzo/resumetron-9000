@@ -4,7 +4,7 @@ import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import { BrowserHost } from "./browser.ts";
-import { type ExclusionKind, Ledger, type Outcome, SENT, screenOf } from "./ledger.ts";
+import { type ExclusionKind, type JobRow, Ledger, type Outcome, SENT, screenOf } from "./ledger.ts";
 import { quantities } from "./guard.ts";
 import { importConnections, knownAt, networkCompanies } from "./network.ts";
 import { draftFollowup, draftStories, draftThanks, dueFollowups, followupsFor, prepPack } from "./aftercare.ts";
@@ -35,6 +35,7 @@ import { Goal, bullets } from "./schema.ts";
 const log = (s: string) => console.log(s);
 const program = new Command()
   .name("resumetron")
+  .version(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version)
   .description("The Resumetron 9000. If employers are screening with AI, I'm submitting with AI.")
   .option("--home <dir>", "workspace folder (default ~/.resumetron or $RESUMETRON_HOME)");
 
@@ -519,10 +520,15 @@ program
 program
   .command("queue")
   .description("what needs you, what went out, and what is coming up")
-  .action(() => {
+  .option("--json", "every open question in full with its options, and the applications waiting, as JSON")
+  .action((o: { json?: boolean }) => {
     const w = ws();
     const cfg = loadConfig(w);
     return withLedger((ledger) => {
+      if (o.json) {
+        const brief = (r: JobRow) => ({ id: r.id.slice(0, 8), company: r.company, title: r.title, fit: r.fit, reason: r.reason, url: r.url });
+        return log(JSON.stringify({ questions: openQuestions(ledger), ready: ledger.byStatus("ready").map(brief), stopped: ledger.byStatus("needs_human").map(brief) }, null, 2));
+      }
       const line = (r: { id: string; company: string; title: string; fit: number | null }) => `  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}${r.fit != null ? `  (fit ${r.fit})` : ""}`;
       const section = (title: string, lines: string[], max = 10) => {
         if (!lines.length) return;

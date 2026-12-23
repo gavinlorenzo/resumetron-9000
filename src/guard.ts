@@ -191,6 +191,9 @@ function unknownNames(text: string, allowed: string): string[] {
  */
 const SCOPE = /\b(led|leads?|leading|manag(e|ed|es|ing)|direct(ed|s|ing)|supervis(e|ed|es|ing)|oversaw|oversee(s|ing)?|headed|spearhead(s|ed|ing)?|founded|co-?founded|chair(ed|s|ing)?|mentor(ed|s|ing)?|hired|architected|owned|sole(ly)?|single-?handedly|independently)\b/gi;
 
+/** Words that claim a result. "Answered 40 tickets a day" must not become "Resolved 40 tickets a day". */
+const RESULT = /\b(resolv|solv|improv|increas|reduc|boost|achiev|exceed|streamlin|optimiz|eliminat|accelerat|transform|sav(ed|es|ing)\b|grew\b|won\b)\w*/gi;
+
 function scopeWords(text: string): Set<string> {
   return new Set((text.match(SCOPE) ?? []).map((w) => w.toLowerCase()));
 }
@@ -213,6 +216,8 @@ export function checkBullet(rewrite: string, source: string, context: string): s
   if (scopeWords(rewrite).size && !scopeWords(`${source} ${context}`).size) {
     problems.push(`claims more scope than the source (${[...scopeWords(rewrite)].join(", ")})`);
   }
+  const results = rewrite.match(RESULT);
+  if (results && !`${source} ${context}`.match(RESULT)) problems.push(`claims a result the source doesn't (${results.join(", ")})`);
   const stems = contentStems(rewrite);
   const sourceStems = contentStems(`${source} ${context}`);
   const fresh = [...stems].filter((s) => !sourceStems.has(s));

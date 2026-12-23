@@ -64,8 +64,11 @@ export function loadStandards(ws: Workspace): Standard[] {
     .map((f) => readYaml(join(ws.standards, f), Standard, ""));
 }
 
-/** Claude Code with its tools off, as a model provider: postings are untrusted text. */
-const CLAUDE = "claude -p --strict-mcp-config --no-session-persistence --disable-slash-commands";
+/**
+ * Claude Code as a plain model: no tools (postings are untrusted text), and none of its own
+ * system prompt or your personal instructions, which would add thousands of tokens to every call.
+ */
+const CLAUDE = 'claude -p --strict-mcp-config --no-session-persistence --disable-slash-commands --setting-sources "" --system-prompt "Do the one task you are given and reply with only what it asks for."';
 
 export interface FoundProvider {
   name: string;
@@ -81,7 +84,7 @@ export function findProvider(): FoundProvider | undefined {
     return {
       name: "your Claude subscription, through Claude Code",
       yaml: `  type: command\n  command: ${CLAUDE} --tools ""\n  fastCommand: ${CLAUDE} --tools "" --model sonnet   # screens postings`,
-      lookup: `${CLAUDE} --tools "WebSearch" --allowedTools "WebSearch"`,
+      lookup: `${CLAUDE} --model sonnet --tools "WebSearch" --allowedTools "WebSearch"`,
     };
   if (process.env.ANTHROPIC_API_KEY) return { name: "the Claude API, with ANTHROPIC_API_KEY", yaml: "  type: anthropic\n  model: claude-opus-5-6\n  fastModel: claude-haiku-5-5   # screens postings" };
   if (process.env.OPENAI_API_KEY) return { name: "the OpenAI API, with OPENAI_API_KEY", yaml: "  type: openai\n  model: gpt-5\n  apiKeyEnv: OPENAI_API_KEY" };

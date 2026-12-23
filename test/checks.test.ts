@@ -327,3 +327,40 @@ test("a cover letter is requested only when the posting asks for one", () => {
   assert.equal(asks("No cover letter needed. Apply with your resume."), false);
   assert.equal(asks("A cover letter is not required."), false);
 });
+
+test("a form that sells a business opportunity is not a job, and new business is", async () => {
+  const { notAJob } = await import("../src/legitimacy.ts");
+  assert.match(notAJob("In order to qualify for this business opportunity, you must be 18.") ?? "", /business opportunity/);
+  assert.equal(notAJob("Describe how you have identified new business opportunities for a client."), null);
+});
+
+test("a rewrite can't claim a result its source doesn't", async () => {
+  const { checkBullet } = await import("../src/guard.ts");
+  assert.match(checkBullet("Resolve 40-50 customer tickets a day", "Answer 40-50 customer tickets a day", "Acme").join(), /result/);
+  assert.deepEqual(checkBullet("Answer 40-50 tickets from customers a day", "Answer 40-50 customer tickets a day", "Acme"), []);
+});
+
+test("the Claude API screens with the smaller model and writes with the main one", async () => {
+  const { createLlm } = await import("../src/llm/index.ts");
+  const { createServer } = await import("node:http");
+  const models: string[] = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => (body += d)).on("end", () => {
+      models.push(JSON.parse(body).model);
+      res.writeHead(400, { "Content-Type": "application/json" }).end("{}");
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const old = { url: process.env.ANTHROPIC_BASE_URL, key: process.env.ANTHROPIC_API_KEY };
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  process.env.ANTHROPIC_API_KEY = "test";
+  try {
+    const llm = createLlm({ type: "anthropic", model: "main", fastModel: "small", apiKeyEnv: "ANTHROPIC_API_KEY", effort: "medium" });
+    for (const fast of [true, false]) await llm.complete({ purpose: "t", system: "s", messages: [{ role: "user", content: "u" }], fast }).catch(() => {});
+  } finally {
+    server.close();
+    for (const [k, v] of [["ANTHROPIC_BASE_URL", old.url], ["ANTHROPIC_API_KEY", old.key]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v);
+  }
+  assert.deepEqual(models, ["small", "main"]);
+});

@@ -1,5 +1,5 @@
 import type { Config } from "./config.ts";
-import { createLlm } from "./llm/index.ts";
+import { type RecordUsage, createLlm, metered } from "./llm/index.ts";
 import { boardFromUrl, FILLABLE, isSinglePostingUrl } from "./sources.ts";
 import { fetchJson } from "./util.ts";
 
@@ -88,7 +88,7 @@ export function hiringSystem(url: string | undefined): string {
   return SYSTEMS.find(([re]) => re.test(h))?.[1] ?? "employer site";
 }
 
-export function createLookup(cfg: LookupConfig): (company: string, title: string) => Promise<string[]> {
+export function createLookup(cfg: LookupConfig, record: RecordUsage): (company: string, title: string) => Promise<string[]> {
   if (cfg.type === "brave") {
     return async (company, title) => {
       const key = process.env[cfg.apiKeyEnv];
@@ -104,7 +104,7 @@ export function createLookup(cfg: LookupConfig): (company: string, title: string
     };
   }
   // An agent CLI with web search as its only tool. Its whole answer is mined for URLs.
-  const agent = createLlm({ type: "command", command: cfg.command, timeoutSeconds: cfg.timeoutSeconds });
+  const agent = metered(createLlm({ type: "command", command: cfg.command, timeoutSeconds: cfg.timeoutSeconds }), Infinity, record);
   return async (company, title) => {
     const r = await agent.complete({
       purpose: "lookup",
