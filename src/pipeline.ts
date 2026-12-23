@@ -55,7 +55,7 @@ class Outage extends Error {
 }
 
 /** Workday asked for a person lately, so its jobs wait. */
-const resting = (ledger: Ledger, job: Job) => isWorkdayUrl(job.applyUrl) && (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString();
+const resting = (ledger: Ledger, url: string) => isWorkdayUrl(url) && (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString();
 
 type Candidate = { row: JobRow; job: Job; standard?: Standard };
 
@@ -65,12 +65,17 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const home = { country: ctx.pool.contact.country, state: ctx.pool.contact.state };
   const tally: Record<string, number> = {};
   const bump = (k: string) => void (tally[k] = (tally[k] ?? 0) + 1);
-  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: ctx.sources ?? liveSources(cfg, { goal, home, cacheDir: join(ctx.ws.root, "cache"), log, meter: ctx.meter }), log };
+  const live = ctx.sources ?? liveSources(cfg, { goal, home, cacheDir: join(ctx.ws.root, "cache"), log, meter: ctx.meter });
+  const posting: typeof live.posting = live.posting && (async (url, company, title) => {
+    if (resting(ledger, url)) throw new Error("its form is on Workday, which is paused for now; trying again once it lets us back in");
+    return live.posting!(url, company, title);
+  });
+  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: { ...live, posting }, log };
   const minFit = goal.breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit;
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
     enough: cfg.quota.maxPerDay * STOCK_DAYS,
-    sendable: () => ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg) && !resting(ledger, ledger.job(row))),
+    sendable: () => ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg) && !resting(ledger, ledger.job(row).applyUrl)),
     async rejectIfClosed(job) {
       if (!cfg.matching.checkLiveness || !camp.sources.alive) return undefined;
       const live = await camp.sources.alive(job);
@@ -105,7 +110,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   }
   if (r.sending && ctx.mailbox) await writeToPeople(ctx, r);
   ledger.setMeta("lastFailure", "");
-  const paused = ledger.screened(minFit).filter((row) => resting(ledger, ledger.job(row))).length;
+  const paused = ledger.screened(minFit).filter((row) => resting(ledger, ledger.job(row).applyUrl)).length;
   log(`${r.sendable().length} more job(s) ready to apply to on the next runs.${paused ? ` ${paused} on Workday wait until it lets us back in.` : ""}`);
   // Said while the search is new: these are choices made once.
   const left = runNo <= 3 ? await camp.sources.leftOut?.().catch(() => undefined) : undefined;
@@ -268,7 +273,7 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
   for (const p of orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg)), room, mode)) {
     if (room <= 0) break;
     const onWorkday = isWorkdayUrl(p.job.applyUrl);
-    if (resting(ledger, p.job)) continue;
+    if (resting(ledger, p.job.applyUrl)) continue;
     const { host } = new URL(p.job.applyUrl);
     if (refusing.has(host)) {
       refusing.set(host, refusing.get(host)! + 1);

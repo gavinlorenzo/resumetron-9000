@@ -440,3 +440,18 @@ test("an employer with several matching jobs is researched once", async () => {
   assert.equal(ledger.byStatus("needs_human").length, 3, "and the warning holds for all three");
   ledger.close();
 });
+
+test("while Workday is paused, none of its pages are read", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto" });
+  ledger.setMeta("workdayPausedUntil", new Date(Date.now() + 3_600_000).toISOString());
+  const url = "https://civic.wd1.myworkdayjobs.com/jobs/job/Policy-Aide_R1";
+  const listing = { id: "wd1", source: "himalayas", company: "Civic Trust", title: "Policy Analyst, Community", location: "Remote", url: "https://x.example/wd1", applyUrl: "https://x.example/wd1", description: "Research local government policy, write briefing memos and support community programs.", remote: true, autoApplicable: false } as Job;
+  let read = 0;
+  let looked = 0;
+  ctx.sources = { ...ctx.sources!, sweep: async () => [listing], lookup: async () => (looked++, [url]), posting: async () => (read++, null) };
+  await run(ctx);
+  assert.equal(looked, 1);
+  assert.equal(read, 0);
+  assert.equal(ledger.get("wd1")?.status, "matched", "and the job waits");
+  ledger.close();
+});

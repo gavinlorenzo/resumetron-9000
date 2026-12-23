@@ -218,7 +218,7 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
       const now = ledger.must(row.id);
       await mailbox.send({ to: summaryTo(cfg), subject: `${SENT.has(now.status) ? "Applied" : "Worth applying"}: ${row.title} at ${row.company}`, text: summary(ledger, now, job, research, wrote), attachments: [] });
     } catch (e) {
-      log(`  outreach for ${row.company} failed: ${errorMessage(e)}`);
+      log(`  ${row.company} | ${row.title}: nothing sent: ${errorMessage(e)}`);
     }
   }
   return done;
