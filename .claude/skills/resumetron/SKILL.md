@@ -43,7 +43,8 @@ Then ask, in one more message, for the answers forms want most. Every one you ge
 - Are you authorized to work here, will you ever need sponsorship, and are you over 18?
 - When can you start, and what should I say about pay?
 - Which hours can you work? Evenings, weekends, holidays?
-- Are you fine with a background check and a drug test?
+- Are you fine with a background check and a drug test? Many forms also ask about past convictions: what should I answer?
+- May employers text you about an application?
 - Would you relocate or travel for work? Do you have a driver's license and a car?
 - For remote jobs: do you have a quiet place to work and a good internet connection?
 - Should I decline the demographic questions (gender, race, veteran, disability)?

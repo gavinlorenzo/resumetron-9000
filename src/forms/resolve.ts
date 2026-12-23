@@ -100,7 +100,7 @@ const IDENTITY: [RegExp, (p: Pool) => string | undefined][] = [
   [/^(full |legal )?name:?$|^your name|^name\b/i, (p) => p.contact.name],
   [/e-?mail/i, (p) => p.contact.email],
   [/country phone code|phone country code|country code/i, (p) => p.contact.country],
-  [/^(?!.*\b(type|extension|ext)\b).*(phone|mobile|cell)/i, (p) => p.contact.phone],
+  [/^(?!.*\b(type|extension|ext)\b).*(phone|mobile|cell|\bbest number\b)/i, (p) => p.contact.phone],
   [/linkedin/i, (p) => p.contact.links.find((l) => /linkedin/i.test(l))],
   [/github/i, (p) => p.contact.links.find((l) => /github/i.test(l))],
   [/portfolio|website|personal site|other link/i, (p) => p.contact.links.find((l) => !/linkedin/i.test(l))],
@@ -343,10 +343,12 @@ function settledFact(f: FormField, inp: ResolveInputs): string | undefined {
   }
   // Marketing is declined unless you ask for it.
   if (isChoice(f) && /\bi (would like|want|wish) to (receive|get)\b.*\b(information|news|newsletters?|offers|updates|marketing)\b/i.test(label)) return "No";
-  // You say how you found jobs; when that isn't a person, nobody referred you.
-  if (f.kind === "text" && /^if you were referred\b/i.test(label)) {
-    const heard = inp.bank.answers.find((a) => new RegExp(a.match, "i").test("How did you hear about this job?"))?.answer;
-    if (heard && !/\b(friend|referr|family|employee)/i.test(heard)) return "N/A";
+  // You say how you find jobs; when that isn't a person, nobody referred you.
+  const heard = inp.bank.answers.find((a) => new RegExp(a.match, "i").test("How did you hear about this job?"))?.answer;
+  if (heard && !/\b(friend|referr|family|employee)/i.test(heard)) {
+    if (f.kind === "text" && /^if you were referred\b/i.test(label)) return "N/A";
+    if (/^(were|are) you (being )?referred\b/i.test(label)) return "No";
+    if (["text", "textarea"].includes(f.kind) && HEARD.test(label)) return heard;
   }
   return undefined;
 }

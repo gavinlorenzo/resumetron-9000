@@ -60,7 +60,7 @@ test("a word inside a question doesn't make it a question about that word", asyn
     assert.equal(await ask(q), "draft", q);
     assert.equal(await ask(q, "textarea"), "draft", q);
   }
-  for (const [q, want] of [["Email", pool.contact.email], ["Email Address", pool.contact.email], ["Address", pool.contact.address], ["How did you hear about us?", "Online job board"], ["Race", "Decline to self-identify"]] as const) assert.equal(await ask(q), want, q);
+  for (const [q, want] of [["Email", pool.contact.email], ["Email Address", pool.contact.email], ["Address", pool.contact.address], ["How did you hear about us?", "Online job board"], ["Race", "Decline to self-identify"], ["What is the best number to reach you at?", pool.contact.phone], ["How did you learn about this opportunity?", "Online job board"], ["Were you referred by a current employee?", "No"]] as const) assert.equal(await ask(q), want, q);
 });
 
 test("nothing is worked out about relatives or customers", async () => {
