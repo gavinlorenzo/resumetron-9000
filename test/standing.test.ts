@@ -63,3 +63,21 @@ test("nothing is worked out about relatives or customers", async () => {
   for (const q of ["Do you have any family members or relatives who currently work at Acme?", "Are you currently employed by one of our customers?"]) assert.equal(await ask(q, "select"), "needs_human", q);
   assert.equal(await ask("Have you ever worked for Acme?", "select"), "No");
 });
+
+test("weekly hours pick the range that holds them, and marketing is declined", async () => {
+  const f = (label: string, options: string[], kind = "select") => ({ rtId: label, kind, label, required: true, options }) as any;
+  const answers = [{ match: "hours per week", answer: "Up to 25 hours a week" }, { match: "how did you hear", answer: "Online job board" }];
+  const student = structuredClone(pool);
+  for (const x of student.sections) if (x.type === "education") x.entries[0].date = "2024 - Present";
+  const r = await resolveFields(
+    [
+      f("How many hours per week can you work?", ["10 or less", "Between 10 and 20", "Between 20 and 30"]),
+      f("I would like to receive information about training courses", ["Yes", "No"]),
+      f("Are you a current student enrolled in a college program?", ["Yes", "No"]),
+      f("Are you currently enrolled as a junior?", ["Yes", "No"]),
+      f("If you were referred by a friend, please enter their name:", [], "text"),
+    ],
+    { pool: student, bank: { answers }, job: { company: "Acme", title: "Clerk", description: "" } as any, resumePath: "r.pdf", resumeText: "", draftLater: true },
+  );
+  assert.deepEqual(r.map((x) => (x.status === "fill" ? x.value : x.status)), ["Between 20 and 30", "No", "Yes", "draft", "N/A"]);
+});

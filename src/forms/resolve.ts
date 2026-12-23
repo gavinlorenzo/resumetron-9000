@@ -312,6 +312,35 @@ const HEARD = /how did you (hear|find|learn)|where did you (hear|find|see)|refer
 const heardOption = (options: string[]) =>
   options.find((o) => /\bjob (board|site|search)|online (job|posting|search)|internet|web ?search/i.test(o)) ?? options.find((o) => /^other\b/i.test(o));
 
+/** "Up to 25 hours a week" -> the one range on the form that holds 25. */
+function hoursOption(label: string, answer: string, options: string[]): string | undefined {
+  const mine = answer.match(/(\d+) hours (a|per) week/i)?.[1];
+  if (!mine || !/\bhours (a|per|each) week\b|\bweekly hours\b/i.test(label)) return undefined;
+  const n = Number(mine);
+  const holds = options.filter((o) => {
+    const [a, b] = (o.match(/\d+/g) ?? []).map(Number);
+    if (a === undefined) return false;
+    if (b !== undefined) return a <= n && n <= b;
+    return /\b(or less|under|up to|less than|fewer)\b/i.test(o) ? n <= a : /\b(or more|over|more than)\b|\+/i.test(o) ? n >= a : n === a;
+  });
+  return holds.length === 1 ? holds[0] : undefined;
+}
+
+/** Yes/no questions your pool and answers already settle. */
+function settledFact(f: FormField, inp: ResolveInputs): string | undefined {
+  const { label } = f;
+  // "Are you a current student?" Class years and other kinds of student are left to you.
+  if (/^are you (a current(ly enrolled)? (college |university )?student|currently (enrolled|a (college |university )?student))\b/i.test(label) && !/\b(freshman|sophomore|junior|senior|master|graduate (student|program|school)|ph\.?d|law|medical|high school)/i.test(label) && inProgress(school(inp.pool)?.date ?? "")) return "Yes";
+  // Marketing is declined unless you ask for it.
+  if (isChoice(f) && /\bi (would like|want|wish) to (receive|get)\b.*\b(information|news|newsletters?|offers|updates|marketing)\b/i.test(label)) return "No";
+  // You say how you found jobs; when that isn't a person, nobody referred you.
+  if (f.kind === "text" && /^if you were referred\b/i.test(label)) {
+    const heard = inp.bank.answers.find((a) => new RegExp(a.match, "i").test("How did you hear about this job?"))?.answer;
+    if (heard && !/\b(friend|referr|family|employee)/i.test(heard)) return "N/A";
+  }
+  return undefined;
+}
+
 /** The label without the parts that change from one employer's form to the next. */
 export const questionKey = (label: string) => normalize(label).slice(0, 160);
 
@@ -362,6 +391,11 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
       out.push(known ? settle(f, known, "identity") : missing(f, "a date in an education or work history entry"));
       continue;
     }
+    const fact = settledFact(f, inp);
+    if (fact && !inp.bank.answers.some((a) => a.match === exactMatch(label))) {
+      out.push(settle(f, fact, "identity"));
+      continue;
+    }
     const standing = standingAnswer(label, inp.bank.answers, exactMatch(label), inp.pool.contact.country);
     if (standing && "unclear" in standing) {
       out.push(missing(f, `not sure which way this asks about ${standing.unclear}`));
@@ -369,7 +403,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     }
     if (standing) {
       const settled = settle(f, standing.answer, "bank");
-      const heard = settled.status === "needs_human" && HEARD.test(label) ? heardOption(f.options) : undefined;
+      const heard = settled.status !== "needs_human" ? undefined : HEARD.test(label) ? heardOption(f.options) : hoursOption(label, standing.answer, f.options);
       if (settled.status === "needs_human" && !f.required) out.push({ field: f, status: "skip", reason: settled.reason });
       else out.push(heard ? { field: f, status: "fill", value: heard, source: "bank" } : settled);
       continue;
