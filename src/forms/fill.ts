@@ -8,7 +8,7 @@ const el = (page: Page, id: string) => page.locator(`[data-rt-id="${id}"]`);
 export async function fillForm(page: Page, resolutions: Resolution[]): Promise<string[]> {
   const failed: string[] = [];
   const uploads = watchUploads(page);
-  for (const r of resolutions) {
+  for (const [i, r] of resolutions.entries()) {
     if (r.status !== "fill") continue;
     const f = r.field;
     // Already showing this answer (a site default or saved draft): re-picking can only break it.
@@ -57,7 +57,8 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           await loc.fill(String(r.value));
       }
     } catch {
-      failed.push(f.label);
+      if (f.required) failed.push(f.label);
+      else resolutions[i] = { field: f, status: "skip", reason: "optional, and the form wouldn't take the answer" };
     }
   }
   const file = resolutions.find((r) => r.status === "fill" && r.field.kind === "file");

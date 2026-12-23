@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { type Browser, type Page, chromium } from "playwright";
 import { coverHtml, resumeHtml } from "./resume/template.ts";
-import { addUnit, trimOnce } from "./resume/compose.ts";
+import { addUnit, newestFirst, trimOnce } from "./resume/compose.ts";
 import type { Contact, Pool, ResumeDoc } from "./schema.ts";
 
 // Letter paper minus 0.5in margins, at 96 CSS px per inch.
@@ -108,6 +108,7 @@ export class BrowserHost {
         }
       }
       const fillRatio = (await height(fontPt)) / (CONTENT_HEIGHT_PX * maxPages);
+      doc = newestFirst(doc); // chosen and trimmed by relevance, printed by date
       await page.setContent(resumeHtml(doc, fontPt));
       await page.pdf({ path: outPath, format: "Letter", printBackground: true, preferCSSPageSize: true });
       return { doc, trimmed, added, fontPt, fillRatio };

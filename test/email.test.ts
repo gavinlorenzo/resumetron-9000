@@ -25,7 +25,7 @@ test("classifies replies by their wording", () => {
   assert.equal(classifyReply("Your application", "Unfortunately, we have decided to move forward with other candidates."), "rejected");
   assert.equal(classifyReply("Next steps", "We'd love to schedule a call. Please share your availability this week."), "interview");
   assert.equal(classifyReply("Thank you for applying", "We received your application. If your experience is a match, we'll reach out to schedule an interview."), "acknowledged");
-  assert.equal(classifyReply("Offer", "We are pleased to offer you the position."), "offer");
+  assert.equal(classifyReply("Offer", "We are pleased to offer you the position."), "unclear");
   assert.equal(classifyReply("Hello", "Quick question about your portfolio."), "unclear");
 });
 

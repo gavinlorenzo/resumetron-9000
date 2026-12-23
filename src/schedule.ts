@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
 const TASK = "Resumetron9000";
@@ -11,12 +11,27 @@ interface ScheduleSpec {
   home?: string;
 }
 
-/** The command a scheduler should run: this same Node binary and CLI entry point. */
-function runCommand(spec: ScheduleSpec): string {
+/** A command for the scheduler: this same Node binary and CLI entry point. */
+function runCommand(spec: ScheduleSpec, command = "run"): string {
   const cli = resolve(process.argv[1]);
   const flags = cli.endsWith(".ts") ? "--disable-warning=ExperimentalWarning " : "";
   const home = spec.home ? ` --home "${resolve(spec.home)}"` : "";
-  return `"${process.execPath}" ${flags}"${cli}" run${home}`;
+  return `"${process.execPath}" ${flags}"${cli}" ${command}${home}`;
+}
+
+/**
+ * cron starts with almost nothing set, so the command goes through the person's own shell, which
+ * loads their PATH and the passwords and keys they set there.
+ */
+const throughShell = (cmd: string) => `${process.env.SHELL || "/bin/sh"} -ilc '${cmd.replace(/'/g, "'\\''")}'`;
+
+/** Runs the health check the way cron would. Returns what it can't find, or "" when all is well. */
+export function checkSchedule(spec: ScheduleSpec): string {
+  if (process.platform === "win32") return ""; // Task Scheduler runs with the account's own variables
+  const { HOME = "", USER = "", SHELL = "/bin/sh" } = process.env;
+  const r = spawnSync("/bin/sh", ["-c", throughShell(runCommand(spec, "doctor"))], { encoding: "utf8", timeout: 180_000, env: { HOME, USER, LOGNAME: USER, SHELL, PATH: "/usr/bin:/bin" } });
+  if (r.status === 0) return "";
+  return `${r.stdout}`.split("\n").filter((l) => l.startsWith("FIX")).join("\n") || `${r.stderr}`.trim().slice(-400) || "the check didn't finish";
 }
 
 export function describeSchedule(spec: ScheduleSpec): string {
@@ -28,7 +43,7 @@ export function describeSchedule(spec: ScheduleSpec): string {
   const [h, m] = (spec.at ?? "09:00").split(":");
   const cron = spec.everyHours ? `0 */${spec.everyHours} * * *` : `${Number(m)} ${Number(h)} * * *`;
   // `run` keeps its own rotating daily logs, so cron output is discarded instead of piling up.
-  return `${cron} ${cmd} > /dev/null 2>&1 ${MARK}`;
+  return `${cron} ${throughShell(cmd).replace(/%/g, "\\%")} > /dev/null 2>&1 ${MARK}`;
 }
 
 export function installSchedule(spec: ScheduleSpec): string {

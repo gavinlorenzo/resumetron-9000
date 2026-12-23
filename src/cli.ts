@@ -18,11 +18,14 @@ import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
 import { createLlm, metered } from "./llm/index.ts";
 import { importPool, interview, readSource } from "./onboard.ts";
-import { type Ctx, buildStandardPlan, preparePacket, processForm, run } from "./pipeline.ts";
+import { processForm } from "./apply.ts";
+import type { Ctx } from "./context.ts";
+import { run } from "./pipeline.ts";
+import { buildStandardPlan, preparePacket } from "./prepare.ts";
 import { compose, docToText, identityPlan } from "./resume/compose.ts";
-import { removeSchedule, describeSchedule, installSchedule } from "./schedule.ts";
+import { checkSchedule, describeSchedule, installSchedule, removeSchedule } from "./schedule.ts";
 import type { Job } from "./schema.ts";
-import { ATS_NAMES, type Ats, FILLABLE, boardFromUrl, checkBoard, searchSources } from "./sources.ts";
+import { ATS_NAMES, type Ats, FILLABLE, boardFromUrl, checkBoard, searchSources, readPosting } from "./sources.ts";
 import { addSearch } from "./campaign.ts";
 import { checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
@@ -54,6 +57,12 @@ async function withLedger<T>(fn: (ledger: Ledger) => T | Promise<T>, w = ws()): 
   } finally {
     ledger.close();
   }
+}
+
+/** Says so when the last scheduled run didn't finish. */
+function warnOfFailure(ledger: Ledger): void {
+  const failure = ledger.meta("lastFailure");
+  if (failure) log(`FIX  the last run didn't finish. ${failure}\n`);
 }
 
 /** Runs a command that opens forms while no scheduled run can touch the same applications. */
@@ -218,20 +227,18 @@ program
   .command("preview")
   .description("tailor a resume and cover letter for one posting (URL or text file) without applying")
   .argument("<posting>", "job posting URL or a .txt/.md file with its text")
-  .option("--title <title>", "job title", "the role")
-  .option("--company <company>", "company name", "the company")
+  .option("--title <title>", "job title, when the page doesn't say")
+  .option("--company <company>", "company name, when the page doesn't say")
   .action(async (posting: string, o) =>
     withCtx(async (ctx) => {
-      const web = /^https?:\/\//.test(posting);
-      const clean = cleanPosting(
-        web ? await (await fetch(posting, { headers: { "User-Agent": "resumetron-9000" } })).text() : readFileSync(posting, "utf8"),
-        { html: web },
-      );
+      const read = /^https?:\/\//.test(posting) ? await readPosting(posting) : { description: readFileSync(posting, "utf8") };
+      const clean = cleanPosting(read.description);
       if (clean.flags.length) log(`Posting flags: ${clean.flags.join("; ")}`);
       const job: Job = {
-        id: `preview-${shortHash(posting)}`, source: "preview", company: o.company, title: o.title, location: "", remote: false,
+        id: `preview-${shortHash(posting)}`, source: "preview", company: o.company ?? read.company ?? "the company", title: o.title ?? read.title ?? "the role", location: "", remote: false,
         url: posting, applyUrl: posting, description: clean.text, autoApplicable: false, flags: clean.flags,
       };
+      log(`${job.company} | ${job.title}`);
       const packet = await preparePacket(ctx, job, "tailored");
       log(`Wrote ${packet.dir}`);
     }, { needGoal: false }),
@@ -312,6 +319,11 @@ program
           const tally = await run(ctx, { dryRun: o.dryRun, mode: o.mode });
           runLog(`\nDone. ${Object.entries(tally).map(([k, v]) => `${k}: ${v}`).join(", ") || "nothing to do"}.`);
           if (ctx.ledger.byStatus("ready", "needs_human").length) runLog("Some applications need something from you: resumetron queue");
+        } catch (e) {
+          // Nobody watches a scheduled run, so the next command they use says what went wrong.
+          ctx.ledger.setMeta("lastFailure", `${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC: ${errorMessage(e)}`);
+          runLog(`This run stopped: ${e instanceof Error ? e.stack : e}`);
+          throw e;
         } finally {
           const p = prune(ctx.ws, ctx.ledger, ctx.cfg.retention);
           const cleaned = Object.entries(p).filter(([, v]) => v > 0);
@@ -457,9 +469,9 @@ program
       const row = ledger.must(id);
       if (!SENT.has(row.status)) ledger.setStatus(row.id, "submitted", { reason: "submitted (recorded by you)", force: true });
       if (outcome === "submitted") return log(`Recorded: ${row.company} | ${row.title}: submitted`);
-      const changed = ledger.setOutcome(row.id, outcome as Outcome);
+      ledger.setOutcome(row.id, outcome as Outcome, true);
       ledger.note("outcome", `${row.company} | ${row.title}: ${outcome} (recorded by you)`);
-      log(changed ? `Recorded: ${row.company} | ${row.title}: ${outcome}` : `Kept the existing outcome (${row.outcome}); outcomes only move forward.`);
+      log(`Recorded: ${row.company} | ${row.title}: ${outcome}`);
     });
   });
 
@@ -537,9 +549,10 @@ program
     const cfg = loadConfig(w);
     return withLedger(async (ledger) => {
       if (existsSync(w.pool)) await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
+      if (!o.json) warnOfFailure(ledger);
       if (o.json) {
         const brief = (r: JobRow) => ({ id: r.id.slice(0, 8), company: r.company, title: r.title, fit: r.fit, reason: r.reason, url: r.url });
-        return log(JSON.stringify({ questions: openQuestions(ledger), ready: ledger.byStatus("ready").map(brief), stopped: ledger.byStatus("needs_human").map(brief) }, null, 2));
+        return log(JSON.stringify({ lastRunFailed: ledger.meta("lastFailure") || undefined, questions: openQuestions(ledger), ready: ledger.byStatus("ready").map(brief), stopped: ledger.byStatus("needs_human").map(brief) }, null, 2));
       }
       const line = (r: { id: string; company: string; title: string; fit: number | null }) => `  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}${r.fit != null ? `  (fit ${r.fit})` : ""}`;
       const section = (title: string, lines: string[], max = 10) => {
@@ -848,6 +861,7 @@ program
     const w = ws();
     const cfg = loadConfig(w);
     return withLedger((ledger) => {
+      warnOfFailure(ledger);
       log(`Workspace ${w.root}\nmode: ${cfg.mode}, submit: ${cfg.submit}, provider: ${cfg.provider.type}${"model" in cfg.provider ? ` (${cfg.provider.model})` : ""}`);
       log(`Quota today: ${ledger.usedToday()}/${cfg.quota.maxPerDay} applications`);
       if (existsSync(w.goal)) log(`Ready to go out on the next runs: ${matchesWaiting(ledger, cfg, loadGoal(w).breadth).queued.length}`);
@@ -856,7 +870,7 @@ program
       log(`Disk: ledger ${formatBytes(dirSize(w.ledger) + dirSize(`${w.ledger}-wal`))}, packets ${formatBytes(dirSize(w.applications))}, logs ${formatBytes(dirSize(join(w.root, "logs")))}`);
       const usage = ledger.usageSummary();
       if (usage.length) {
-        log("Tokens, last 30 days:");
+        log(`Tokens, last 30 days${cfg.provider.type === "command" ? " (estimated from the length of the text)" : ""}:`);
         for (const u of usage) log(`  ${u.purpose.padEnd(10)} ${String(u.calls).padStart(4)} calls  ${u.input} in / ${u.output} out / ${u.cached} cached`);
       }
     }, w);
@@ -872,6 +886,8 @@ sched
     const spec = { everyHours: o.every ? Number(o.every) : undefined, at: o.at, home: program.opts().home };
     if (o.print) return log(describeSchedule(spec));
     log(`Installed: ${installSchedule(spec)}`);
+    const problems = checkSchedule(spec);
+    if (problems) log(`\nA scheduled run can't see everything it needs yet:\n${problems}\nSet missing variables in your shell's profile (such as ~/.zshrc or ~/.bashrc), then run this again.`);
   });
 sched.command("remove").action(() => {
   removeSchedule();
@@ -898,7 +914,10 @@ program
   .description("check the workspace, provider credentials, and browser")
   .action(async () => {
     const w = ws();
-    const check = (ok: boolean, msg: string) => log(`${ok ? "ok  " : "FIX "} ${msg}`);
+    const check = (ok: boolean, msg: string) => {
+      log(`${ok ? "ok  " : "FIX "} ${msg}`);
+      if (!ok) process.exitCode = 1;
+    };
     check(existsSync(w.config), `config ${w.config}`);
     if (!existsSync(w.config)) return;
     const cfg = loadConfig(w);

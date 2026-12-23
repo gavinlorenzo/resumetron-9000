@@ -112,3 +112,19 @@ test("abbreviations and phone codes aren't tools", () => {
   for (const junk of ["e.g", "i.e", "+1"]) assert.ok(!t.includes(junk), junk);
   for (const real of ["sql", "c++", "c#", "node.js"]) assert.ok(t.includes(real), real);
 });
+
+test("a leadership word of one kind doesn't license another, and an added claim reverts the bullet", async () => {
+  assert.ok(checkBullet("Hired and mentored two new front desk staff", "Mentored two new front desk staff", "").length);
+  assert.ok(checkBullet("Managed two new front desk staff", "Mentored two new front desk staff", "").length);
+  assert.deepEqual(checkBullet("Led two front desk staff", "Managed two front desk staff", ""), []);
+  const { compose, identityPlan } = await import("../src/resume/compose.ts");
+  const { examplePool } = await import("./helpers.ts");
+  const pool = examplePool();
+  const plan = identityPlan(pool);
+  const b = plan.sections.flatMap((s) => s.entries.flatMap((e) => e.roles ?? [])).flatMap((r) => r.bullets)[0];
+  const original = b.text;
+  b.text = `${original.split(" ").slice(1).join(" ")}`;
+  const { doc, issues } = compose(pool, plan, new Map([[b.id, "surgery"]]));
+  assert.ok(JSON.stringify(doc).includes(JSON.stringify(original).slice(1, -1)));
+  assert.match(issues[0].problem, /adds a claim: surgery/);
+});

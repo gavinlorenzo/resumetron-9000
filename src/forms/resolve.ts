@@ -13,7 +13,7 @@ import { type Applicant, judge, mentions } from "./judge.ts";
 export type AnswerSource = "file" | "bank" | "identity" | "cover" | "llm" | "saved";
 
 export type Resolution = { field: FormField } & (
-  | { status: "fill"; value: string | string[]; source: AnswerSource; because?: string }
+  | { status: "fill"; value: string | string[]; source: AnswerSource; because?: string; rulesOut?: boolean }
   | { status: "skip" | "needs_human" | "draft"; reason: string }
 );
 
@@ -312,7 +312,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     const f = open[i];
     if (v.verdict === "write" && f.required) toWrite.push(f);
     else if (v.verdict === "answer" && !f.required && !f.options.length && /^(none|n\/?a)$/i.test(String(v.value))) out.set(f, { field: f, status: "skip", reason: "you have none" });
-    else if (v.verdict === "answer") out.set(f, settle(f, v.value, v.from, v.because));
+    else if (v.verdict === "answer") out.set(f, { ...settle(f, v.value, v.from, v.because), ...(v.rulesOut ? { rulesOut: true } : {}) });
     else out.set(f, missing(f, v.verdict === "ask" ? v.reason : "optional"));
   }
   if (inp.write === "now") for (const r of await writeAnswers(inp.llm, toWrite, inp)) out.set(r.field, r);

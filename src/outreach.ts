@@ -276,7 +276,7 @@ export function summary(ledger: Ledger, row: JobRow, job: Job, r: Research, wrot
 export async function passOn(ctx: Pick<OutreachCtx, "cfg" | "ledger" | "mailbox">, replies: Reply[]): Promise<void> {
   for (const r of replies) {
     const row = ctx.ledger.must(r.jobId);
-    const what = r.kind === "offer" ? "Offer" : "Interview request";
+    const what = r.kind === "offer" ? "Offer" : r.kind === "interview" ? "Interview request" : "A reply to read";
     await ctx.mailbox!.send({
       to: summaryTo(ctx.cfg),
       subject: `${what}: ${row.title} at ${row.company}`,

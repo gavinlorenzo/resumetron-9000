@@ -4,8 +4,9 @@ import type { Pool, ResumeDoc, Section, TailorPlan } from "../schema.ts";
 /**
  * Builds a resume from a tailoring plan. Every dated, titled, or named field is copied
  * from the pool; the plan contributes only selection, order, and checked bullet wording.
+ * `claims` names bullets whose new wording says more than the original (see `newClaims`).
  */
-export function compose(pool: Pool, plan: TailorPlan): { doc: ResumeDoc; issues: GuardIssue[] } {
+export function compose(pool: Pool, plan: TailorPlan, claims: Map<string, string> = new Map()): { doc: ResumeDoc; issues: GuardIssue[] } {
   const issues: GuardIssue[] = [];
   const byKey = new Map(pool.sections.map((s) => [s.key, s]));
   const sections: Section[] = [];
@@ -33,6 +34,7 @@ export function compose(pool: Pool, plan: TailorPlan): { doc: ResumeDoc; issues:
             if (!original) continue;
             const context = `${entry.org} ${entry.location ?? ""} ${role.title}`;
             const problems = pb.text === original.text ? [] : checkBullet(pb.text, `${original.text} ${original.metric ?? ""}`, context);
+            if (!problems.length && pb.text !== original.text && claims.has(original.id)) problems.push(`adds a claim: ${claims.get(original.id)}`);
             if (problems.length) {
               issues.push({ where: original.id, problem: `${problems.join("; ")}; kept original wording`, text: pb.text });
               bullets.push(original);
@@ -139,6 +141,31 @@ export function addUnit(doc: ResumeDoc, pool: Pool, id: string): boolean {
     }
   }
   return false;
+}
+
+/** When a job ended, in months, from "June 2022 - Aug 2024" or "2023 - Present"; undefined when it can't be read. */
+function endOf(dates: string): number | undefined {
+  if (/present|current|now|ongoing/i.test(dates)) return Infinity;
+  const end = [...dates.matchAll(/(?:\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+|\b(\d{1,2})\/)?\b((?:19|20)\d{2})\b/gi)].pop();
+  if (!end) return undefined;
+  const month = end[1] ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(end[1].toLowerCase()) / 3 + 1 : Number(end[2] ?? 12);
+  return Number(end[3]) * 12 + month;
+}
+
+/** Jobs in each section newest first, as readers expect. A section with a date it can't read keeps its order. */
+export function newestFirst(doc: ResumeDoc): ResumeDoc {
+  const sorted = <T>(list: T[], dates: (x: T) => string[]): T[] => {
+    const ends = new Map(list.map((x) => [x, dates(x).map(endOf)]));
+    if ([...ends.values()].some((e) => !e.length || e.includes(undefined))) return list;
+    const last = (x: T) => Math.max(...(ends.get(x) as number[]));
+    return [...list].sort((a, b) => (last(a) === last(b) ? 0 : last(b) - last(a)));
+  };
+  return {
+    ...doc,
+    sections: doc.sections.map((s) =>
+      s.type === "experience" ? { ...s, entries: sorted(s.entries.map((e) => ({ ...e, roles: sorted(e.roles, (r) => [r.dates]) })), (e) => e.roles.map((r) => r.dates)) } : s,
+    ),
+  };
 }
 
 /** The plan that reproduces the pool exactly, in pool order. */

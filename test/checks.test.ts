@@ -383,3 +383,41 @@ test("part of a job id must point at one job", async () => {
   assert.throws(() => ledger.must(""), /no job/);
   ledger.close();
 });
+
+test("an employer's 'no' is never read as an offer", async () => {
+  const { classifyReply } = await import("../src/email.ts");
+  for (const t of [
+    "After careful consideration we are unable to extend an offer at this time.",
+    "Unfortunately, we will not be able to extend you an offer.",
+    "We regret that we cannot offer you the position.",
+  ]) assert.equal(classifyReply("Your application", t), "rejected", t);
+  assert.equal(classifyReply("Your application", "We are pleased to offer great benefits. We will review your application."), "unclear", "read by the model");
+  assert.equal(classifyReply("Offer", "We are pleased to offer you the job. Your offer letter is attached."), "unclear", "even a real offer is read before it's announced");
+});
+
+test("jobs are printed newest first, and only when every date can be read", async () => {
+  const { newestFirst } = await import("../src/resume/compose.ts");
+  const e = (id: string, dates: string) => ({ id, org: id, roles: [{ id: `${id}r`, title: "Clerk", dates, bullets: [] }] });
+  const order = (...entries: object[]) => (newestFirst({ contact: { name: "A", links: [] }, sections: [{ key: "x", type: "experience", heading: "Experience", entries }] } as any).sections[0].entries as any[]).map((x) => x.id);
+  assert.deepEqual(order(e("a", "2019 - 2022"), e("b", "June 2023 - Present"), e("c", "Jan 2022 - Aug 2023"), e("d", "03/2023 - 05/2023")), ["b", "c", "d", "a"]);
+  assert.deepEqual(order(e("a", "2019 - 2022"), e("b", "a few summers")), ["a", "b"]);
+});
+
+test("cron runs through the person's shell, so it finds what they have set up", async () => {
+  const { describeSchedule } = await import("../src/schedule.ts");
+  if (process.platform === "win32") return;
+  assert.match(describeSchedule({ everyHours: 6 }), /^0 \*\/6 \* \* \* \S+ -ilc '.* run' > \/dev\/null/);
+});
+
+test("a posting that breaks a stated limit is rejected only when it really says so", async () => {
+  const { screenJobs } = await import("../src/match.ts");
+  const { Goal } = await import("../src/schema.ts");
+  const w = { requirements: 1, experience: 1, education: 1, domain: 1, goals: 1 };
+  const jobs = ["Weekend shifts required. $15.00 per hour.", "Weekdays only."].map((description, i) => ({ job: { ...job(description), id: `s${i}` }, notes: [] }));
+  const reply = { postings: [1, 2].map((n) => ({ n, factors: { requirements: 0.9, experience: 0.9, education: 0.9, domain: 0.9, goals: 0.9 }, dealbreaker: false, conflict: { limit: "no weekends", quote: "Weekend shifts required" }, reason: "ok" })) };
+  const llm = { complete: async () => ({ text: JSON.stringify(reply), usage: { input: 1, output: 1, cached: 0 } }) };
+  const [a, b] = await screenJobs(llm, jobs, Goal.parse({}), "", [], w as any);
+  assert.ok(a!.dealbreaker);
+  assert.match(a!.reason, /no weekends.*Weekend shifts required/);
+  assert.equal(b!.dealbreaker, false, "an invented quote rejects nothing");
+});

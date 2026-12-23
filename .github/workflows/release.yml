@@ -17,6 +17,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run typecheck && npm test
+      - run: npm version "0.1.$GITHUB_RUN_NUMBER" --no-git-tag-version
       - run: mv "$(npm pack --silent | tail -1)" resumetron-9000.tgz
       - run: gh release upload latest resumetron-9000.tgz --clobber || gh release create latest resumetron-9000.tgz --title "Latest build" --notes "Built from the newest commit on main." --latest
         env: { GH_TOKEN: "${{ github.token }}" }

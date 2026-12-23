@@ -22,7 +22,8 @@ export interface FormField {
 /** Reads the application form on the page into a list of labeled fields. */
 export async function extractFields(page: Page): Promise<FormField[]> {
   const fields: FormField[] = await page.evaluate(() => {
-    let counter = 0;
+    // Continue from an earlier reading of the page: questions can appear while a form is filled in.
+    let counter = Math.max(0, ...[...document.querySelectorAll("[data-rt-id^=rt]")].map((e) => Number(e.getAttribute("data-rt-id")!.slice(2)) || 0));
     const tag = (el: Element) => {
       const existing = el.getAttribute("data-rt-id");
       if (existing) return existing;

@@ -39,7 +39,7 @@ When you're happy with what you see, set `submit: auto` in `~/.resumetron/config
 
 Code enforces these rules. They don't depend on the model following a prompt.
 
-- **Every fact comes from you.** The model picks from your CV pool and may reword a bullet. If the new wording adds a number, a name, a tool, a bigger role or a new claim, your own wording is used.
+- **Every fact comes from you.** The model picks from your CV pool and may reword a bullet. Code rejects new wording that adds a number, a name, a tool or a bigger role, and a second model compares every reworded line with yours. If either finds an added claim, your own wording is used.
 - **Personal questions are yours.** Work authorization, sponsorship, pay, demographics, criminal history, relocation, start dates and legal agreements are answered only from what you said. A model reads each question closely, because "without sponsorship" and "in Canada" change the answer, and names the statement of yours that settles it. The answer is used only if that statement exists. Otherwise you get the question.
 - **You can see why.** `resumetron show <id>` lists every answer with the statement or the part of your background behind it.
 - **One answer is enough.** `resumetron answer` lists each open question once, and your answer releases every application that was waiting on it.

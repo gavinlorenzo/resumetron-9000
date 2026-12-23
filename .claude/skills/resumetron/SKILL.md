@@ -30,7 +30,7 @@ npm install -g https://github.com/gavinlorenzo/resumetron-9000/releases/latest/d
 
 Read `pool.yaml` and tell them in two or three sentences what you see in it and what you think they're a strong candidate for. Ask about the one or two biggest holes, such as a job with no detail or a missing degree date. Check that the contact section has their street address, city, state, ZIP code and country, because many forms require them; `resumetron doctor` names what is missing. Improve the rest later.
 
-If they already have a job in mind, show them something at once: `resumetron preview <link> --title "<title>" --company "<employer>"` writes a resume for it in about a minute.
+If they already have a job in mind, show them something at once: `resumetron preview <link>` writes a resume for it in about a minute. If it can't read the page, paste the posting into a .txt file and give it that.
 
 **3. Ask what they want.** One message is enough for most people:
 
@@ -51,6 +51,10 @@ Then ask, in one more message, for the answers forms want most. Every one you ge
 - Would you relocate or travel for work? Do you have a driver's license and a car?
 - For remote jobs: do you have a quiet place to work and a good internet connection?
 - Should I decline the demographic questions (gender, race, veteran, disability)?
+- Have you had any jobs that aren't on your resume? Forms ask whether you've worked for them before.
+- Do you have friends or relatives at any employer we might apply to? Otherwise I'll say nobody referred you.
+- Have you worked remotely before, and do you use AI tools such as ChatGPT in your work?
+- Do you hold any certifications or licenses that aren't on your resume?
 
 **4. Write the plan.** Write `goal.yaml` and `answers.yaml` in the workspace, then run `resumetron doctor` until every line says ok.
 
@@ -92,6 +96,13 @@ answers:
   - { match: past convictions, answer: "None" }
   - { match: relocation, answer: "No" }
   - { match: working from home, answer: "Has a quiet room and fast internet" }
+  - { match: worked for this employer before, answer: "Only the employers on the resume; no other jobs" }
+  - { match: "referred by, friends or relatives who work there", answer: "None" }
+  - { match: how did you hear about the job, answer: Online job board }
+  - { match: experience working remotely, answer: "Yes, two years" }
+  - { match: use of AI tools at work, answer: "Uses ChatGPT for first drafts" }
+  - { match: certifications and licenses, answer: "Only those on the resume" }
+  - { match: "newsletters, talent pools, marketing", answer: "No" }
   - { match: "privacy notices, terms, text messages about an application", answer: "Agrees" }
 ```
 
@@ -99,7 +110,7 @@ Set in `eligibility` only what they told you, and leave the rest null. For each 
 
 **5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes, so use the time to talk about their experience and add what you learn to the pool. When it finishes, pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and read them the answers it filled in (`resumetron show <id>`). Ask: "Would you be happy if I sent this?" If the run says the page is far from full, their pool is thin: ask about the jobs with the fewest bullets and add what they tell you. Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF.
 
-**6. Turn it on.** Recommend automatic sending and a schedule once they like what they see. Set `submit: auto` in `config.yaml` and run `resumetron schedule install --every 6`. If they'd rather approve each one, leave `submit: review` and go through the queue together.
+**6. Turn it on.** Recommend automatic sending and a schedule once they like what they see. Set `submit: auto` in `config.yaml` and run `resumetron schedule install --every 6`. On a Mac or Linux it then checks that a scheduled run can find everything, and says what to fix. If they'd rather approve each one, leave `submit: review` and go through the queue together.
 
 Offer email at this point, because it adds the most: the tool then emails applications and hiring managers, follows up, and reads replies. A separate address for the job search is a good idea. They create an app password (Google Account → Security → App passwords) and set it as `RESUMETRON_EMAIL_PASSWORD`. You add the `email:` section to `config.yaml` and run `resumetron email test`. If their account can't make app passwords, the README explains Google sign-in.
 
@@ -109,7 +120,7 @@ Finish with what to expect. About 3 to 6 applications in 100 lead to an intervie
 
 ## Checking in
 
-Run `resumetron queue` and `resumetron strategy`, then tell them in a few sentences what went out, what came back and what needs them.
+Run the install command again first: it updates the tool and leaves their workspace alone. Run `resumetron queue` and `resumetron strategy`, then tell them in a few sentences what went out, what came back and what needs them.
 
 - **Questions.** `resumetron queue --json` gives every question in full with its options, once each, and the applications waiting on it. Group the ones about the same thing, ask the person, then run `resumetron answer <question id> "<answer>"`. That releases every application waiting on it. Add `--only <job id>` when the answer fits only one employer.
 - **Good matches it can't send.** Open the link with them, or run `resumetron apply <job id> --handoff` to open the form filled in as far as possible. When they have sent it, run `resumetron outcome <job id> submitted`.

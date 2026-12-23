@@ -186,17 +186,23 @@ function unknownNames(text: string, allowed: string): string[] {
 // ---------------- scope ----------------
 
 /**
- * Words that claim leadership or sole ownership. A rewrite may keep the scope its source
- * states but not raise it: "Assisted with the budget" must not become "Managed the budget".
+ * Words that claim leadership or sole ownership, by kind. A rewrite may only use a kind its source
+ * already claims: "Mentored two new staff" must not become "Hired two new staff".
  */
-const SCOPE = /\b(led|leads?|leading|manag(e|ed|es|ing)|direct(ed|s|ing)|supervis(e|ed|es|ing)|oversaw|oversee(s|ing)?|headed|spearhead(s|ed|ing)?|founded|co-?founded|chair(ed|s|ing)?|mentor(ed|s|ing)?|hired|architected|owned|sole(ly)?|single-?handedly|independently)\b/gi;
+const SCOPE: RegExp[] = [
+  /\b(led|leads?|leading|manag(e|ed|es|ing)|direct(ed|s|ing)|supervis(e|ed|es|ing)|oversaw|oversee(s|ing)?|headed|spearhead(s|ed|ing)?|chair(ed|s|ing)?)\b/gi,
+  /\b(co-?)?founded\b/gi,
+  /\bmentor(ed|s|ing)?\b/gi,
+  /\b(hired|recruited)\b/gi,
+  /\b(architected|owned)\b/gi,
+  /\b(sole(ly)?|single-?handedly|independently)\b/gi,
+];
+
+/** Leadership words in `text` of a kind `source` never claims. */
+const raisedScope = (text: string, source: string) => SCOPE.flatMap((kind) => (source.match(kind) ? [] : (text.match(kind) ?? [])));
 
 /** Words that claim a result. "Answered 40 tickets a day" must not become "Resolved 40 tickets a day". */
 const RESULT = /\b(resolv|solv|improv|increas|reduc|boost|achiev|exceed|streamlin|optimiz|eliminat|accelerat|transform|sav(ed|es|ing)\b|grew\b|won\b)\w*/gi;
-
-function scopeWords(text: string): Set<string> {
-  return new Set((text.match(SCOPE) ?? []).map((w) => w.toLowerCase()));
-}
 
 // ---------------- checks ----------------
 
@@ -213,9 +219,8 @@ export function checkBullet(rewrite: string, source: string, context: string): s
   if (nums.length) problems.push(`adds numbers not in the source: ${nums.join(", ")}`);
   const names = unknownNames(rewrite, `${source} ${context}`);
   if (names.length) problems.push(`adds names not in the source: ${names.join(", ")}`);
-  if (scopeWords(rewrite).size && !scopeWords(`${source} ${context}`).size) {
-    problems.push(`claims more scope than the source (${[...scopeWords(rewrite)].join(", ")})`);
-  }
+  const raised = raisedScope(rewrite, `${source} ${context}`);
+  if (raised.length) problems.push(`claims more scope than the source (${raised.join(", ")})`);
   const results = rewrite.match(RESULT);
   if (results && !`${source} ${context}`.match(RESULT)) problems.push(`claims a result the source doesn't (${results.join(", ")})`);
   const stems = contentStems(rewrite);

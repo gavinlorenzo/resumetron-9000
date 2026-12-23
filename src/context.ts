@@ -1,0 +1,26 @@
+import type { BrowserHost } from "./browser.ts";
+import type { Config } from "./config.ts";
+import type { Mailbox } from "./email.ts";
+import type { Ledger } from "./ledger.ts";
+import type { Llm } from "./llm/index.ts";
+import type { Researcher } from "./outreach.ts";
+import type { AnswerBank, Goal, Pool, Standard } from "./schema.ts";
+import type { SourceSet } from "./sources.ts";
+import type { Workspace } from "./workspace.ts";
+
+/** Everything a command works with, loaded once. */
+export interface Ctx {
+  ws: Workspace;
+  cfg: Config;
+  pool: Pool;
+  goal: Goal;
+  bank: AnswerBank;
+  standards: Standard[];
+  ledger: Ledger;
+  llm: Llm;
+  browser: BrowserHost;
+  log: (s: string) => void;
+  sources?: SourceSet;
+  mailbox?: Mailbox;
+  researcher?: Researcher;
+}

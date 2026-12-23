@@ -244,6 +244,13 @@ export class Ledger {
       );
       CREATE INDEX IF NOT EXISTS contacts_company ON contacts(company_key);
     `);
+    this.upgrade();
+  }
+
+  /** Brings a workspace from an older version up to date, once. */
+  private upgrade(): void {
+    const VERSION = 1;
+    if ((this.db.prepare("PRAGMA user_version").get() as any).user_version >= VERSION) return;
     for (const [table, col] of [
       ["jobs", "origin TEXT"], ["jobs", "updated_at TEXT"], ["jobs", "track_id INTEGER"], ["jobs", "outcome TEXT"],
       ["jobs", "outcome_at TEXT"], ["jobs", "channel TEXT"], ["jobs", "email_msg_id TEXT"],
@@ -275,7 +282,7 @@ export class Ledger {
       CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint);
       CREATE INDEX IF NOT EXISTS jobs_canon ON jobs(canon);
     `);
-    // Bump when canonicalUrl or fingerprint changes, so jobs already seen are still recognized.
+    // Bump this and VERSION when canonicalUrl or fingerprint changes, so jobs already seen are still recognized.
     const KEYS = "2";
     if (this.meta("jobKeys") !== KEYS) {
       const update = this.db.prepare("UPDATE jobs SET canon = ?, fingerprint = ? WHERE id = ?");
@@ -295,6 +302,7 @@ export class Ledger {
         DROP TABLE usage;
       `);
     }
+    this.db.exec(`PRAGMA user_version = ${VERSION}`);
   }
 
   // ---------------- jobs ----------------
@@ -333,7 +341,7 @@ export class Ledger {
           this.noteRepost(existing, j);
           const old: Job = JSON.parse(existing.job_json);
           if (["discovered", "matched"].includes(existing.status) && employerForm(j) && !employerForm(old)) {
-            const merged = { ...old, url: j.url, applyUrl: j.applyUrl, autoApplicable: j.autoApplicable, description: j.description.length > old.description.length ? j.description : old.description };
+            const merged = { ...old, url: j.url, applyUrl: j.applyUrl, autoApplicable: j.autoApplicable, description: j.description.length > (old.description ?? "").length ? j.description : old.description };
             upgrade.run(j.url, j.applyUrl, JSON.stringify(merged), now(), existing.id);
             for (const list of formless.values()) {
               const i = list.findIndex((r) => r === existing);
@@ -499,10 +507,10 @@ export class Ledger {
     this.db.prepare("UPDATE jobs SET channel = ?, email_msg_id = COALESCE(?, email_msg_id) WHERE id = ?").run(channel, emailMsgId ?? null, jobId);
   }
 
-  /** Records what an employer did. Outcomes only move forward: an interview stays an interview. */
-  setOutcome(jobId: string, outcome: Outcome): boolean {
+  /** Records what an employer did. Outcomes read from email only move forward; what you say yourself always stands. */
+  setOutcome(jobId: string, outcome: Outcome, byYou = false): boolean {
     const row = this.db.prepare("SELECT outcome FROM jobs WHERE id = ?").get(jobId) as any;
-    if (!row || OUTCOME_RANK[outcome] <= OUTCOME_RANK[(row.outcome as Outcome) ?? "none"]) return false;
+    if (!row || (!byYou && OUTCOME_RANK[outcome] <= OUTCOME_RANK[(row.outcome as Outcome) ?? "none"])) return false;
     this.db.prepare("UPDATE jobs SET outcome = ?, outcome_at = ? WHERE id = ?").run(outcome, now(), jobId);
     return true;
   }

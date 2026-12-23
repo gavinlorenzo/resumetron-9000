@@ -140,6 +140,18 @@ async function readOpening(url: string, code: string, title: string): Promise<Jo
   return null;
 }
 
+/** A posting read from any link: through the employer's hiring system when it's one we know, otherwise from the page. */
+export async function readPosting(url: string): Promise<{ description: string; title?: string; company?: string }> {
+  const token = boardFromUrl(url)?.token;
+  const job = token ? await readOpening(url, token, "").catch(() => null) : null;
+  if (token && job) return { ...job, company: await employerName(url, job.title, job.company) };
+  const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000" }, signal: AbortSignal.timeout(20_000) });
+  const html = res.ok ? await res.text() : "";
+  const description = htmlToText(html);
+  if (description.length < 600) throw new Error(`couldn't read a job posting at ${url}${res.ok ? "" : ` (HTTP ${res.status})`}. Save the posting's text in a .txt file and use that instead`);
+  return { description, title: decodeEntities(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? "").trim() || undefined };
+}
+
 /** "$207K - $285K" or "$95,000 – $120,000" -> annual USD bounds. Anything else is left unknown. */
 export function salaryRange(summary?: string): { salaryMin?: number; salaryMax?: number } {
   const m = summary?.match(/\$\s?([\d.,]+)\s?([kK])?\s*(?:-|–|to)\s*\$?\s?([\d.,]+)\s?([kK])?/);
@@ -327,9 +339,9 @@ async function workdayPosting(raw: string, company: string, title: string): Prom
   return hit ? workdayDetail(tenant, dc, site, hit.externalPath, company).catch(gone) : null;
 }
 
-/** A page that isn't there is an answer; any other failure is not, so the caller can try again later. */
+/** A refusal is an answer. Being busy, or not answering at all, is not: the caller can try again later. */
 const gone = (e: unknown) => {
-  if (e instanceof HttpError && [403, 404, 410, 422].includes(e.status)) return null;
+  if (e instanceof HttpError && ![429, 503].includes(e.status)) return null;
   throw e;
 };
 

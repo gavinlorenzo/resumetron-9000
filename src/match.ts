@@ -60,6 +60,7 @@ const Verdict = z.object({
   n: z.number(),
   factors: z.object({ requirements: Factor, experience: Factor, education: Factor, domain: Factor, goals: Factor }),
   dealbreaker: z.boolean(),
+  conflict: z.object({ limit: z.string(), quote: z.string() }).nullish(),
   reason: z.string(),
   gaps: z.array(z.string()).default([]),
   strengths: z.array(z.string()).default([]),
@@ -120,6 +121,7 @@ export async function screenJobs(
         "goals (how well the role matches what they said they want). The software combines the factors into a fit score. " +
         "List up to 4 gaps (requirements they lack, in the posting's terms) and up to 3 strengths. " +
         "A dealbreaker is anything the seeker listed as one, or a hard requirement they clearly lack (a license, clearance, or years of experience far beyond theirs). " +
+        "Check each posting against every limit the seeker set: pay, days and hours, full-time or part-time, place, kinds of work they won't do. When the posting breaks one, give the limit and the posting's exact words in \"conflict\"; the software rejects the job. Hourly pay times 2,080 is a year of full-time work. A posting that doesn't say isn't a conflict. " +
         (goal.breadth === "broad"
           ? "This seeker is casting a wide net: they want to apply anywhere they meet roughly half the requirements and could plausibly learn the rest. Rate a credible stretch around 0.5, higher as the fit tightens, and below 0.5 when they'd be screened out on sight. "
           : "") +
@@ -138,11 +140,14 @@ export async function screenJobs(
       ],
     },
     Verdicts,
-    `{"postings": [{"n": <posting number>, "factors": {"requirements": 0-1, "experience": 0-1, "education": 0-1, "domain": 0-1, "goals": 0-1}, "dealbreaker": boolean, "reason": "one sentence", "gaps": [], "strengths": []${tracks.length ? `, "track": <track id or null>` : ""}}]}`,
+    `{"postings": [{"n": <posting number>, "factors": {"requirements": 0-1, "experience": 0-1, "education": 0-1, "domain": 0-1, "goals": 0-1}, "dealbreaker": boolean, "conflict": {"limit": "", "quote": "<copied from the posting>"} or null, "reason": "one sentence", "gaps": [], "strengths": []${tracks.length ? `, "track": <track id or null>` : ""}}]}`,
   );
   return items.map((_, i) => {
     const v = reply.postings.find((p) => p.n === i + 1);
-    return v && { ...v, fit: fitFrom(v.factors, weights) };
+    if (!v) return undefined;
+    // The posting has to really say it.
+    const said = v.conflict && normalize(v.conflict.quote).length > 3 && normalize(`${items[i].job.title} ${items[i].job.location} ${items[i].job.description}`).includes(normalize(v.conflict.quote));
+    return { ...v, fit: fitFrom(v.factors, weights), ...(said ? { dealbreaker: true, reason: `it breaks your limit (${v.conflict!.limit}): "${v.conflict!.quote}"` } : {}) };
   });
 }
 

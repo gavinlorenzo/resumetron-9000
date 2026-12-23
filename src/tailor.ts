@@ -3,7 +3,7 @@ import { checkProse, contentStems } from "./guard.ts";
 import { normalize } from "./util.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { poolForPrompt } from "./resume/compose.ts";
-import { type Goal, type Job, type Pool, TailorPlan } from "./schema.ts";
+import { type Goal, type Job, type Pool, TailorPlan, bullets } from "./schema.ts";
 
 const PLAN_SHAPE = `{
   "sections": [
@@ -54,6 +54,39 @@ export async function tailorPlan(llm: Llm, pool: Pool, goal: Goal, target: { tit
     TailorPlan,
     PLAN_SHAPE,
   );
+}
+
+const Claims = z.object({ added: z.array(z.object({ id: z.string(), claim: z.string() })) });
+
+/**
+ * Compares each reworded bullet with the person's own and returns what the new wording claims that
+ * theirs doesn't, by bullet id. Word lists can't see that "schedule appointments" isn't "schedule surgery".
+ */
+export async function newClaims(llm: Llm, pool: Pool, plan: TailorPlan): Promise<Map<string, string>> {
+  const own = new Map([...bullets(pool)].map(({ bullet: b }) => [b.id, b]));
+  const reworded = plan.sections
+    .flatMap((s) => s.entries.flatMap((e) => (e.roles ?? []).flatMap((r) => r.bullets)))
+    .flatMap((b) => {
+      const o = own.get(b.id);
+      return o && o.text !== b.text ? [{ id: b.id, theirs: [o.text, o.metric].filter(Boolean).join(" "), reworded: b.text }] : [];
+    });
+  if (!reworded.length) return new Map();
+  const { added } = await completeJson(
+    llm,
+    {
+      purpose: "claims",
+      fast: true,
+      maxTokens: 3000,
+      system:
+        "You check resume wording for honesty. Each item has a line in the person's own words and a reworded version. An interviewer will ask them about the reworded one. " +
+        "List every item whose rewording claims something their own line doesn't say or plainly mean: another duty, skill, tool, kind of customer or work, more responsibility, a bigger scale, a result. " +
+        "Different words for the same work, a new order, and leaving things out are all fine. In \"claim\", name what was added.",
+      messages: [{ role: "user", content: JSON.stringify(reworded) }],
+    },
+    Claims,
+    `{"added": [{"id": "<item id>", "claim": "<what the rewording adds>"}]}`,
+  );
+  return new Map(added.map((a) => [a.id, a.claim]));
 }
 
 const Letter = z.object({
