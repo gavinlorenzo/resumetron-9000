@@ -14,8 +14,10 @@ import { errorMessage, normalize, shortHash } from "./util.ts";
 const INDEX = "https://raw.githubusercontent.com/Feashliaa/job-board-data/HEAD/data/chunks";
 const FILLABLE = new Set(["Greenhouse", "Lever", "Ashby", "Workday"]);
 
-/** A "remote" title posted in this many cities is an advertisement for applicants, not a job. */
+/** A "remote" title posted in this many cities is an advertisement for applicants, not a job... */
 const CLONED = 5;
+/** ...and an account that posts remote jobs in this many cities does nothing else. */
+const CLONING_ACCOUNT = 15;
 /** Accounts that repost other employers' jobs on their own board. */
 const REPOSTERS = new Set(["jobgether"]);
 
@@ -117,27 +119,30 @@ export class Directory {
     const chunks: string[] = JSON.parse((await get("jobs_manifest.json")).toString("utf8")).chunks;
     const oldest = new Date(Date.now() - maxAgeDays * 86_400_000).toISOString();
     const excluded = goal.titleExclude.length ? new RegExp(`(^| )(${goal.titleExclude.map((t) => normalize(t)).filter(Boolean).join("|").replace(/\+/g, "\\+")})( |$)`) : null;
-    const out: { opening: Opening; clones: Set<string> }[] = [];
+    const out: { opening: Opening; clones: Set<string>; account: Set<string> }[] = [];
     // Lead-generation accounts clone one "remote" job across dozens of cities. Employers list a remote job by state.
     const cities = new Map<string, Set<string>>();
+    const citiesOf = (key: string) => cities.get(key) ?? cities.set(key, new Set()).get(key)!;
     const queue = [...chunks];
     const worker = async () => {
       for (let file = queue.shift(); file; file = queue.shift()) {
         for (const j of JSON.parse(gunzipSync(await get(file)).toString("utf8")) as any[]) {
           if (!FILLABLE.has(j.ats) || !j.url || !j.title || j.is_recruiter || REPOSTERS.has(j.company) || (j.first_seen ?? "") < oldest) continue;
           const location = String(j.location ?? "");
-          const listing = `${j.company}|${normalize(j.title)}`;
-          const clones = cities.get(listing) ?? new Set<string>();
-          cities.set(listing, clones);
-          if (/\b(remote|work from home)\b/i.test(j.title) && /^[A-Z][\w .'-]+, [A-Z]/.test(location) && !/remote/i.test(location)) clones.add(location);
+          const clones = citiesOf(`${j.company}|${normalize(j.title)}`);
+          const account = citiesOf(j.company);
+          if (/\b(remote|work from home)\b/i.test(j.title) && /^[A-Z][\w .'-]+, [A-Z]/.test(location) && !/remote/i.test(location)) {
+            clones.add(location);
+            account.add(location);
+          }
           const remote = j.remote === true || /\bremote\b/i.test(`${location} ${j.title}`);
           if (excluded?.test(normalize(j.title)) || placeProblem({ location, title: j.title, remote }, goal, home)) continue;
-          out.push({ opening: [j.company, j.title.trim(), location, j.url, j.first_seen.slice(0, 10)], clones });
+          out.push({ opening: [j.company, j.title.trim(), location, j.url, j.first_seen.slice(0, 10)], clones, account });
         }
       }
     };
     await Promise.all(Array.from({ length: 6 }, worker));
-    return out.filter((o) => o.clones.size < CLONED).map((o) => o.opening);
+    return out.filter((o) => o.clones.size < CLONED && o.account.size < CLONING_ACCOUNT).map((o) => o.opening);
   }
 
   private save(cache: Cache): void {
