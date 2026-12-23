@@ -297,7 +297,7 @@ function worthReading(m: InboundMessage, apps: SentApplication[]): boolean {
 /** An employer's message that needs the person. */
 export interface Reply {
   jobId: string;
-  kind: "interview" | "offer" | "action" | "unclear";
+  kind: "interview" | "offer" | "action" | "unclear" | "rejected";
   from: string;
   subject: string;
   text: string;
@@ -331,7 +331,10 @@ export async function syncInbox(
       kind = "unclear"; // it answers an email of ours, so it does concern the application
     }
     ledger.recordEmail({ messageId: m.messageId, jobId: hit.app.id, fromDomain: domainOf(m.from), subject: m.subject, kind, matchedBy: hit.by });
-    if (kind === "interview" || kind === "offer" || kind === "action" || kind === "unclear") replies.push({ jobId: hit.app.id, kind, from: m.from, subject: m.subject, text: m.text });
+    // The interview still counts in the statistics, but someone waiting to hear must be told.
+    const afterInterview = kind === "rejected" && ["interview", "offer"].includes(ledger.must(hit.app.id).outcome ?? "");
+    if (afterInterview) outcomes.push(`${hit.app.company} | ${hit.app.title}: turned down after the interview`);
+    if (kind !== "acknowledged" && (kind !== "rejected" || afterInterview)) replies.push({ jobId: hit.app.id, kind, from: m.from, subject: m.subject, text: m.text });
     // Any answer from the employer proves the application arrived, whatever the site showed.
     if (ledger.must(hit.app.id).status === "unconfirmed") ledger.setStatus(hit.app.id, "submitted", { reason: "the employer's email confirms it arrived" });
     if (ledger.setOutcome(hit.app.id, kind === "action" || kind === "unclear" ? "acknowledged" : kind)) outcomes.push(`${hit.app.company} | ${hit.app.title}: ${kind}`);

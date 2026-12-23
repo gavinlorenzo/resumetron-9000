@@ -68,7 +68,7 @@ export function loadStandards(ws: Workspace): Standard[] {
  * Claude Code as a plain model: no tools (postings are untrusted text), and none of its own
  * system prompt or your personal instructions, which would add thousands of tokens to every call.
  */
-const CLAUDE = 'claude -p --strict-mcp-config --no-session-persistence --disable-slash-commands --setting-sources "" --system-prompt "Do the one task you are given and reply with only what it asks for."';
+const CLAUDE = 'claude -p --output-format json --strict-mcp-config --no-session-persistence --disable-slash-commands --setting-sources "" --system-prompt "Do the one task you are given and reply with only what it asks for."';
 
 export interface FoundProvider {
   name: string;
@@ -101,7 +101,7 @@ submit: review       # review = you approve each application | auto = sends them
 
 quota:
   maxPerDay: 15
-  maxPerRun: 5
+  maxPerRun: 5${p?.lookup ? "\n  maxTokensPerRun: 1000000   # web searches included" : ""}
 ${
   p?.lookup
     ? `

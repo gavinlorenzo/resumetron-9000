@@ -21,7 +21,7 @@ export type Resolution = { field: FormField } & (
 export const exactMatch = (label: string) => `^${escapeRegex(label.slice(0, 300))}`;
 
 /** A field as decided on an earlier pass over the same form. */
-type Known = { label: string } & ({ status: "fill"; value: string | string[]; source: AnswerSource; because?: string } | { status: "skip" | "needs_human" | "draft"; reason: string });
+type Known = { label: string; kind: FormField["kind"]; options?: string[] } & ({ status: "fill"; value: string | string[]; source: AnswerSource; because?: string } | { status: "skip" | "needs_human" | "draft"; reason: string });
 
 export interface ResolveInputs {
   applicant: Applicant;
@@ -59,13 +59,15 @@ const linkTo = (re: RegExp) => (p: Pool) => p.contact.links.find((l) => re.test(
  * matched: "Reference email" and "Name of your current manager" mention the same words and ask about
  * someone else, so they are read as questions.
  */
+const EMAIL = (p: Pool) => p.contact.email;
+const PHONE = (p: Pool) => p.contact.phone;
 const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["(full |legal |full legal |first and last |first last |candidate |applicant )?name|name first and last|first (and )?last", (p) => p.contact.name],
   ["(legal |preferred )?(first|given) name( legal| preferred)?|preferred name", (p) => p.contact.name.split(/\s+/)[0]],
   ["(legal )?(last|family) name( legal)?|surname", (p) => p.contact.name.split(/\s+/).slice(1).join(" ")],
-  ["(primary |personal |contact |preferred )?e ?mail( address| id)?", (p) => p.contact.email],
+  ["(primary |personal |contact |preferred )?e ?mail( address| id)?", EMAIL],
   ["country phone code|phone country code|country code", (p) => p.contact.country],
-  ["(primary |personal |contact |preferred |best |home )?(phone|telephone|mobile|cell|cell phone|mobile phone|contact)( phone)? number|(primary |personal |home )?(phone|telephone|mobile|mobile phone|cell phone)", (p) => p.contact.phone],
+  ["(primary |personal |contact |preferred |best |home )?(phone|telephone|mobile|cell|cell phone|mobile phone|contact)( phone)? number|(primary |personal |home )?(phone|telephone|mobile|mobile phone|cell phone)", PHONE],
   ["(link to |url (of|to|for) )?linked ?in( profile)?( url| link| address| page)?", linkTo(/linkedin/i)],
   ["(link to |url (of|to|for) )?github( profile)?( url| link| address| page)?", linkTo(/github/i)],
   ["(online )?portfolio( or website| website)?( url| link)?|(personal )?(website|site)( or portfolio)?( url| link)?|other (website|link)s?( url)?", (p) => p.contact.links.find((l) => !/linkedin/i.test(l))],
@@ -293,6 +295,13 @@ const HISTORY_DATE = /^(start|end|from|to)( date)? (month|year)\s*\*?$/i;
 export const RULED_OUT = "the form asks";
 export const ruledOutReason = (label: string, answer: string | string[]) => `${RULED_OUT} "${label.slice(0, 160)}" and your answer is "${answer}"`;
 
+/** The same field on a second reading. Two fields can share a label: Ashby calls both the number and the consent to text it "Phone". */
+const sameField = (k: Known, f: FormField) => k.label === f.label && k.kind === f.kind && (k.options ?? []).join("|") === f.options.join("|");
+
+/** An email or phone box holding something else: never sent, whatever it was read from. */
+const malformed = (f: FormField, value: string | string[]) =>
+  f.kind === "text" && ((fieldFor(f.label) === EMAIL && !/@/.test(String(value))) || (fieldFor(f.label) === PHONE && String(value).replace(/\D/g, "").length < 7));
+
 /** Decides every field's value and where it came from, without touching the page. */
 export async function resolveFields(fields: FormField[], inp: ResolveInputs): Promise<Resolution[]> {
   const { pool, bank } = inp.applicant;
@@ -304,14 +313,14 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   for (const f of fields) {
     const first = byCode(f, inp, education);
     if (first) out.set(f, first);
-    else if (inp.known?.some((k) => k.label === f.label && k.status === "draft")) toWrite.push(f);
+    else if (inp.known?.some((k) => sameField(k, f) && k.status === "draft")) toWrite.push(f);
     // Optional questions with a list of answers may be what a recruiter filters on, so they're judged too.
     // Personal ones, and ones to write, are left blank unless you've said something about them.
     else if (f.required || (f.options.length > 0 && !SENSITIVE.test(f.label)) || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);
     else out.set(f, { field: f, status: "skip", reason: "optional" });
   }
 
-  const verdicts = await judge(inp.llm, open, inp.applicant, inp.job.company, (label) => SENSITIVE.test(label));
+  const verdicts = await judge(inp.llm, open, inp.applicant, inp.job.company, (label) => SENSITIVE.test(label), [inp.job]);
   for (const [i, v] of verdicts.entries()) {
     const f = open[i];
     if (v.verdict === "write" && f.required) toWrite.push(f);
@@ -321,7 +330,10 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   }
   if (inp.write === "now") for (const r of await writeAnswers(inp.llm, toWrite, inp)) out.set(r.field, r);
   else for (const f of toWrite) out.set(f, inp.write === "later" ? { field: f, status: "draft", reason: "to be written" } : missing(f, "needs a written answer (written answers are off in this mode)"));
-  return fields.map((f) => out.get(f)!); // page order
+  return fields.map((f) => {
+    const r = out.get(f)!; // page order
+    return r.status === "fill" && malformed(f, r.value) ? missing(f, "your answers don't hold this contact detail") : r;
+  });
 }
 
 /** What needs no judgment: files, contact details, and questions you have answered word for word. */
@@ -338,7 +350,14 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     return isResume ? { field: f, status: "fill", value: inp.resumePath, source: "file" } : missing(f, "only you can provide this file");
   }
   if (AI_CHECK.test(label)) return { field: f, status: "needs_human", reason: "this looks like a check for AI-written applications; answer it yourself" };
-  const known = inp.known?.find((k) => k.label === label);
+  // Your contact details come before any saved answer: only they belong in a box that names one.
+  const detail = fieldFor(label);
+  const value = detail?.(pool);
+  if (value) {
+    const settled = settle(f, value, "identity");
+    if (settled.status === "fill") return settled;
+  }
+  const known = inp.known?.find((k) => sameField(k, f));
   if (known?.status === "skip") return { field: f, status: "skip", reason: known.reason };
   if (known?.status === "fill") {
     const again = settle(f, known.value, known.source, known.because);
@@ -351,14 +370,8 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     const date = educationDate(label, education?.date);
     return date ? settle(f, date, "identity") : missing(f, "a date in an education or work history entry");
   }
-  const detail = fieldFor(label);
-  if (!detail) return undefined;
-  const value = detail(pool);
-  if (value) {
-    const settled = settle(f, value, "identity");
-    // A list may word it its own way ("Cybersecurity" under "Computer Science"): worth a closer look.
-    return settled.status === "fill" ? settled : undefined;
-  }
+  // A list may word it its own way ("Cybersecurity" under "Computer Science"): worth a closer look.
+  if (!detail || value) return undefined;
   // Without a value, a list or something you've said may still settle it.
   return f.options.length || bank.answers.some((a) => mentions(a.match, label)) ? undefined : missing(f, "not in your contact details");
 }

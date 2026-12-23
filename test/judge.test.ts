@@ -40,7 +40,7 @@ test("what a check decided is used again until something the applicant said chan
   const [first] = await resolveFields([field("Can you work weekends?", YN)], inputs);
   assert.equal(first.status, "fill");
   const never: Llm = { complete: async () => assert.fail("asked again") };
-  const [again] = await resolveFields([field("Can you work weekends?", YN)], { ...inputs, llm: never, known: [{ label: "Can you work weekends?", status: "fill", value: "Yes", source: "bank" }] });
+  const [again] = await resolveFields([field("Can you work weekends?", YN)], { ...inputs, llm: never, known: [{ ...field("Can you work weekends?", YN), status: "fill", value: "Yes", source: "bank" }] });
   assert.equal(again.status, "fill");
   assert.notEqual(applicantKey(inputs.applicant), applicantKey({ pool, bank: { answers: [] } }));
 });

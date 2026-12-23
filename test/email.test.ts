@@ -98,3 +98,16 @@ test("a reply that needs the person reaches them, even when sending the notice f
   await passOn({ cfg, ledger, mailbox: box }, []);
   assert.equal(box.sent.length, 1, "and only once");
 });
+
+test("a rejection after an interview is passed on, and the interview still counts", async () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  ledger.addJobs([{ id: "j1", source: "x", company: "Acme", title: "Clerk", location: "", url: "https://x.example/1", applyUrl: "https://x.example/1", description: "", remote: true, autoApplicable: true } as Job], "q:1");
+  ledger.setStatus("j1", "matched");
+  ledger.setStatus("j1", "submitted");
+  ledger.setOutcome("j1", "interview");
+  const box = fakeMailbox([{ uid: 1, messageId: "<1>", inReplyTo: [], from: "jobs@acme.example", subject: "Your Acme application", date: "", text: "Unfortunately we have decided to move forward with other candidates." }]);
+  const r = await syncInbox(box, ledger, { limit: 50, log: () => {} });
+  assert.equal(r.replies[0].kind, "rejected");
+  assert.equal(ledger.get("j1")!.outcome, "interview");
+});

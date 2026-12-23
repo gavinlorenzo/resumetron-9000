@@ -11,7 +11,7 @@ import { errorMessage, normalize, shortHash } from "./util.ts";
 // machine, so one download replaces reading thousands of boards. Only openings on hiring systems
 // Resumetron can fill, in places the seeker can work, are kept.
 
-const INDEX = "https://raw.githubusercontent.com/Feashliaa/job-board-data/HEAD/data/chunks";
+const INDEX = "https://raw.githubusercontent.com/Riley-Dorrington/job-board-data/HEAD/data/chunks";
 const FILLABLE = new Set(["Greenhouse", "Lever", "Ashby", "Workday"]);
 
 /** A "remote" title posted in this many cities is an advertisement for applicants, not a job... */

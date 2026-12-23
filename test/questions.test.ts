@@ -95,3 +95,64 @@ test("a late confirmation keeps the day the application was sent", async () => {
   assert.equal(ledger.get("j1")!.submitted_at, sent);
   ledger.close();
 });
+
+test("two fields with one label keep their own answers on a second reading", async () => {
+  const phone = { ...examplePool() };
+  phone.contact = { ...phone.contact, phone: "(312) 555-0142" };
+  const box = { rtId: "a", kind: "text" as const, label: "Phone", required: true, options: [] };
+  const consent = { rtId: "b", kind: "radio" as const, label: "Phone", required: true, options: ["Yes - I consent to receiving text messages", "No"] };
+  const known = [{ label: "Phone", kind: "radio" as const, options: consent.options, status: "fill" as const, value: consent.options[0], source: "bank" as const }];
+  for (const p of [phone, { ...phone, contact: { ...phone.contact, phone: undefined } }]) {
+    const r = await resolveFields([box, consent], { ...formInputs(p, [{ match: "^Phone$", answer: consent.options[0] }]), known });
+    assert.equal(r[0].status === "fill" ? r[0].value : r[0].status, p.contact.phone ?? "needs_human");
+    assert.equal(r[1].status === "fill" && r[1].value, consent.options[0]);
+  }
+});
+
+test("an answer about one employer never answers for another", async () => {
+  const { answerQuestion, openQuestions, releaseAnswered } = await import("../src/questions.ts");
+  const { readFields, writeFieldsFile } = await import("../src/packets.ts");
+  const { initWorkspace, loadAnswers, workspaceAt } = await import("../src/workspace.ts");
+  const { Ledger } = await import("../src/ledger.ts");
+  const root = mkdtempSync(join(tmpdir(), "rt-employers-"));
+  const ws = workspaceAt(root);
+  initWorkspace(ws);
+  const ledger = new Ledger(":memory:");
+  const label = "Have you ever been employed by this company?";
+  const dirs = ["Target", "Acme"].map((company, i) => {
+    const dir = mkdtempSync(join(root, "p-"));
+    ledger.addJobs([{ id: `j${i}`, source: "x", company, title: "Clerk", location: "", url: `https://x.example/${i}`, applyUrl: `https://x.example/${i}`, description: "", remote: true, autoApplicable: true } as any], "q:1");
+    ledger.setStatus(`j${i}`, "matched");
+    ledger.setStatus(`j${i}`, "needs_human", { packet_dir: dir });
+    writeFieldsFile(dir, { resumeText: "x", fields: [{ label, kind: "radio", required: true, options: ["Yes", "No"], status: "needs_human", reason: "?" }] });
+    return dir;
+  });
+  const asked: string[] = [];
+  const llm = {
+    complete: async (req: any) => {
+      const qs = JSON.parse(req.messages[0].content.match(/<questions>\n([\s\S]*)\n<\/questions>/)[1]) as { id: string; question: string }[];
+      asked.push(...qs.map((q) => q.question));
+      return { text: JSON.stringify({ questions: qs.map((q) => (/Target/.test(q.question) ? { id: q.id, verdict: "answer", answer: "Yes", basis: "S1" } : { id: q.id, verdict: "ask" })) }), usage: { input: 1, output: 1, cached: 0 } };
+    },
+  };
+  assert.equal(openQuestions(ledger).length, 2, "asked once for each employer");
+  assert.equal(await releaseAnswered(ledger, { pool: examplePool(), bank: { answers: [{ match: "worked for this employer before", answer: "Only Target" }] } }, llm), 1);
+  assert.equal(asked.length, 2);
+  assert.equal(ledger.get("j1")!.status, "needs_human");
+  answerQuestion(ws, ledger, openQuestions(ledger)[0], "No");
+  assert.equal(readFields(dirs[1])!.fields[0].status, "fill");
+  assert.equal(loadAnswers(ws).answers.length, 0, "and it isn't saved for every employer");
+  ledger.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("Claude Code's own report gives the reply and the real token use", async () => {
+  const { createLlm } = await import("../src/llm/index.ts");
+  const report = { type: "result", result: "OK", modelUsage: { a: { inputTokens: 4, outputTokens: 98, cacheReadInputTokens: 2584, cacheCreationInputTokens: 1966 }, b: { inputTokens: 13936, outputTokens: 499, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } };
+  const dir = mkdtempSync(join(tmpdir(), "rt-report-"));
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(join(dir, "c.mjs"), `process.stdout.write(${JSON.stringify(JSON.stringify(report))})`);
+  const r = await createLlm({ type: "command", command: `"${process.execPath}" "${join(dir, "c.mjs")}"`, timeoutSeconds: 20 } as any).complete({ purpose: "x", system: "", messages: [] });
+  assert.deepEqual(r, { text: "OK", usage: { input: 15906, output: 597, cached: 2584 } });
+  rmSync(dir, { recursive: true, force: true });
+});

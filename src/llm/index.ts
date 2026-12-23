@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import type { z } from "zod";
+import { z } from "zod";
 import type { ProviderConfig } from "../config.ts";
 import { sleep } from "../util.ts";
 import { createAnthropic } from "./anthropic.ts";
@@ -92,6 +92,28 @@ function createOpenAi(cfg: Extract<ProviderConfig, { type: "openai" }>): Llm {
   };
 }
 
+const Report = z.object({
+  type: z.literal("result"),
+  result: z.string(),
+  modelUsage: z.record(z.string(), z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number().default(0), cacheCreationInputTokens: z.number().default(0) })),
+});
+
+/** The reply and real token use from `claude -p --output-format json`, web searches and thinking included. */
+function readReport(out: string): LlmResponse | undefined {
+  if (!out.trimStart().startsWith("{")) return undefined;
+  let json: unknown;
+  try {
+    json = JSON.parse(out);
+  } catch {
+    return undefined;
+  }
+  const r = Report.safeParse(json);
+  if (!r.success) return undefined;
+  const used = Object.values(r.data.modelUsage);
+  const sum = (n: (u: (typeof used)[number]) => number) => used.reduce((t, u) => t + n(u), 0);
+  return { text: r.data.result, usage: { input: sum((u) => u.inputTokens + u.cacheCreationInputTokens), output: sum((u) => u.outputTokens), cached: sum((u) => u.cacheReadInputTokens) } };
+}
+
 /** Stops a command and whatever it started: the shell alone would leave the assistant running. */
 function stopTree(pid: number | undefined): void {
   if (!pid) return;
@@ -130,11 +152,7 @@ function createCommand(cfg: Extract<ProviderConfig, { type: "command" }>): Llm {
         child.on("close", (code) => {
           clearTimeout(timer);
           if (code !== 0) return reject(new Error(`provider command exited ${code}: ${err.slice(0, 300)}`));
-          // CLIs rarely report usage; estimate so quotas still work.
-          resolve({
-            text: out,
-            usage: { input: Math.ceil(prompt.length / 4), output: Math.ceil(out.length / 4), cached: 0 },
-          });
+          resolve(readReport(out) ?? { text: out, usage: { input: Math.ceil(prompt.length / 4), output: Math.ceil(out.length / 4), cached: 0 } }); // most CLIs report no usage: estimate
         });
         child.stdin.on("error", () => {}); // a CLI that exits early surfaces through 'close'
         child.stdin.end(prompt);

@@ -42,13 +42,14 @@ If they already have a job in mind, show them something at once: `resumetron pre
 
 Then ask, in one more message, for the answers forms want most. Every one you get now is a job that won't stop later:
 
-- Are you authorized to work here, will you ever need sponsorship, and are you over 18?
+- Are you authorized to work here, will you ever need sponsorship, and are you over 18 and over 21?
 - What is your LinkedIn address? It's fine if you don't have one.
 - When can you start, and what should I say about pay?
 - Which hours can you work? Evenings, weekends, holidays, on call?
 - Are you fine with a background check and a drug test? Many forms also ask about past convictions: what should I answer?
-- Most forms make you accept a privacy notice or terms before you can apply. Should I accept those for you, or stop and show you each one? And may employers text you about an application?
+- Most forms make you accept a privacy notice or terms before you can apply. Should I accept those for you, or stop and show you each one? Many also ask you to certify that what you sent is true: may I, given that every answer comes from you? And may employers text you about an application?
 - Would you relocate or travel for work? Do you have a driver's license and a car?
+- For jobs on your feet: can you stand for a full shift and lift about 25 or 50 pounds?
 - For remote jobs: do you have a quiet place to work and a good internet connection?
 - Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
 - Have you had any jobs that aren't on your resume? Forms ask whether you've worked for them before.
@@ -88,7 +89,7 @@ tracks:                     # one to four bets on where interviews will come fro
 answers:
   - { match: authorized to work in the United States, answer: "Yes" }
   - { match: need visa sponsorship, answer: "No" }
-  - { match: over 18, answer: "Yes" }
+  - { match: over 18 and over 21, answer: "Yes to both" }
   - { match: "gender, pronouns, transgender status, sexual orientation, race, ethnicity, veteran status, disability", answer: "Decline to answer" }
   - { match: linkedin, answer: "" }                 # an empty answer means they have none
   - { match: start date, answer: "Two weeks after an offer" }

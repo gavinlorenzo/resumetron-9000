@@ -1,3 +1,4 @@
+import { availability } from "./forms/judge.ts";
 import { join } from "node:path";
 import { applicant, checkForm, processForm } from "./apply.ts";
 import { type CampaignCtx, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
@@ -176,36 +177,36 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
   const keywords = broad ? [...new Set([...goalKeywords(goal), ...poolTags(ctx.pool)])] : goalKeywords(goal);
   const hits = new Map<number, number>();
   ledger.batch(() => {
-  // Rescore what is still waiting for screening, so the order follows the current scoring.
-  for (const row of ledger.byStatus("matched")) {
-    if (row.screened_at) continue;
-    ledger.setStatus(row.id, "matched", { fit: Math.round(relevance(ledger.job(row), targetsFor(row.origin), keywords) * 100) });
-  }
-  for (const row of ledger.byStatus("discovered")) {
-    const job = ledger.job(row);
-    const ex = exclusions.find((e) => matchesExclusion(e, job));
-    if (ex) hits.set(ex.id, (hits.get(ex.id) ?? 0) + 1);
-    let why = ex ? `excluded (${ex.kind}: ${ex.pattern})` : hardFilter(job, goal, cfg, home);
-    if (!why) {
-      // Requirements and warning signs that code can read for itself, each with the sentence it came from.
-      const gates = checkGates(job, goal.eligibility);
-      const signals = postingSignals(job, row.reposts ?? 0);
-      if (gates.reject) why = `gate: ${gates.reject.detail} ("${gates.reject.quote}")`;
-      else if (signals.severe.length) why = `scam signal: ${signals.severe[0]}`;
-      else if (gates.unknown.length || signals.warn.length || job.flags?.length) {
-        ledger.setScreen(row.id, { gates: gates.unknown.map((h) => `${h.detail}: "${h.quote}"`), warnings: [...signals.warn, ...(job.flags ?? [])] });
+    // Rescore what is still waiting for screening, so the order follows the current scoring.
+    for (const row of ledger.byStatus("matched")) {
+      if (row.screened_at) continue;
+      ledger.setStatus(row.id, "matched", { fit: Math.round(relevance(ledger.job(row), targetsFor(row.origin), keywords) * 100) });
+    }
+    for (const row of ledger.byStatus("discovered")) {
+      const job = ledger.job(row);
+      const ex = exclusions.find((e) => matchesExclusion(e, job));
+      if (ex) hits.set(ex.id, (hits.get(ex.id) ?? 0) + 1);
+      let why = ex ? `excluded (${ex.kind}: ${ex.pattern})` : hardFilter(job, goal, cfg, home);
+      if (!why) {
+        // Requirements and warning signs that code can read for itself, each with the sentence it came from.
+        const gates = checkGates(job, goal.eligibility);
+        const signals = postingSignals(job, row.reposts ?? 0);
+        if (gates.reject) why = `gate: ${gates.reject.detail} ("${gates.reject.quote}")`;
+        else if (signals.severe.length) why = `scam signal: ${signals.severe[0]}`;
+        else if (gates.unknown.length || signals.warn.length || job.flags?.length) {
+          ledger.setScreen(row.id, { gates: gates.unknown.map((h) => `${h.detail}: "${h.quote}"`), warnings: [...signals.warn, ...(job.flags ?? [])] });
+        }
       }
+      const score = relevance(job, targetsFor(row.origin), keywords);
+      if (why) ledger.setStatus(row.id, "rejected", { reason: why });
+      else if (!broad && score < cfg.matching.minKeywordScore) ledger.setStatus(row.id, "rejected", { reason: `low keyword match (${score.toFixed(2)})` });
+      else {
+        ledger.setStatus(row.id, "matched", { fit: Math.round(score * 100), reason: "keyword match" });
+        continue;
+      }
+      bump("rejected");
     }
-    const score = relevance(job, targetsFor(row.origin), keywords);
-    if (why) ledger.setStatus(row.id, "rejected", { reason: why });
-    else if (!broad && score < cfg.matching.minKeywordScore) ledger.setStatus(row.id, "rejected", { reason: `low keyword match (${score.toFixed(2)})` });
-    else {
-      ledger.setStatus(row.id, "matched", { fit: Math.round(score * 100), reason: "keyword match" });
-      continue;
-    }
-    bump("rejected");
-  }
-  for (const [id, n] of hits) ledger.hitExclusion(id, n);
+    for (const [id, n] of hits) ledger.hitExclusion(id, n);
   });
 }
 
@@ -230,6 +231,7 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
     if (down) throw new Outage(down);
     // A good match from an aggregator can go out once the employer's own form is found.
     const formless = ledger.screened(run.minFit).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg));
+    if (formless.length) log(`Looking for employers' own forms for ${formless.length} good match(es)...`);
     const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless);
     if (found.length) {
       log(`Found employers' own postings: ${found.join(", ")}`);
@@ -364,7 +366,7 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
           const known = screenOf(row);
           return { job, notes: [...(known.gates ?? []).map((g) => `hard requirement the seeker hasn't said whether they meet: ${g}`), ...(known.warnings ?? []).map((w) => `warning sign: ${w}`)] };
         });
-        return screenJobs(ctx.llm, items, goal, candidate, tracks, cfg.matching.weights);
+        return screenJobs(ctx.llm, items, goal, candidate, tracks, cfg.matching.weights, availability(ctx.bank));
       }),
     );
     for (const [i, r] of results.entries()) {

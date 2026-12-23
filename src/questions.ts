@@ -1,7 +1,7 @@
 import { type Applicant, applicantKey, judge } from "./forms/judge.ts";
 import { AI_CHECK, type Resolution, SENSITIVE, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
-import type { Ledger } from "./ledger.ts";
+import type { JobRow, Ledger } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
 import { shortHash } from "./util.ts";
 import { type Workspace, loadAnswers, writeYaml } from "./workspace.ts";
@@ -23,7 +23,7 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
   for (const row of ledger.byStatus("needs_human")) {
     for (const f of (row.packet_dir && readFields(row.packet_dir)?.fields) || []) {
       if (f.status !== "needs_human" || AI_CHECK.test(f.label)) continue;
-      const key = keyOf(f);
+      const key = questionOf(f, row.company);
       const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, options: f.options ?? [], why: f.reason, jobs: [] };
       q.jobs.push({ id: row.id, company: row.company, title: row.title });
       out.set(key, q);
@@ -32,8 +32,15 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
   return [...out.values()].sort((a, b) => b.jobs.length - a.jobs.length);
 }
 
-/** Saves an answer: for every form that asks this (answers.yaml), or for one application only. */
+/**
+ * Saves an answer: for every form that asks this (answers.yaml), or for one application only.
+ * An answer about the employer itself ("Have you worked here before?") stays with that employer.
+ */
 export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, answer: string, onlyJob?: string): void {
+  if (!onlyJob && ABOUT_EMPLOYER.test(q.label)) {
+    for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
+    return;
+  }
   if (!onlyJob) {
     const bank = loadAnswers(ws);
     const match = exactMatch(q.label);
@@ -61,31 +68,37 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
     const file = row.packet_dir ? readFields(row.packet_dir) : undefined;
     return file?.fields.some(isOpen) ? [{ row, file }] : [];
   });
-  const decided = new Map<string, Resolved>();
+  const decided = new Map<string, Resolved>(); // your own words, wherever this is asked
+  const judged = new Map<string, Resolved>(); // read against one employer's form and posting
+  const at = (row: JobRow, f: Pick<FieldRecord, "label" | "options">) => `${row.id}|${keyOf(f)}`;
   for (const { file } of waiting) {
-    for (const f of file.fields.filter(isOpen)) {
+    for (const f of file.fields.filter((f) => isOpen(f) && !ABOUT_EMPLOYER.test(f.label))) {
       const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
       const r = own && settle({ rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [] }, own.answer, "bank", "your answer to this question");
       if (r?.status === "fill") decided.set(keyOf(f), r);
     }
   }
   if (llm) {
-    const again = new Map(waiting.filter((w) => w.file.key !== key).flatMap(({ row, file }) => file.fields.filter((f) => isOpen(f) && f.kind !== "file" && !decided.has(keyOf(f))).map((f) => [keyOf(f), { ...f, options: f.options ?? [], employer: row.company }])));
+    const again = new Map(waiting.filter((w) => w.file.key !== key).flatMap(({ row, file }) => file.fields.filter((f) => isOpen(f) && f.kind !== "file" && !decided.has(keyOf(f))).map((f) => [at(row, f), { ...f, options: f.options ?? [], row }])));
     const fields = [...again.values()];
     for (let i = 0; i < fields.length; i += 25) {
       const batch = fields.slice(i, i + 25);
-      const verdicts = await judge(llm, batch.map((f) => ({ ...f, label: `${f.label} [asked by ${f.employer}]` })), applicant, "several; each question names its own", (label) => SENSITIVE.test(label));
-      for (const [k, v] of verdicts.entries()) if (v.verdict === "answer") decided.set(keyOf(batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
+      const verdicts = await judge(llm, batch.map((f) => ({ ...f, label: `${f.label} [asked by ${f.row.company}]` })), applicant, "several; each question names its own", (label) => SENSITIVE.test(label), [...new Set(batch.map((f) => f.row))].map((r) => ledger.job(r)));
+      for (const [k, v] of verdicts.entries()) if (v.verdict === "answer") judged.set(at(batch[k].row, batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
     }
   }
+  const answerTo = (row: JobRow, f: FieldRecord) => (isOpen(f) ? (decided.get(keyOf(f)) ?? judged.get(at(row, f))) : undefined);
   let released = 0;
   for (const { row, file } of waiting) {
     const fields = file.fields.map((f): FieldRecord => {
-      const r = isOpen(f) ? decided.get(keyOf(f)) : undefined;
+      const r = answerTo(row, f);
       return r ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill", source: r.source, value: r.value, because: r.because } : f;
     });
     writeFieldsFile(row.packet_dir!, { ...file, fields, key: llm ? key : file.key });
-    const no = file.fields.flatMap((f) => (isOpen(f) && decided.get(keyOf(f))?.rulesOut ? [{ label: f.label, value: decided.get(keyOf(f))!.value }] : []))[0];
+    const no = file.fields.flatMap((f) => {
+      const r = answerTo(row, f);
+      return r?.rulesOut ? [{ label: f.label, value: r.value }] : [];
+    })[0];
     if (no) {
       ledger.setStatus(row.id, "skipped", { reason: ruledOutReason(no.label, no.value) });
       continue;
@@ -100,3 +113,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
 type Resolved = Extract<Resolution, { status: "fill" }> extends infer R ? Omit<R, "field"> : never;
 const isOpen = (f: FieldRecord) => f.status === "needs_human";
 const keyOf = (f: Pick<FieldRecord, "label" | "options">) => `${questionKey(f.label)}|${(f.options ?? []).join("|")}`;
+/** Questions whose honest answer depends on which employer is asking. */
+const ABOUT_EMPLOYER = /\b(work(ed|ing)?|employ(ed|ee|ment)|appl(y|ied)|interviewed|relatives?|related|family|friends?|know|referred|contractor|intern(ed)?)\b.*\b(us|here|(this|our|the) (company|employer|organi[sz]ation|firm|agency|team))\b/i;
+/** One entry in the queue: a question asked by several employers, or one that is about this employer. */
+const questionOf = (f: FieldRecord, company: string) => (ABOUT_EMPLOYER.test(f.label) ? `${company}|` : "") + keyOf(f);

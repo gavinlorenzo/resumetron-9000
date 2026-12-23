@@ -279,7 +279,7 @@ export function summary(ledger: Ledger, row: JobRow, job: Job, r: Research, wrot
     .join("\n\n");
 }
 
-const NEWS = { offer: "Offer", interview: "Interview request", action: "They need something from you", unclear: "A reply to read" };
+const NEWS = { offer: "Offer", interview: "Interview request", action: "They need something from you", unclear: "A reply to read", rejected: "They chose someone else" };
 
 /**
  * Passes on every message that needs the person, as soon as it arrives. One that can't be sent is
