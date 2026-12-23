@@ -338,6 +338,26 @@ test("a promising match with no usable form is applied for by email when the emp
   ledger.close();
 });
 
+test("a scam report stops everything, and an email doesn't stand in for an employer's own application form", async () => {
+  const { ctx, ledger, llm } = makeCtx({ submit: "auto" });
+  const sent: OutboundMessage[] = [];
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async (m) => (sent.push(m), `<m${sent.length}@example.com>`), verify: async () => {} };
+  ctx.researcher = async (j) => ({
+    contacts: [{ name: "Careers team", title: "", email: `careers@${j.id}.example.org` }],
+    channels: j.id === "job7" ? [{ label: "Employer's posting", url: "https://careers-listing.icims.com/jobs/7/job" }] : [],
+    warning: j.id === "job6" ? "A Scam Tracker report says someone poses as this company." : undefined,
+  });
+  ctx.sources!.sweep = async () => [6, 7].map((n) => job(n, "Policy Analyst", { company: `Listing Org ${n}`, autoApplicable: false, applyUrl: `https://aggregator.example/${n}` }));
+  await run(ctx);
+  assert.equal(ledger.get("job6")!.status, "needs_human");
+  assert.match(ledger.get("job6")!.reason!, /check this employer.*Scam Tracker/);
+  assert.equal(ledger.get("job7")!.status, "matched", "still to be applied for on the employer's form");
+  assert.deepEqual(sent.map((m) => m.to).sort(), ["careers@job7.example.org", "jordan@example.com"]);
+  assert.match(String(llm.calls.find((c) => c.purpose === "outreach")!.system), /Don't say they have applied/);
+  ledger.close();
+});
+
 test("an unfinished message never reaches an employer", async () => {
   const { sendToEmployer } = await import("../src/email.ts");
   const { packetIn, writeFieldsFile, resumePathIn } = await import("../src/packets.ts");

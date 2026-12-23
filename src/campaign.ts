@@ -361,7 +361,17 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       found.push(`${j.company} (${listed.source} posting)`);
       continue;
     }
-    if (!sources.lookup || left <= 0 || ledger.probe(key) !== undefined) continue;
+    if (ledger.probe(key) !== undefined) continue;
+    // An employer whose Workday site is known needs no web search for its next job.
+    const site = ledger.probe(workdayKey(j.company));
+    if (site) {
+      const outcome = await linkForm(ctx, j, [site], found).catch(() => "");
+      if (outcome.startsWith("form:")) {
+        ledger.setProbe(key, outcome);
+        continue;
+      }
+    }
+    if (!sources.lookup || left <= 0) continue;
     left--;
     let outcome: string;
     try {
@@ -386,6 +396,8 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
   return found;
 }
 
+/** Where an employer's Workday site is remembered. */
+const workdayKey = (company: string) => `workday ${company}`;
 const lookupKey = (j: Pick<Job, "company" | "title">) => `form ${j.company} ${j.title}`;
 
 /** Whether a page is on the employer's own domain: "acmerobotics.com" for "Acme Robotics, Inc.". */
@@ -398,6 +410,7 @@ export function ownSite(url: string, company: string): boolean {
 /** Links a job to the first proposed URL that leads to its posting on a fillable board; otherwise names the system it's on. */
 export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, urls: string[], found: string[]): Promise<string> {
   const { ledger, sources } = ctx;
+  let unread: unknown;
   const tryUrl = async (url: string, linkedByEmployer: boolean): Promise<string | null> => {
     // Anyone can open a Manatal or Breezy page under any company's name, and fake employers do.
     // One counts only when the employer's own website links to it.
@@ -407,9 +420,10 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
     if (!single && !(board && FILLABLE.includes(board.ats))) return null;
     if (single) {
       // Workday boards are too large to sweep for one job, and Manatal and Breezy are read a posting at a time.
-      const posting = sources.posting ? await sources.posting(url, j.company).catch(() => null) : null;
+      const posting = sources.posting ? await sources.posting(url, j.company, j.title).catch((e) => void (unread = e)) : null;
       if (!posting || !sameJob(posting.title, j.title)) return null;
       ledger.addJobs([posting], board ? `b:workday:${board.token}` : `b:${posting.source}`);
+      if (board) ledger.setProbe(workdayKey(j.company), url);
       found.push(`${j.company} (${posting.source} posting)`);
       return `form:${url}`;
     }
@@ -435,5 +449,7 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
       }
     }
   }
+  // A site that wouldn't answer isn't a miss: the job is looked up again on the next run.
+  if (unread) throw unread;
   return `miss:${hiringSystem(urls[0])}`;
 }

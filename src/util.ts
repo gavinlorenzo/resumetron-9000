@@ -46,14 +46,27 @@ export function escapeRegex(s: string): string {
 
 export const safeFileName = (s: string) => s.trim().replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
+export class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, host: string) {
+    super(`HTTP ${status} from ${host}`);
+    this.status = status;
+  }
+}
+
+/** Reads JSON. A server that asks for a pause (429, 503) gets one, twice, before this gives up. */
 export async function fetchJson(url: string, init: RequestInit = {}): Promise<any> {
-  const res = await fetch(url, {
-    ...init,
-    headers: { "User-Agent": "resumetron-9000", Accept: "application/json", ...init.headers },
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
-  return res.json();
+  for (let tries = 1; ; tries++) {
+    const res = await fetch(url, {
+      ...init,
+      headers: { "User-Agent": "resumetron-9000", Accept: "application/json", ...init.headers },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (res.ok) return res.json();
+    if ((res.status !== 429 && res.status !== 503) || tries === 3) throw new HttpError(res.status, new URL(url).host);
+    const asked = Number(res.headers.get("retry-after"));
+    await sleep(Math.min(asked > 0 ? asked * 1000 : tries * 5000, 30_000));
+  }
 }
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));

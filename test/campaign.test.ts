@@ -185,6 +185,24 @@ test("a web lookup moves an aggregator match onto the employer's Workday form", 
   assert.deepEqual(asked.sort(), ["Acme", "Beta"], "each job is looked up once");
 });
 
+test("a hiring site that won't answer is tried again, and an employer's Workday site is searched only once on the web", async () => {
+  const { ledger, ctx, sources } = setup();
+  const site = "https://acme.wd5.myworkdayjobs.com/careers";
+  ledger.addJobs([mk(1, { company: "Acme", title: "Cyber Intern" })], "q:1");
+  ledger.setStatus("j1", "matched", { fit: 80, reason: "screened: good fit", screened: true });
+  let asked = 0;
+  sources.lookup = async () => (asked++, [site]);
+  sources.posting = async () => { throw new Error("HTTP 429"); };
+  assert.deepEqual(await discoverBoards(ctx, [], formless(ledger)), []);
+  sources.posting = async (url, company, title) => mk(9, { source: "workday", company, title, url: `${url}/job/${title.replace(/ /g, "-")}`, applyUrl: `${url}/job/${title.replace(/ /g, "-")}/apply` });
+  assert.deepEqual(await discoverBoards(ctx, [], formless(ledger)), ["Acme (workday posting)"], "the busy site wasn't recorded as a miss");
+  ledger.addJobs([mk(2, { company: "Acme", title: "Fraud Associate" })], "q:1");
+  ledger.setStatus("j2", "matched", { fit: 80, reason: "screened: good fit", screened: true });
+  await discoverBoards(ctx, [], formless(ledger));
+  assert.equal(ledger.get("j2")!.apply_url, `${site}/job/Fraud-Associate/apply`);
+  assert.equal(asked, 2, "the second job at Acme cost no search");
+});
+
 test("lookups follow a careers page to its form, name the system they miss, and skip what has no employer at all", async () => {
   const { ledger, ctx, sources } = setup();
   const titles = ["Cyber Intern", "Records Clerk", "Data Entry Clerk"];

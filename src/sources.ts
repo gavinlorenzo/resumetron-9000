@@ -5,9 +5,10 @@ import { workdayReady } from "./email.ts";
 import type { Goal, Job } from "./schema.ts";
 import { type Liveness, checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
+import { sameJob } from "./ledger.ts";
 import type { RecordUsage } from "./llm/index.ts";
 import { createLookup } from "./lookup.ts";
-import { canonicalUrl, decodeEntities, fetchJson, htmlToText, shortHash } from "./util.ts";
+import { HttpError, canonicalUrl, decodeEntities, fetchJson, htmlToText, shortHash } from "./util.ts";
 
 // Job sources are official public APIs only. LinkedIn and Indeed are deliberately absent:
 // their terms forbid automated applying and accounts that do it get banned.
@@ -20,7 +21,7 @@ export interface SourceSet {
   /** Every open role on one company's board. `keep` limits boards that charge a request per posting. */
   sweep(ats: Ats, token: string, company: string, keep?: TitleFilter): Promise<Job[]>;
   /** One posting read from its employer URL, for boards too large to sweep for one job (Workday). */
-  posting?(url: string, company: string): Promise<Job | null>;
+  posting?(url: string, company: string, title: string): Promise<Job | null>;
   /** A public page's HTML (GET only), to follow a careers page to the form it links to. */
   page?(url: string): Promise<string>;
   /** Employer posting URLs found by a web search for one job. Optional: needs `sources.lookup`. */
@@ -135,7 +136,7 @@ async function readOpening(url: string, code: string, title: string): Promise<Jo
     return leverJob(board.token, await fetchJson(`https://api.lever.co/v0/postings/${encodeURIComponent(board.token)}/${posting}`), await employerName(url, title, code));
   }
   if (board?.ats === "ashby") return (await ashby(board.token, await employerName(url, title, code))).find((j) => canonicalUrl(j.url) === canonicalUrl(url)) ?? null;
-  if (board?.ats === "workday") return workdayPosting(url, code);
+  if (board?.ats === "workday") return workdayPosting(url, code, "");
   return null;
 }
 
@@ -305,17 +306,32 @@ async function breezyPosting(raw: string, company: string): Promise<Job | null> 
 export const isSinglePostingUrl = (url: string) => isManatalUrl(url) || isBreezyUrl(url);
 
 /** A single posting read from its URL, on the boards that are read one posting at a time. */
-const singlePosting = (url: string, company: string) =>
-  isManatalUrl(url) ? manatalPosting(url, company) : isBreezyUrl(url) ? breezyPosting(url, company) : workdayPosting(url, company);
+const singlePosting = (url: string, company: string, title: string) =>
+  isManatalUrl(url) ? manatalPosting(url, company) : isBreezyUrl(url) ? breezyPosting(url, company) : workdayPosting(url, company, title);
 
-/** One Workday posting from its public URL (".../<site>/job/<slug>_<req id>"). */
-async function workdayPosting(raw: string, company: string): Promise<Job | null> {
+/** One Workday posting, from its own URL or by looking the title up on the employer's Workday site. */
+async function workdayPosting(raw: string, company: string, title: string): Promise<Job | null> {
   const board = boardFromUrl(raw);
   if (board?.ats !== "workday") return null;
   const [tenant, dc, site] = board.token.split("/");
   const path = new URL(raw).pathname.match(/\/job\/.+$/)?.[0]?.replace(/\/apply\/?$/, "");
-  return path ? workdayDetail(tenant, dc, site, path, company) : null;
+  const direct = path && (await workdayDetail(tenant, dc, site, path, company).catch(gone));
+  if (direct && (!title || sameJob(direct.title, title))) return direct;
+  if (!title) return null;
+  const found = await fetchJson(`https://${tenant}.${dc}.myworkdayjobs.com/wday/cxs/${tenant}/${site}/jobs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText: title.replace(/[^\p{L}\p{N}\s-]/gu, " ") }),
+  }).catch(gone);
+  const hit = (found?.jobPostings ?? []).find((p: any) => p.externalPath && sameJob(p.title ?? "", title));
+  return hit ? workdayDetail(tenant, dc, site, hit.externalPath, company).catch(gone) : null;
 }
+
+/** A page that isn't there is an answer; any other failure is not, so the caller can try again later. */
+const gone = (e: unknown) => {
+  if (e instanceof HttpError && [403, 404, 410, 422].includes(e.status)) return null;
+  throw e;
+};
 
 /** Titles worth a detail request: boards that charge one request per posting read only these. */
 type TitleFilter = (title: string) => boolean;
