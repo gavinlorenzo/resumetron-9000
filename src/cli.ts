@@ -623,7 +623,7 @@ program
         return;
       }
       const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount, insist: true });
-      ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, packet_dir: packet.dir });
+      ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
       log(`${result.status}: ${result.detail}`);
     })),
   );
@@ -683,7 +683,7 @@ program
         try {
           const packet = await preparePacket(ctx, job, ctx.cfg.mode);
           const result = await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode });
-          ctx.ledger.setStatus(job.id, result.status, { reason: result.detail, packet_dir: packet.dir });
+          ctx.ledger.setStatus(job.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
           log(`  ${result.status}: ${result.detail}`);
         } catch (e) {
           log(`  failed to rebuild: ${errorMessage(e)}`);
@@ -900,6 +900,7 @@ program
         check(false, errorMessage(e));
       }
     }
+    if (!cfg.sources.lookup) log("note no web search is set up (sources.lookup, see the README), so employers' own forms and the people hiring aren't looked up");
     if (cfg.mode === "efficiency") check(loadStandards(w).length > 0, `standard resumes for efficiency mode (${loadStandards(w).length})`);
     const browser = new BrowserHost({ headless: true, channel: cfg.browser.channel });
     try {

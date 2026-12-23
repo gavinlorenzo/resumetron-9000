@@ -104,6 +104,7 @@ answers:
   - { match: how did you hear about the job, answer: "An online job board, or the employer's own website" }
   - { match: experience working remotely, answer: "Yes, two years" }
   - { match: use of AI tools at work, answer: "Uses ChatGPT for first drafts" }
+  - { match: certify that the application is true, answer: "Yes" }
   - { match: certifications and licenses, answer: "Only those on the resume" }
   - { match: "newsletters, talent pools, marketing", answer: "No" }
   - { match: "privacy notices, terms, text messages about an application", answer: "<what they told you: accepts them all, or wants to see each one>" }
@@ -115,7 +116,7 @@ Set in `eligibility` only what they told you, and leave the rest null. For each 
 
 **6. Turn it on.** Recommend automatic sending and a schedule once they like what they see. Set `submit: auto` in `config.yaml` and run `resumetron schedule install --every 6`. On a Mac or Linux it then checks that a scheduled run can find everything, and says what to fix. If they'd rather approve each one, leave `submit: review` and go through the queue together.
 
-Offer email at this point, because it adds the most: the tool then emails applications and hiring managers, follows up, and reads replies. A separate address for the job search is a good idea. They create an app password (Google Account → Security → App passwords) and set it as `RESUMETRON_EMAIL_PASSWORD`. You add the `email:` section to `config.yaml` and run `resumetron email test`. If their account can't make app passwords, the README explains Google sign-in.
+Offer email at this point, because it adds the most: the tool then emails applications and hiring managers, follows up, and reads replies. A separate Gmail address for the job search is a good idea; Outlook and Hotmail addresses don't work. They create an app password (Google Account → Security → App passwords) and set it as `RESUMETRON_EMAIL_PASSWORD`. You add the `email:` section to `config.yaml` and run `resumetron email test`. If their account can't make app passwords, the README explains Google sign-in.
 
 Offer Workday next. Many large employers use it, and each one wants an account. If the person agrees to accounts being opened in their name, they choose a password used nowhere else and set it as `RESUMETRON_WORKDAY_PASSWORD`, and you set `workday: { createAccounts: true }` in `config.yaml`. Thousands more jobs then join the search.
 

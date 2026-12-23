@@ -195,6 +195,7 @@ export async function extractFields(page: Page): Promise<FormField[]> {
         const opt = clean(optionLabel(input));
         g.options.push(opt);
         g.optionIds[opt] = tag(el);
+        if (type === "checkbox" && input.checked) g.value = "Yes"; // ticked by the site, or by an earlier pass
         continue;
       }
       if (!visible(el)) continue; // hidden text inputs are honeypots or framework internals

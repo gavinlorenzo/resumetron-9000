@@ -85,7 +85,7 @@ export function buildReport(ledger: Ledger, days = 365): Report {
 
   // Gaps screening named, across every screened job: what the market keeps asking you for.
   const screened = ledger.db
-    .prepare("SELECT screen, status FROM jobs WHERE screen IS NOT NULL AND reason LIKE 'screened:%' AND discovered_at >= ?")
+    .prepare("SELECT screen, status FROM jobs WHERE screen IS NOT NULL AND screened_at IS NOT NULL AND discovered_at >= ?")
     .all(since) as { screen: string; status: string }[];
   const gaps = new Map<string, { label: string; n: number; passed: number }>();
   for (const s of screened) {

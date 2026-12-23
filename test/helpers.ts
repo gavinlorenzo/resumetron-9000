@@ -55,7 +55,7 @@ export function mockLlm(pool: Pool): Llm & { calls: LlmRequest[] } {
           case "inbox":
             return { kind: /interview|schedule|availab/i.test(req.messages[0].content) ? "interview" : /unfortunately/i.test(req.messages[0].content) ? "rejected" : "acknowledged" };
           case "claims":
-            return { added: [] };
+            return { added: [], invented: [] };
           case "judge": {
             // Settles a question when a saved answer's words appear in it; written questions go to "form".
             const said = [...req.stable!.matchAll(/^S(\d+)\. When a form asks about "([^"]+)", they answer: "([^"]*)"/gm)];

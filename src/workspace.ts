@@ -114,7 +114,7 @@ sources:
 }
 # Reads employers' replies, applies and follows up by email. Use an app password, not your main one.
 # email:
-#   provider: gmail            # gmail | outlook | custom
+#   provider: gmail            # gmail, or custom with imap and smtp hosts
 #   address: you@gmail.com
 #   passwordEnv: RESUMETRON_EMAIL_PASSWORD
 `;

@@ -82,12 +82,12 @@ Email lets the Resumetron apply by email, write to the people hiring, follow up 
 
 ```yaml
 email:
-  provider: gmail                 # gmail | outlook | custom (then set imap and smtp)
+  provider: gmail                 # or custom, then set imap and smtp
   address: you@gmail.com
   passwordEnv: RESUMETRON_EMAIL_PASSWORD
 ```
 
-Put an app password (Google Account → Security → App passwords) in that environment variable and run `resumetron email test`.
+Put an app password (Google Account → Security → App passwords) in that environment variable and run `resumetron email test`. Outlook, Hotmail and Microsoft 365 accounts don't work, because Microsoft no longer lets apps sign in with a password.
 
 - **Contacts.** After a strong application goes out, a web search looks for the hiring manager and recruiters. An address is used only when it appears on a public page about that employer. Addresses are never guessed, and nobody gets a second first email.
 - **Follow-ups.** One goes out after 7 quiet days and another 7 days later, in the same email thread. Any reply stops them.

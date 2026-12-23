@@ -18,6 +18,9 @@ export const fullState = (s?: string) => (s ? (STATES[s.trim().toUpperCase()] ??
 
 const ABROAD =
   /\b(canada|mexico|brazil|argentina|colombia|chile|peru|costa rica|latam|latin america|united kingdom|uk|england|scotland|ireland|france|germany|spain|portugal|italy|netherlands|belgium|switzerland|austria|sweden|norway|denmark|finland|poland|romania|ukraine|greece|turkey|czech(ia| republic)|hungary|bulgaria|serbia|croatia|estonia|latvia|lithuania|israel|egypt|nigeria|kenya|south africa|morocco|uae|united arab emirates|dubai|saudi arabia|qatar|india|pakistan|bangladesh|sri lanka|nepal|china|hong kong|taiwan|japan|korea|singapore|malaysia|indonesia|thailand|vietnam|philippines|australia|new zealand|europe|eu|emea|apac|asia|africa|ontario|quebec|british columbia|alberta|toronto|vancouver|london|berlin|paris|bangalore|bengaluru|hyderabad|mumbai|pune|chennai|manila|sydney|melbourne)\b/i;
+/** Country codes that are not also US states, in capitals: "-REMOTE, AU-". */
+const ABROAD_CODE = /(?:^|[\s,(/-])(AU|NZ|GB|IE|SG|PH|MY|JP|KR|MX|BR|FR|ES|NL|PL|PT|SE|DK|FI|CH|ZA|NG|KE|PK|AE)(?=$|[\s,)/;-])/;
+const abroadIn = (text: string) => text.match(ABROAD)?.[0] ?? text.match(ABROAD_CODE)?.[1];
 const HERE = /\b(united states|usa|us|u\.s\.?(a\.?)?|america|americas|north america|nationwide|anywhere|worldwide|global(ly)?)\b/i;
 const isUs = (country?: string) => /^(united states( of america)?|usa|us|u\.?s\.?a?\.?|america)$/i.test(country?.trim() || "United States");
 
@@ -71,7 +74,7 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
     if (!us) return null;
     // "Customer Success Associate - India", "Help Desk Technician - Arizona or Texas"
     const said = job.title.match(/(?:\s[-–—|]|\(|,)\s*([^-–—|(]+)$/)?.[1] ?? "";
-    if (ABROAD.test(said) && !HERE.test(said)) return `remote only from ${said.match(ABROAD)![0]}`;
+    if (abroadIn(said) && !HERE.test(said)) return `remote only from ${abroadIn(said)}`;
     const only = statesIn(said);
     if (only.length && onlyStates(said) && home.state && !only.includes(fullState(home.state)!)) return `remote only from ${only.join(", ")}`;
     // Large employers list one remote job per state: "Work at Home Agent (NM)".
@@ -79,8 +82,8 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
     const states = inTitle && STATES[inTitle] ? [STATES[inTitle]] : statesIn(loc);
     const mine = fullState(home.state);
     if (mine && states.length && !states.includes(mine) && (inTitle || onlyStates(loc))) return `remote only from ${states.slice(0, 4).join(", ")}`;
-    const abroad = loc.match(ABROAD);
-    if (abroad && !states.length && !HERE.test(loc)) return `remote only from ${abroad[0]}`;
+    const abroad = abroadIn(loc);
+    if (abroad && !states.length && !HERE.test(loc)) return `remote only from ${abroad}`;
     return null;
   }
   if (goal.remoteOnly) return "not remote";

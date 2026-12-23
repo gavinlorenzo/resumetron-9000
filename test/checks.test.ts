@@ -476,3 +476,11 @@ test("a model command that takes too long is stopped with everything it started,
   assert.equal(r.text, "x\u2014y");
   rmSync(dir, { recursive: true, force: true });
 });
+
+test("a job in another country is turned down by its code", async () => {
+  const { placeProblem } = await import("../src/places.ts");
+  const at = (location: string) => placeProblem({ location, title: "Support Specialist", remote: true }, { locations: [], remoteOk: true, remoteOnly: false }, { country: "United States", state: "IL" });
+  assert.match(at("-REMOTE, AU-") ?? "", /AU/);
+  assert.equal(at("Remote, US"), null);
+  assert.equal(at("Remote - IL"), null);
+});

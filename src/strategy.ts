@@ -227,10 +227,10 @@ async function weeklyReview(ctx: StrategyCtx): Promise<string> {
       chanceOfZeroInterviewsByNowAtBenchmark: Math.round(s.pZeroAtBaseline * 100) / 100,
       quotaShare: Math.round((shares.get(s.track.id) ?? 0) * 100) / 100,
       // Supply: a track that finds few postings has a search problem, not a hypothesis problem.
-      postingsScreened: (ledger.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE track_id = ? AND reason LIKE 'screened:%'").get(s.track.id) as any).n,
+      postingsScreened: (ledger.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE track_id = ? AND screened_at IS NOT NULL").get(s.track.id) as any).n,
       searches: ledger.queries("active").filter((q) => q.track_id === s.track.id).map((q) => q.query),
       interviewsCameFrom: apps.filter((a) => a.track_id === s.track.id && (a.outcome === "interview" || a.outcome === "offer")).map((a) => `${a.title} at ${a.company}`),
-      screeningPassed: ledger.db.prepare("SELECT title FROM jobs WHERE track_id = ? AND reason LIKE 'screened:%' AND status != 'rejected' ORDER BY updated_at DESC LIMIT 8").all(s.track.id).map((x: any) => x.title),
+      screeningPassed: ledger.db.prepare("SELECT title FROM jobs WHERE track_id = ? AND screened_at IS NOT NULL AND status != 'rejected' ORDER BY updated_at DESC LIMIT 8").all(s.track.id).map((x: any) => x.title),
       screeningRejectedBecause: ledger.db.prepare("SELECT reason FROM jobs WHERE track_id = ? AND status = 'rejected' AND reason LIKE 'screened:%' ORDER BY updated_at DESC LIMIT 6").all(s.track.id).map((x: any) => String(x.reason).slice(10, 160)),
     }));
   const lastMemo = latestMemo(ctx.root);

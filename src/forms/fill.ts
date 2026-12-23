@@ -1,5 +1,6 @@
 import type { Locator, Page, Request } from "playwright";
 import { comboOptions } from "./extract.ts";
+import type { Stop } from "../ledger.ts";
 import { matchOption, type Resolution } from "./resolve.ts";
 
 const el = (page: Page, id: string) => page.locator(`[data-rt-id="${id}"]`);
@@ -47,7 +48,7 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           for (const v of r.value as string[]) await el(page, f.optionIds![v]).check({ force: true });
           break;
         case "checkbox":
-          if (r.value === "true") await loc.check({ force: true });
+          await loc.setChecked(r.value === "true", { force: true });
           break;
         case "combobox": {
           const value = String(r.value);
@@ -76,7 +77,7 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
   }
   // Some boxes empty themselves unless one of their own suggestions is picked, so what the page
   // shows is read back: an answer that didn't stick is never reported as given.
-  const typed = resolutions.filter((r) => r.status === "fill" && ["text", "textarea"].includes(r.field.kind) && String(r.value));
+  const typed = resolutions.filter((r) => r.status === "fill" && ["text", "textarea", "email", "tel", "url", "number", "date"].includes(r.field.kind) && String(r.value));
   if (typed.length) {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.waitForTimeout(500);
@@ -139,14 +140,18 @@ async function pickPrompt(page: Page, rtId: string, value: string): Promise<bool
   return chosen();
 }
 
-type SubmitOutcome = "submitted" | "unconfirmed" | "failed" | "blocked";
+export interface Sent {
+  outcome: "submitted" | "unconfirmed" | "failed" | "blocked";
+  detail: string;
+  stop?: Stop;
+}
 
 const CONFIRM = /thank(s| you)[^.]{0,40}(appl|submit|interest)|application submitted|you('ve| have) (successfully )?applied|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied)/i;
 const CONFIRM_URL = /\/(thank-?you|thanks|confirmation|confirmed|success|submitted|application-submitted)\b/i;
 /** Greenhouse emails a code when it doubts a person is there. Like a CAPTCHA, it is yours to answer. */
 const EMAILED_CODE = /verification code was sent to|confirm you('re| are) (a )?human/i;
 /** Starts the reason of an application a site stopped to ask for a person. */
-export const HUMAN_CHECK = "the site asked for a human check";
+const HUMAN_CHECK = "the site asked for a human check";
 const CHALLENGE = 'iframe[src*="recaptcha"][src*="bframe"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], iframe[title*="challenge" i]';
 
 /**
@@ -173,26 +178,40 @@ async function submitButton(page: Page) {
   return i < 0 ? null : buttons.nth(i);
 }
 
-/** Ends the reason of an application that certainly never went out. */
-export const TRY_AGAIN = "it is safe to try again";
+
+export interface PageState {
+  url: string;
+  lines: Set<string>;
+}
+
+/** What a page shows before Submit is pressed, to tell what the site answers. */
+export async function pageState(page: Page): Promise<PageState> {
+  const text = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
+  return { url: page.url(), lines: new Set(text.split("\n").map((l) => l.trim())) };
+}
+
+async function challenged(page: Page): Promise<boolean> {
+  for (const frame of await page.locator(CHALLENGE).all()) if (await frame.isVisible().catch(() => false)) return true;
+  return false;
+}
 
 /** Clicks submit once and reports what the page did. Never retries, never works around a CAPTCHA. */
-export async function submitForm(page: Page): Promise<{ outcome: SubmitOutcome; detail: string }> {
+export async function submitForm(page: Page): Promise<Sent> {
   const button = await submitButton(page);
   if (!button) return { outcome: "failed", detail: "no submit button found" };
-  const before = page.url();
+  const before = await pageState(page);
   const site = (url: string) => new URL(url).hostname.split(".").slice(-2).join(".");
   let sent = false;
   const watch = (r: Request) => {
-    if (r.method() === "POST" && ["document", "fetch", "xhr"].includes(r.resourceType()) && site(r.url()) === site(before)) sent = true;
+    if (r.method() === "POST" && ["document", "fetch", "xhr"].includes(r.resourceType()) && site(r.url()) === site(before.url)) sent = true;
   };
   page.on("request", watch);
   try {
     await button.click();
     const result = await readOutcome(page, before);
     // Still on the form and nothing went to the site: it was never sent, so trying again is safe.
-    if (result.outcome === "unconfirmed" && !sent && page.url() === before && (await submitButton(page))) {
-      return { outcome: "failed", detail: `the form never sent anything after Submit was pressed; ${TRY_AGAIN}` };
+    if (result.outcome === "unconfirmed" && !sent && page.url() === before.url && (await submitButton(page))) {
+      return { outcome: "failed", detail: `the form never sent anything after Submit was pressed; it is safe to try again`, stop: "never_sent" };
     }
     return result;
   } finally {
@@ -201,7 +220,7 @@ export async function submitForm(page: Page): Promise<{ outcome: SubmitOutcome; 
 }
 
 /** After a submit click: what the page says happened. Reads up to three times as it settles. */
-export async function readOutcome(page: Page, before: string): Promise<{ outcome: SubmitOutcome; detail: string }> {
+export async function readOutcome(page: Page, before: PageState): Promise<Sent> {
   await Promise.race([page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {}), page.waitForTimeout(20_000)]);
   await page.waitForTimeout(1500);
 
@@ -209,17 +228,18 @@ export async function readOutcome(page: Page, before: string): Promise<{ outcome
   let body = "";
   for (let i = 0; i < 3; i++) {
     body = (await page.locator("body").innerText({ timeout: 1000 }).catch(() => "")) ?? "";
-    if (CONFIRM.test(body)) return { outcome: "submitted", detail: "confirmation page recognized" };
-    if (page.url() !== before && CONFIRM_URL.test(new URL(page.url()).pathname)) {
+    // A posting may thank you for your interest before anything is sent: only words that are new count.
+    const news = body.split("\n").filter((l) => !before.lines.has(l.trim())).join("\n");
+    if (await challenged(page)) break;
+    if (CONFIRM.test(news)) return { outcome: "submitted", detail: "confirmation page recognized" };
+    if (page.url() !== before.url && CONFIRM_URL.test(new URL(page.url()).pathname)) {
       return { outcome: "submitted", detail: `the site moved to a confirmation page (${page.url()})` };
     }
     await page.waitForTimeout(2500);
   }
-  if (EMAILED_CODE.test(body)) return { outcome: "blocked", detail: `${HUMAN_CHECK} with a code it emailed to you` };
-  for (const frame of await page.locator(CHALLENGE).all()) {
-    if (await frame.isVisible().catch(() => false)) return { outcome: "blocked", detail: `${HUMAN_CHECK} with a CAPTCHA` };
-  }
+  if (EMAILED_CODE.test(body)) return { outcome: "blocked", detail: `${HUMAN_CHECK} with a code it emailed to you`, stop: "human_check" };
+  if (await challenged(page)) return { outcome: "blocked", detail: `${HUMAN_CHECK} with a CAPTCHA`, stop: "human_check" };
   const invalid = await page.locator('[aria-invalid="true"], .error:visible, .field-error:visible, [class*="error"]:visible').count();
-  if (invalid > 0 && page.url() === before) return { outcome: "failed", detail: `${invalid} field(s) flagged by the site after submit` };
+  if (invalid > 0 && page.url() === before.url) return { outcome: "failed", detail: `${invalid} field(s) flagged by the site after submit` };
   return { outcome: "unconfirmed", detail: `no confirmation text recognized (now at ${page.url()})` };
 }

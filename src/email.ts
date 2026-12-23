@@ -50,7 +50,6 @@ export interface Mailbox {
 
 const PRESETS = {
   gmail: { imap: { host: "imap.gmail.com", port: 993, secure: true }, smtp: { host: "smtp.gmail.com", port: 465, secure: true } },
-  outlook: { imap: { host: "outlook.office365.com", port: 993, secure: true }, smtp: { host: "smtp.office365.com", port: 587, secure: false } },
 };
 
 /** `root` is the workspace, which relative OAuth file paths are resolved against. */
@@ -58,7 +57,7 @@ export function liveMailbox(cfg: NonNullable<Config["email"]>, root = "."): Mail
   const preset = cfg.provider === "custom" ? undefined : PRESETS[cfg.provider];
   const imap = cfg.imap ?? preset?.imap;
   const smtp = cfg.smtp ?? preset?.smtp;
-  if (!imap || !smtp) throw new Error("email: set imap and smtp hosts, or provider: gmail | outlook");
+  if (!imap || !smtp) throw new Error("email: set imap and smtp hosts, or provider: gmail");
   const user = cfg.user ?? cfg.address;
   let imapAuth: () => Promise<any>;
   let smtpAuth: () => Promise<any>;

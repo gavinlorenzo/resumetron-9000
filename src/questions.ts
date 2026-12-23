@@ -100,7 +100,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
       return r?.rulesOut ? [{ label: f.label, value: r.value }] : [];
     })[0];
     if (no) {
-      ledger.setStatus(row.id, "skipped", { reason: ruledOutReason(no.label, no.value) });
+      ledger.setStatus(row.id, "skipped", { reason: ruledOutReason(no.label, no.value), stop: "ruled_out" });
       continue;
     }
     if (fields.some(isOpen)) continue;

@@ -156,3 +156,31 @@ test("Claude Code's own report gives the reply and the real token use", async ()
   assert.deepEqual(r, { text: "OK", usage: { input: 15906, output: 597, cached: 2584 } });
   rmSync(dir, { recursive: true, force: true });
 });
+
+test("a page that thanked you before you applied doesn't count as a confirmation", async () => {
+  const { submitForm } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  const intro = "<p>Thank you for your interest in joining Acme.</p>";
+  const show = async (answer: string) => {
+    await page.route("http://apply.test/**", (route) => (route.request().method() === "GET" ? route.fulfill({ contentType: "text/html", body: `${intro}<form onsubmit="event.preventDefault(); fetch('/send', { method: 'POST' }).then((r) => r.text()).then((t) => { document.querySelector('#out').innerHTML = t; })"><input name="a"><button type="submit">Submit application</button></form><div id="out"></div>` }) : route.fulfill({ body: answer })));
+    await page.goto("http://apply.test/");
+    const r = await submitForm(page);
+    await page.unroute("http://apply.test/**");
+    return r.outcome;
+  };
+  assert.equal(await show("<p>We could not process your application.</p>"), "unconfirmed");
+  assert.equal(await show("<p>Thank you for applying!</p>"), "submitted");
+  await page.close();
+});
+
+test("a box the site ticked is unticked when the answer is no, and phone boxes are read back", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><label><input type="checkbox" checked> Send me marketing emails</label>
+    <label for="p">Phone *</label><input id="p" type="tel" required onblur="this.value = ''"></form>`);
+  const fields = await extractFields(page);
+  const r = await resolveFields(fields, formInputs({ ...pool, contact: { ...pool.contact, phone: "312-555-0142" } }));
+  assert.deepEqual(r.map((x) => x.status === "fill" && x.value), ["false", "312-555-0142"]);
+  assert.deepEqual(await fillForm(page, r), ["Phone"]);
+  assert.equal(await page.locator("input[type=checkbox]").isChecked(), false);
+  await page.close();
+});

@@ -6,7 +6,7 @@ import type { Ctx } from "./context.ts";
 import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, sendToEmployer } from "./email.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
-import { HUMAN_CHECK, fillForm, readOutcome, submitForm } from "./forms/fill.ts";
+import { fillForm, pageState, readOutcome, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, openAdvert, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
@@ -14,6 +14,7 @@ import { unfinished } from "./guard.ts";
 import { notAJob } from "./legitimacy.ts";
 import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packets.ts";
 import { addCoverLetter } from "./prepare.ts";
+import type { Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
 import { isBreezyUrl } from "./sources.ts";
 import { sleep } from "./util.ts";
@@ -43,7 +44,7 @@ const needsHuman = (r: Resolution): r is Resolution & { status: "needs_human" } 
 /** An answer that turns the application down by itself: "No" to the schedule the job requires. */
 const ruledOut = (resolutions: Resolution[]): FormResult | undefined => {
   const r = resolutions.find((x) => x.status === "fill" && x.rulesOut);
-  return r?.status === "fill" ? { status: "skipped", detail: ruledOutReason(r.field.label, r.value) } : undefined;
+  return r?.status === "fill" ? { status: "skipped", detail: ruledOutReason(r.field.label, r.value), stop: "ruled_out" } : undefined;
 };
 
 const needYou = (unresolved: { field: { label: string }; reason: string }[], failed: string[]) => {
@@ -56,6 +57,7 @@ const screenshotForm = (page: Page, packet: Packet) => page.screenshot({ path: j
 interface FormResult {
   status: "ready" | "needs_human" | "submitted" | "unconfirmed" | "failed" | "rejected" | "skipped";
   detail: string;
+  stop?: Stop;
 }
 
 /**
@@ -88,7 +90,7 @@ async function openForm(ctx: Ctx, page: Page, job: Job) {
 }
 
 const workdayClosed = (seen: Awaited<ReturnType<typeof openAdvert>>): FormResult | undefined =>
-  seen === "busy" ? { status: "needs_human", detail: `${HUMAN_CHECK} on Workday` } : seen === "dead" ? { status: "failed", detail: "closed: Workday says this posting no longer exists" } : undefined;
+  seen === "busy" ? { status: "needs_human", detail: "the site asked for a human check on Workday", stop: "human_check" } : seen === "dead" ? { status: "failed", detail: "closed: Workday says this posting no longer exists" } : undefined;
 
 /** Reads a form with nothing prepared yet. Returns what stops it, or undefined when it can be completed. */
 export async function checkForm(ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): Promise<FormResult | undefined> {
@@ -171,8 +173,8 @@ export async function processForm(
     ctx.ledger.sending(job.id, packet.dir);
     const sent = await submitForm(page);
     await keepProof(page, packet, sent);
-    if (sent.outcome === "blocked") return { status: "needs_human", detail: sent.detail };
-    return { status: sent.outcome, detail: sent.detail };
+    if (sent.outcome === "blocked") return { status: "needs_human", detail: sent.detail, stop: sent.stop };
+    return { status: sent.outcome, detail: sent.detail, stop: sent.stop };
   } finally {
     if (!opts.keepOpen) await page.close().catch(() => {});
   }
@@ -265,13 +267,13 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
   }
   if (how === "walk") return { status: "ready", detail: `filled ${pages} Workday pages; it's at Review for you to submit` };
 
-  const before = page.url();
+  const before = await pageState(page);
   ctx.ledger.sending(job.id, packet.dir);
   if (!(await pressSubmit(page))) return { status: "needs_human", detail: `reached Review but found no Submit button${handoff}` };
   const sent = await readOutcome(page, before);
   await keepProof(page, packet, sent);
-  if (sent.outcome === "blocked") return { status: "needs_human", detail: `${sent.detail}${handoff}` };
-  return { status: sent.outcome, detail: sent.detail };
+  if (sent.outcome === "blocked") return { status: "needs_human", detail: `${sent.detail}${handoff}`, stop: sent.stop };
+  return { status: sent.outcome, detail: sent.detail, stop: sent.stop };
 }
 
 /** Polls the inbox for Workday's verification email; returns its link, or null when time's up. */

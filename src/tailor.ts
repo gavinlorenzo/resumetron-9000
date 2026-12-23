@@ -1,8 +1,9 @@
+import { inventedIn } from "./claims.ts";
 import { z } from "zod";
 import { checkProse, contentStems } from "./guard.ts";
 import { normalize } from "./util.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
-import { poolForPrompt } from "./resume/compose.ts";
+import { docToText, poolForPrompt } from "./resume/compose.ts";
 import { type Goal, type Job, type Pool, TailorPlan, bullets } from "./schema.ts";
 
 const PLAN_SHAPE = `{
@@ -161,7 +162,7 @@ export async function writeCoverLetter(
   job: Job,
   resumeText: string,
   opts: { review?: boolean } = {},
-): Promise<{ paragraphs: string[]; removed: string[]; hooks: string[]; problems: string[] }> {
+): Promise<{ paragraphs: string[]; removed: string[]; hooks: string[]; problems: string[]; invented?: string }> {
   const notes = companyNotes(goal, job);
   const messages: { role: "user" | "assistant"; content: string }[] = [
     {
@@ -179,7 +180,13 @@ export async function writeCoverLetter(
     stable: `CANDIDATE GOAL:\n${goal.summary}\n\nEXTRA FACTS:\n${pool.facts.join("\n") || "(none)"}${lessonsFor(goal)}`,
   };
   let letter = await completeJson(llm, { ...req, messages }, Letter, LETTER_SHAPE);
-  let check = assessLetter(letter, job.description, job.company);
+  const theirs = `${resumeText}\n${docToText(pool)}\n${pool.facts.join("\n")}\n${goal.summary}\n${notes ?? ""}`;
+  const assess = async (l: Letter) => {
+    const c = assessLetter(l, job.description, job.company);
+    const invented = (await inventedIn(llm, new Map([["letter", l.paragraphs.join("\n\n")]]), theirs)).get("letter");
+    return { ...c, invented, problems: invented ? [...c.problems, `it says something the candidate never said: ${invented}`] : c.problems };
+  };
+  let check = await assess(letter);
   if (check.problems.length) {
     const revised = await completeJson(
       llm,
@@ -194,7 +201,7 @@ export async function writeCoverLetter(
       Letter,
       LETTER_SHAPE,
     );
-    const recheck = assessLetter(revised, job.description, job.company);
+    const recheck = await assess(revised);
     if (recheck.problems.length <= check.problems.length) {
       letter = revised;
       check = recheck;
@@ -232,8 +239,8 @@ export async function writeCoverLetter(
         ...letter,
         paragraphs: letter.paragraphs.map((p) => review.edits.reduce((acc, e) => (e.old.trim() && acc.includes(e.old) ? acc.replace(e.old, e.new) : acc), p)).filter((p) => p.trim()),
       };
-      const after = assessLetter(edited, job.description, job.company);
-      if (review.edits.length && after.problems.length <= check.problems.length && unsupported(edited) <= unsupported(letter)) {
+      const after = await assess(edited);
+      if (review.edits.length && !after.invented && after.problems.length <= check.problems.length && unsupported(edited) <= unsupported(letter)) {
         letter = edited;
         check = after;
       }
@@ -251,7 +258,7 @@ export async function writeCoverLetter(
       return out;
     })
     .filter(Boolean);
-  return { paragraphs, removed, hooks: check.used.map((h) => h.quote), problems: check.problems };
+  return { paragraphs, removed, hooks: check.used.map((h) => h.quote), problems: check.problems, invented: check.invented };
 }
 
 export function templateCoverLetter(template: string, job: Job, pool: Pool): string[] {

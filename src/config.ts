@@ -146,7 +146,7 @@ export const Config = z.object({
   /** IMAP/SMTP: reads employer replies to track outcomes, and applies by email where a posting asks for it. */
   email: z
     .object({
-      provider: z.enum(["gmail", "outlook", "custom"]).default("custom"),
+      provider: z.enum(["gmail", "custom"]).default("custom"),
       address: z.string(),
       user: z.string().optional(), // defaults to address
       passwordEnv: z.string().default("RESUMETRON_EMAIL_PASSWORD"),

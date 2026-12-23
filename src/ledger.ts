@@ -16,6 +16,9 @@ type JobStatus =
   | "failed" // submission attempted and rejected by the site
   | "skipped"; // you passed on it
 
+/** human_check: the site wants a person. never_sent: nothing left the form, so trying again is safe. ruled_out: an honest answer turns the application down. */
+export type Stop = "human_check" | "never_sent" | "ruled_out";
+
 export interface JobRow {
   id: string;
   source: string;
@@ -27,6 +30,8 @@ export interface JobRow {
   status: JobStatus;
   fit: number | null;
   reason: string | null;
+  /** Why it stopped, where that decides what happens next. */
+  stop: Stop | null;
   packet_dir: string | null;
   origin: string | null; // "q:<query id>" or "b:<ats>:<token>": which search surfaced it
   track_id: number | null;
@@ -249,7 +254,7 @@ export class Ledger {
 
   /** Brings a workspace from an older version up to date, once. */
   private upgrade(): void {
-    const VERSION = 1;
+    const VERSION = 2;
     if ((this.db.prepare("PRAGMA user_version").get() as any).user_version >= VERSION) return;
     for (const [table, col] of [
       ["jobs", "origin TEXT"], ["jobs", "updated_at TEXT"], ["jobs", "track_id INTEGER"], ["jobs", "outcome TEXT"],
@@ -274,6 +279,12 @@ export class Ledger {
     try {
       this.db.exec("ALTER TABLE jobs ADD COLUMN screened_at TEXT");
       this.db.exec("UPDATE jobs SET screened_at = updated_at WHERE reason LIKE 'screened%' OR status IN ('ready','needs_human','failed','submitted','unconfirmed')");
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e))) throw e;
+    }
+    try {
+      this.db.exec("ALTER TABLE jobs ADD COLUMN stop TEXT");
+      this.db.exec(`UPDATE jobs SET stop = CASE WHEN reason LIKE 'the site asked for a human check%' THEN 'human_check' WHEN reason LIKE '%it is safe to try again' THEN 'never_sent' WHEN reason LIKE 'the form asks "%' THEN 'ruled_out' END`);
     } catch (e) {
       if (!/duplicate column/i.test(String(e))) throw e;
     }
@@ -419,7 +430,7 @@ export class Ledger {
    * Moves a job to a new status. Only the moves in TRANSITIONS are allowed; `force` is for
    * things you record yourself ("I applied to this one on my own").
    */
-  setStatus(id: string, status: JobStatus, fields: { fit?: number; reason?: string; packet_dir?: string; screened?: boolean; force?: boolean } = {}): void {
+  setStatus(id: string, status: JobStatus, fields: { fit?: number; reason?: string; stop?: Stop; packet_dir?: string; screened?: boolean; force?: boolean } = {}): void {
     const cur = (this.db.prepare("SELECT status FROM jobs WHERE id = ?").get(id) as { status: JobStatus } | undefined)?.status;
     if (cur && !fields.force && cur !== status && !TRANSITIONS[cur].includes(status)) {
       throw new Error(`a job can't go from ${cur} to ${status}`);
@@ -427,14 +438,14 @@ export class Ledger {
     const t = now();
     this.db
       .prepare(
-        `UPDATE jobs SET status = ?, fit = COALESCE(?, fit), reason = COALESCE(?, reason),
+        `UPDATE jobs SET status = ?, fit = COALESCE(?, fit), reason = COALESCE(?, reason), stop = ?,
            packet_dir = COALESCE(?, packet_dir), updated_at = ?,
            screened_at = COALESCE(screened_at, ?),
            prepared_at = CASE WHEN ? IN ('ready','needs_human') AND prepared_at IS NULL THEN ? ELSE prepared_at END,
            submitted_at = CASE WHEN ? IN ('submitted','unconfirmed') AND status NOT IN ('submitted','unconfirmed') THEN ? ELSE submitted_at END
          WHERE id = ?`,
       )
-      .run(status, fields.fit ?? null, fields.reason ?? null, fields.packet_dir ?? null, t, fields.screened ? t : null, status, t, status, t, id);
+      .run(status, fields.fit ?? null, fields.reason ?? null, fields.stop ?? null, fields.packet_dir ?? null, t, fields.screened ? t : null, status, t, status, t, id);
   }
 
   /** Recorded before anything is sent, so a crash right after can't lead to a second application. */
@@ -476,7 +487,7 @@ export class Ledger {
   /** Rows for exclusion evidence: title and company survive slimming, so old decisions still count. */
   decided(): { title: string; company: string; status: JobStatus; reason: string | null }[] {
     return this.db
-      .prepare(`SELECT title, company, status, reason FROM jobs WHERE reason LIKE 'screened:%' OR status IN ('needs_human','failed') OR status IN ${ATTEMPTED}`)
+      .prepare(`SELECT title, company, status, reason FROM jobs WHERE screened_at IS NOT NULL OR status IN ('needs_human','failed') OR status IN ${ATTEMPTED}`)
       .all() as any[];
   }
 

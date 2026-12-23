@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { matchesWaiting } from "./email.ts";
-import { RULED_OUT } from "./forms/resolve.ts";
 import { type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { knownAt } from "./network.ts";
 import { readResearch } from "./outreach.ts";
@@ -14,7 +13,7 @@ import type { Goal } from "./schema.ts";
 
 const log = (s: string) => console.log(s);
 
-const droppedByAnswers = (ledger: Ledger) => ledger.byStatus("skipped").filter((r) => r.reason?.startsWith(RULED_OUT));
+const droppedByAnswers = (ledger: Ledger) => ledger.byStatus("skipped").filter((r) => r.stop === "ruled_out");
 
 /** The queue for an assistant to read: every question in full. */
 export function queueData(ledger: Ledger) {
