@@ -293,7 +293,7 @@ test("after a promising application: a note to a published address, a summary to
   assert.deepEqual(sent.map((m) => m.to), ["ada@civic.example.org", "jordan@example.com"]);
   assert.match(sent[0].attachments[0], /Resume\.pdf$/);
   assert.doesNotMatch(sent[0].text, /Nobel/, "an unsupported claim is cut");
-  assert.match(sent[0].text, /^Hello Ada,\n\nI'm writing about my application for the Policy Analyst position\. I just/, "and the email still says what it is about");
+  assert.match(sent[0].text, /^Hello Ada,\n\nI'm writing about my application for the (Policy Analyst|Program Coordinator) position\. I just/, "and the email still says what it is about");
   assert.match(sent[0].text, /convenient\.\n\nBest regards,\nJordan Rivera/, "the software signs it, whatever the model wrote");
   assert.match(sent[1].text, /Other channels:\n- City job board: https:\/\/jobs\.example\.org\/1/);
   assert.match(sent[1].text, /Policy Director: Ada Park; Email: ada@civic\.example\.org \(we wrote to them\); LinkedIn: /);

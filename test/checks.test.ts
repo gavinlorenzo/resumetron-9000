@@ -484,3 +484,9 @@ test("a job in another country is turned down by its code", async () => {
   assert.equal(at("Remote, US"), null);
   assert.equal(at("Remote - IL"), null);
 });
+
+test("emails go to the people named and to one shared mailbox, the hiring one", async () => {
+  const { recipients } = await import("../src/outreach.ts");
+  const c = (name: string, email: string) => ({ name, email });
+  assert.deepEqual(recipients([c("Acme Talk2Us", "talk2us@acme.example"), c("Careers team", "careers@acme.example"), c("Dana Kim", "dkim@acme.example"), c("Ada Wong", "ada.wong@acme.example")]).map((x) => x.email), ["dkim@acme.example", "ada.wong@acme.example", "careers@acme.example"]);
+});

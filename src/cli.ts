@@ -832,7 +832,7 @@ program
       log(`Disk: ledger ${formatBytes(dirSize(w.ledger) + dirSize(`${w.ledger}-wal`))}, packets ${formatBytes(dirSize(w.applications))}, logs ${formatBytes(dirSize(join(w.root, "logs")))}`);
       const usage = ledger.usageSummary();
       if (usage.length) {
-        log(`Tokens, last 30 days${cfg.provider.type === "command" ? " (estimated from the length of the text)" : ""}:`);
+        log(`Tokens, last 30 days${cfg.provider.type === "command" ? " (real use where Claude Code reports it, otherwise estimated from the length of the text)" : ""}:`);
         for (const u of usage) log(`  ${u.purpose.padEnd(10)} ${String(u.calls).padStart(4)} calls  ${u.input} in / ${u.output} out / ${u.cached} cached`);
       }
     }, w);
