@@ -155,15 +155,17 @@ export async function extractFields(page: Page): Promise<FormField[]> {
 
       if (el.closest("[class*='autofill']")) continue; // "upload a resume to fill this form": values must come from you
 
-      if (type === "file" && /^video/.test(input.accept)) {
+      if (type === "file") {
         const entry = entryOf(el);
-        if (entry && seenVideo.has(entry)) continue; // a recorder has several inputs for one question
-        if (entry) seenVideo.add(entry);
+        if (entry?.querySelector("input[type=file][accept^=video]")) {
+          if (seenVideo.has(entry)) continue; // a recorder has several inputs for one question
+          seenVideo.add(entry);
+        }
       }
       if (type === "file") {
         // Upload buttons say "Attach"; the field's own heading says what to attach.
         const c = container(el);
-        const raw = textOf(c?.querySelector("label,legend,[class*='label'],[class*='Label']") ?? null) || questionLabel(el);
+        const raw = textOf(entryTitle(el)) || textOf(c?.querySelector("label,legend,[class*='label'],[class*='Label']") ?? null) || questionLabel(el);
         out.push({ rtId: tag(el), kind: "file", label: clean(raw), required: requiredOf(el, raw), options: [] });
         continue;
       }
