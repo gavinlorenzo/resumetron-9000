@@ -1,10 +1,10 @@
 import { availability } from "./forms/judge.ts";
 import { join } from "node:path";
-import { applicant, checkForm, processForm } from "./apply.ts";
-import { type CampaignCtx, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
+import { TurnedAway, applicant, checkForm, processForm } from "./apply.ts";
+import { addAlerts, type CampaignCtx, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
-import { canSend, syncInbox } from "./email.ts";
+import { canSend, syncInbox, workdayReady } from "./email.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { checkGates } from "./gates.ts";
 import { type JobRow, type Ledger, screenOf } from "./ledger.ts";
@@ -53,6 +53,9 @@ class Outage extends Error {
   }
 }
 
+/** Workday asked for a person lately, so its jobs wait. */
+const resting = (ledger: Ledger, job: Job) => isWorkdayUrl(job.applyUrl) && (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString();
+
 type Candidate = { row: JobRow; job: Job; standard?: Standard };
 
 /** One scheduled pass: read mail, plan, search, filter, screen, apply (or prepare), then write to people. */
@@ -66,7 +69,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
     enough: cfg.quota.maxPerDay * STOCK_DAYS,
-    sendable: () => ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg)),
+    sendable: () => ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg) && !resting(ledger, ledger.job(row))),
     async rejectIfClosed(job) {
       if (!cfg.matching.checkLiveness || !camp.sources.alive) return undefined;
       const live = await camp.sources.alive(job);
@@ -79,7 +82,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const runNo = Number(ledger.meta("runs") ?? 0) + 1;
   ledger.setMeta("runs", String(runNo));
 
-  await readMail(ctx, r.dryRun);
+  await readMail(ctx, camp, r.dryRun);
   try {
     const memo = await maybeReview({ cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, root: ctx.ws.root, log });
     if (memo) log(`Strategy memo: ${memo}`);
@@ -101,17 +104,21 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   }
   if (r.sending && ctx.mailbox) await writeToPeople(ctx, r);
   ledger.setMeta("lastFailure", "");
-  log(`${r.sendable().length} more job(s) ready to apply to on the next runs.`);
+  const paused = ledger.screened(minFit).filter((row) => resting(ledger, ledger.job(row))).length;
+  log(`${r.sendable().length} more job(s) ready to apply to on the next runs.${paused ? ` ${paused} on Workday wait until it lets us back in.` : ""}`);
+  const onWorkday = workdayReady(cfg) ? 0 : ((await camp.sources.leftOnWorkday?.().catch(() => 0)) ?? 0);
+  if (onWorkday) log(`${onWorkday.toLocaleString("en-US")} more openings in your area are on Workday, which needs an account at each employer. To include them, see Workday in the README.`);
   ledger.note("run", `run ${runNo}: ${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(", ") || "nothing new"}`);
   return tally;
 }
 
 /** Reads employers' replies, so the strategy works from real results. */
-async function readMail(ctx: Ctx, dryRun: boolean): Promise<void> {
+async function readMail(ctx: Ctx, camp: CampaignCtx, dryRun: boolean): Promise<void> {
   const { cfg, ledger, log } = ctx;
   if (!ctx.mailbox || dryRun) return; // news of an interview is emailed on
   try {
     const inbox = await syncInbox(ctx.mailbox, ledger, { llm: ctx.llm, limit: cfg.email?.maxPerSync ?? 200, log });
+    if (inbox.alerts.length) log(`LinkedIn alerts: ${inbox.alerts.length} job(s) named, ${await addAlerts(camp, inbox.alerts)} new one(s) found on the employer's own board.`);
     if (inbox.outcomes.length) log(`Inbox: ${inbox.outcomes.join("; ")}`);
     for (const o of inbox.outcomes) ledger.note("outcome", o);
     await passOn(ctx, inbox.replies);
@@ -229,10 +236,11 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
     const down = await screen(ctx, run.minFit, () => run.enough - run.sendable().length, run.rejectIfClosed, run.bump);
     if (down) throw new Outage(down);
     // A good match from an aggregator can go out once the employer's own form is found.
-    // Skipped when today's applications are covered: each lookup is a web search, the dearest step there is.
-    const formless = run.sendable().length >= cfg.quota.maxPerDay ? [] : ledger.screened(run.minFit).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg));
+    // Each lookup is a web search, the dearest step there is: the best matches first, and only until this run has enough to send.
+    const short = cfg.quota.maxPerRun - run.sendable().length;
+    const formless = short <= 0 ? [] : ledger.screened(run.minFit).sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg));
     if (formless.length) log(`Looking for employers' own forms for ${formless.length} good match(es)...`);
-    const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless);
+    const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless, short);
     if (found.length) {
       log(`Found employers' own postings: ${found.join(", ")}`);
       const more = await sweepNewBoards(run.camp);
@@ -253,10 +261,11 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
   const { cfg, ledger, log } = ctx;
   let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday());
   if (room <= 0) log("Today's quota is used; the rest wait for the next run.");
+  const refusing = new Set<string>();
   for (const p of orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg)), room, mode)) {
     if (room <= 0) break;
     const onWorkday = isWorkdayUrl(p.job.applyUrl);
-    if (onWorkday && (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString()) continue;
+    if (resting(ledger, p.job) || refusing.has(new URL(p.job.applyUrl).host)) continue;
     if (p.row.status !== "ready" && ledger.companyCount30d(p.job.company, true) >= cfg.quota.maxPerCompanyPer30Days) continue;
     log(`\n> ${p.job.company} | ${p.job.title}  (fit ${p.row.fit ?? "?"})`);
     const closed = await rejectIfClosed(p.job);
@@ -288,6 +297,16 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
       if (e instanceof BudgetExceededError) {
         log(`Token budget reached: ${e.message}. Stopping this run.`);
         break;
+      }
+      if (e instanceof TurnedAway) {
+        // Asking a site that refuses only makes it worse: its other jobs wait for the next run too.
+        refusing.add(e.host);
+        const known = screenOf(ledger.must(p.job.id));
+        const times = (known.turnedAway ?? 0) + 1;
+        ledger.setScreen(p.job.id, { ...known, turnedAway: times });
+        if (times >= 3) ledger.setStatus(p.job.id, "needs_human", { reason: `${e.message} on ${times} runs; open it yourself` });
+        log(`  ${e.message}; ${times >= 3 ? "it's in your queue" : "trying again next run"}`);
+        continue;
       }
       if (ledger.must(p.job.id).status === "unconfirmed") {
         log(`  unconfirmed: something went wrong while it was being sent (${errorMessage(e)})`);

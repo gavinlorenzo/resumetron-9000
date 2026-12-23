@@ -63,6 +63,8 @@ export interface ScreenDetail {
   warnings?: string[];
   /** The form never went out once already, so it was tried again. */
   retried?: boolean;
+  /** Runs in which the site didn't open. */
+  turnedAway?: number;
 }
 
 export const screenOf = (row: Pick<JobRow, "screen">): ScreenDetail => (row.screen ? JSON.parse(row.screen) : {});

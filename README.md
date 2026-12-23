@@ -68,7 +68,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 | USAJOBS | Free | US federal jobs | You finish it |
 | Adzuna | Free | Most job sites | Finds the employer's own form or address |
 
-The index is downloaded once a day and searched on your computer. Every opening in your own area is considered, whatever its title. LinkedIn and Indeed aren't searched, because they ban accounts that apply automatically.
+The index is downloaded once a day and searched on your computer. Every opening in your own area is considered, whatever its title. LinkedIn and Indeed aren't searched, because they ban accounts that apply automatically. LinkedIn's job alert emails work, though: send them to the address you connect under [Email](#email), and each job that is also on the employer's own board joins the search.
 
 When a good match has no form the tool can fill in, it looks for the employer's own posting, and then for a published address to send the application to. If it finds neither, the job is listed under "Good matches" in `resumetron queue`, with links and contacts.
 
@@ -92,7 +92,7 @@ Put an app password (Google Account → Security → App passwords) in that envi
 - **Contacts.** After a strong application goes out, a web search looks for the hiring manager and recruiters. An address is used only when it appears on a public page about that employer. Addresses are never guessed, and nobody gets a second first email.
 - **Follow-ups.** One goes out after 7 quiet days and another 7 days later, in the same email thread. Any reply stops them.
 - **A summary to forward.** You get one short email for each of these jobs: what was sent, other places to apply, and each contact's email, phone and LinkedIn. Interview requests and offers are passed on the same way. Set `outreach.summaryTo` to send them to another address.
-- **Privacy.** Only messages about your applications are opened. See [PRIVACY.md](PRIVACY.md).
+- **Privacy.** Only messages about your applications, and LinkedIn job alerts, are opened. See [PRIVACY.md](PRIVACY.md).
 
 With `submit: review`, nothing is emailed to an employer unless you send it.
 

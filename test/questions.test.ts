@@ -184,3 +184,21 @@ test("a box the site ticked is unticked when the answer is no, and phone boxes a
   assert.equal(await page.locator("input[type=checkbox]").isChecked(), false);
   await page.close();
 });
+
+test("a digits-only pay box gets one figure, dates stay in their own block, and pre-ticked groups are cleared", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form>
+    <label for="s">Desired salary</label><input id="s" oninput="this.value = this.value.replace(/\\D/g, '')">
+    <div><label for="c">Company name</label><input id="c"><label for="jy">Start date year</label><input id="jy"></div>
+    <div><label for="u">School</label><input id="u"><label for="ey">End date year</label><input id="ey"></div>
+    <fieldset><legend>Keep me posted</legend><label><input type="checkbox" name="m" value="a" checked> Marketing emails</label><label><input type="checkbox" name="m" value="b"> SMS</label></fieldset></form>`);
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.filter((f) => f.section).map((f) => [f.label, f.section]), [["Start date year", "employment"], ["End date year", "education"]]);
+  const r = await resolveFields(fields, formInputs(pool, [{ match: "desired salary", answer: "$45,000 to $55,000 a year" }]));
+  assert.deepEqual(await fillForm(page, r), []);
+  assert.equal(await page.locator("#s").inputValue(), "45000");
+  assert.equal(r[0].status === "fill" && r[0].value, "45000", "and that is what is reported");
+  assert.equal(await page.locator("#jy").inputValue(), "", "a school's date never answers for a job");
+  assert.equal(await page.locator("input[value=a]").isChecked(), false);
+  await page.close();
+});

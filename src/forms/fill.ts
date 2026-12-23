@@ -5,6 +5,26 @@ import { matchOption, type Resolution } from "./resolve.ts";
 
 const el = (page: Page, id: string) => page.locator(`[data-rt-id="${id}"]`);
 
+const PAY = /salary|\bpay\b|compensation|wage|\brate\b/i;
+const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}.]/gu, "").replace(/\.(?!\d)/g, "");
+const digits = (s: string) => s.replace(/\D/g, "");
+
+/** Whether a box shows the answer, however the site formats it: "(312) 555-0142" for "312-555-0142", "Columbus, OH, USA" for "Columbus, OH". */
+export function holds(shown: string, want: string): boolean {
+  const [s, w] = [bare(shown), bare(want)];
+  if (!s) return false;
+  if (s === w || s.startsWith(w)) return true;
+  if (/^https?:/i.test(want) && w.endsWith(s)) return true;
+  if (/^[\d\s().+-]+$/.test(want) && digits(want).length >= 10) return digits(shown).slice(-10) === digits(want).slice(-10);
+  return /^[\d.,]+$/.test(want) && /^[\d.,\s$]+$/.test(shown) && Number(shown.replace(/[^\d.]/g, "")) === Number(want.replace(/,/g, ""));
+}
+
+/** "$45,000 to $55,000 a year" -> "45000"; "$50k" -> "50000". */
+export function firstNumber(text: string): string | undefined {
+  const m = text.match(/(\d[\d,]*(?:\.\d+)?)\s*(k\b)?/i);
+  return m ? String(Number(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1)) : undefined;
+}
+
 /** Types into a box that only accepts its own suggestions (Lever's location) and picks the one that matches. */
 async function pickSuggestion(page: Page, loc: Locator, value: string): Promise<boolean> {
   await loc.click();
@@ -45,7 +65,7 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           break;
         }
         case "checkbox-group":
-          for (const v of r.value as string[]) await el(page, f.optionIds![v]).check({ force: true });
+          for (const [option, id] of Object.entries(f.optionIds!)) await el(page, id).setChecked(r.value.includes(option), { force: true });
           break;
         case "checkbox":
           await loc.setChecked(r.value === "true", { force: true });
@@ -83,9 +103,23 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
     await page.waitForTimeout(500);
   }
   for (const r of typed) {
+    if (r.status !== "fill") continue;
     const loc = el(page, r.field.rtId);
-    const empty = () => loc.inputValue().then((v) => !v.trim(), () => false);
-    if ((await empty()) && !((await pickSuggestion(page, loc, String((r as { value: unknown }).value)).catch(() => false)) && !(await empty()))) refused(r);
+    const shown = () => loc.inputValue().catch(() => undefined);
+    const want = String(r.value);
+    let now = await shown();
+    if (now === undefined) continue; // not a box whose text can be read
+    if (!now.trim() && (await pickSuggestion(page, loc, want).catch(() => false))) now = (await shown()) ?? "";
+    if (!holds(now, want) && PAY.test(r.field.label) && firstNumber(want)) {
+      // A digits-only box runs "$45,000 to $55,000" together. It gets the first figure alone.
+      r.value = firstNumber(want)!;
+      await loc.fill(r.value).catch(() => {});
+      now = (await shown()) ?? "";
+    }
+    if (!holds(now, String(r.value))) {
+      await loc.fill("").catch(() => {});
+      refused(r);
+    }
   }
   const file = resolutions.find((r) => r.status === "fill" && r.field.kind === "file");
   if (!(await uploads.done(file ? 60_000 : 0)) && file) failed.push(`${file.field.label}: the upload didn't finish`);

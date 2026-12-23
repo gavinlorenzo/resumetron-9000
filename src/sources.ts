@@ -30,6 +30,8 @@ export interface SourceSet {
   search(source: SearchSource, query: string, location: string, page: number): Promise<{ jobs: Job[]; more: boolean }>;
   /** The employer's own posting for a job an aggregator listed, from the job index. */
   employerPosting?(company: string, title: string): Promise<Job | null>;
+  /** Openings for this person that are left out because Workday isn't set up. */
+  leftOnWorkday?(): Promise<number>;
   /** Finds a company's job board by guessing its token on each ATS that can be probed. */
   findBoard(company: string): Promise<{ ats: Ats; token: string } | null>;
   /** Whether a posting is still open. Optional: without it, every job is assumed open. */
@@ -518,6 +520,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDi
       const hit = await directory?.find(company, title);
       return hit ? readOpening(hit[3], hit[0], hit[1]).catch(() => null) : null;
     },
+    leftOnWorkday: async () => (await directory?.leftOnWorkday()) ?? 0,
     alive: checkLiveness,
     sweep: (ats, token, company, keep) => BOARDS[ats](token, company, keep),
     posting: singlePosting,

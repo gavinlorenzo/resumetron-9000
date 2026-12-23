@@ -293,6 +293,8 @@ export const isCoverField = (f: Pick<FormField, "kind" | "label">) =>
 /** Consent and marketing boxes. One the site ticked in advance is not the applicant's yes. */
 const CONSENT_BOX = /market|newsletter|promot|special offers|talent (pool|community|network)|job alerts|consent|agree|text messag|\bsms\b/i;
 
+const tickedForYou = (f: FormField) => Boolean(f.value) && ((f.kind === "checkbox" && CONSENT_BOX.test(f.label)) || (f.kind === "checkbox-group" && CONSENT_BOX.test(`${f.label} ${f.options.join(" ")}`)));
+
 const HISTORY_DATE = /^(start|end|from|to)( date)? (month|year)\s*\*?$/i;
 
 /** Why a job is dropped when an honest answer would turn the application down. */
@@ -322,7 +324,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else if (inp.known?.some((k) => sameField(k, f) && k.status === "draft")) toWrite.push(f);
     // Optional questions with a list of answers may be what a recruiter filters on, so they're judged too.
     // Personal ones, and ones to write, are left blank unless you've said something about them.
-    else if (f.required || (f.kind === "checkbox" && f.value && CONSENT_BOX.test(f.label)) || (f.options.length > 0 && !SENSITIVE.test(f.label)) || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);
+    else if (f.required || tickedForYou(f) || (f.options.length > 0 && !SENSITIVE.test(f.label)) || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);
     else out.set(f, { field: f, status: "skip", reason: "optional" });
   }
 
@@ -332,7 +334,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     if (v.verdict === "write" && f.required) toWrite.push(f);
     else if (v.verdict === "answer" && !f.required && !f.options.length && /^(none|n\/?a)$/i.test(String(v.value))) out.set(f, { field: f, status: "skip", reason: "you have none" });
     else if (v.verdict === "answer") out.set(f, { ...settle(f, v.value, v.from, v.because), ...(v.rulesOut ? { rulesOut: true } : {}) });
-    else if (!f.required && f.kind === "checkbox" && f.value) out.set(f, { field: f, status: "fill", value: "false", source: "llm", because: "the form had ticked this for you, and nothing you've said agrees to it" });
+    else if (!f.required && tickedForYou(f)) out.set(f, { field: f, status: "fill", value: f.kind === "checkbox" ? "false" : [], source: "llm", because: "the form had ticked this for you, and nothing you've said agrees to it" });
     else out.set(f, missing(f, v.verdict === "ask" ? v.reason : "optional"));
   }
   if (inp.write === "now") for (const r of await writeAnswers(inp.llm, toWrite, inp)) out.set(r.field, r);
@@ -374,7 +376,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   if (own) return settle(f, own.answer, "bank", "your answer to this question");
   // "Start date year", "End date month": a date inside an education or work-history entry, not when you can start.
   if (HISTORY_DATE.test(label.trim())) {
-    const date = educationDate(label, education?.date);
+    const date = f.section === "education" ? educationDate(label, education?.date) : undefined;
     return date ? settle(f, date, "identity") : missing(f, "a date in an education or work history entry");
   }
   // A list may word it its own way ("Cybersecurity" under "Computer Science"): worth a closer look.

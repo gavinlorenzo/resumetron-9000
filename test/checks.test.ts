@@ -208,7 +208,7 @@ test("form answers pick the right option and the right part of an address", asyn
 
   // A date inside an education entry never takes a standing "start date" answer.
   const dates = await resolveFields(
-    [f("Start date year"), f("End date month", "select", undefined, ["January", "May"]), f("Earliest start date")],
+    [{ ...f("Start date year"), section: "education" }, { ...f("End date month", "select", undefined, ["January", "May"]), section: "education" }, f("Earliest start date")] as any,
     formInputs(pool, [{ match: "start date|earliest", answer: "Immediately" }]),
   );
   assert.deepEqual(dates.map((r) => r.status), ["needs_human", "needs_human", "fill"]);
@@ -489,4 +489,35 @@ test("emails go to the people named and to one shared mailbox, the hiring one", 
   const { recipients } = await import("../src/outreach.ts");
   const c = (name: string, email: string) => ({ name, email });
   assert.deepEqual(recipients([c("Acme Talk2Us", "talk2us@acme.example"), c("Careers team", "careers@acme.example"), c("Dana Kim", "dkim@acme.example"), c("Ada Wong", "ada.wong@acme.example")]).map((x) => x.email), ["dkim@acme.example", "ada.wong@acme.example", "careers@acme.example"]);
+});
+
+test("LinkedIn's alert emails give the title and company of each job", async () => {
+  const { alertJobs } = await import("../src/email.ts");
+  const mail = `Your job alert for clerk in United States
+30+ new jobs match your preferences.
+
+Data Entry Clerk
+Acme Robotics
+Atlanta, GA
+View job: https://www.linkedin.com/comm/jobs/view/4000000001/?trk=x
+
+---------------------------------------------------------
+
+Records Specialist
+Northwind
+Remote
+
+This company is actively hiring
+View job: https://www.linkedin.com/comm/jobs/view/4000000002/?trk=x
+
+See all jobs https://www.linkedin.com/comm/jobs/search?x=1`;
+  assert.deepEqual(alertJobs(mail), [{ title: "Data Entry Clerk", company: "Acme Robotics" }, { title: "Records Specialist", company: "Northwind" }]);
+});
+
+test("a box holds the answer only when it shows the same thing", async () => {
+  const { firstNumber, holds } = await import("../src/forms/fill.ts");
+  for (const [shown, want] of [["(312) 555-0142", "312-555-0142"], ["+1 312 555 0142", "(312) 555-0142"], ["Columbus, OH, USA", "Columbus, OH"], ["linkedin.com/in/x", "https://linkedin.com/in/x"], ["50,000.00", "50000"], ["I'm glad.\r\nYes.", "I'm glad.\nYes."]]) assert.ok(holds(shown, want), shown);
+  for (const [shown, want] of [["4500055000", "$45,000 to $55,000 a year"], ["2050", "20.50"], ["", "x"], ["I led the te", "I led the team."]]) assert.ok(!holds(shown, want), shown);
+  assert.equal(firstNumber("$45,000 to $55,000 a year"), "45000");
+  assert.equal(firstNumber("around $50k"), "50000");
 });

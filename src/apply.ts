@@ -17,7 +17,7 @@ import { addCoverLetter } from "./prepare.ts";
 import type { Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
 import { isBreezyUrl } from "./sources.ts";
-import { sleep } from "./util.ts";
+import { errorMessage, sleep } from "./util.ts";
 
 // Applies to one job: reads its form, decides the answers, fills it in, and sends it when told to.
 
@@ -81,8 +81,20 @@ async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: bool
 }
 
 /** Opens a hosted form and reads its fields; null when the page has no application form. */
+/** The site didn't show the form this time. That says nothing about the job, so it's tried again later. */
+export class TurnedAway extends Error {
+  readonly host: string;
+  constructor(url: string, why: string) {
+    super(`${new URL(url).host} didn't open (${why})`);
+    this.host = new URL(url).host;
+  }
+}
+
 async function openForm(ctx: Ctx, page: Page, job: Job) {
-  await page.goto(job.applyUrl, { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs });
+  const res = await page.goto(job.applyUrl, { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs }).catch((e) => {
+    throw new TurnedAway(job.applyUrl, errorMessage(e).split("\n")[0]);
+  });
+  if (res && ([403, 429].includes(res.status()) || res.status() >= 500)) throw new TurnedAway(job.applyUrl, `HTTP ${res.status()}`);
   await page.waitForSelector("input, textarea, select", { timeout: 20_000 }).catch(() => {});
   await page.waitForTimeout(1000);
   const fields = await extractFields(page);

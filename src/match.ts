@@ -18,6 +18,7 @@ export function hardFilter(job: Job, goal: Goal, cfg: Config, home: Home = {}): 
   if (goal.blockedCompanies.some((c) => normalize(c) === normalize(job.company))) return "blocked company";
   const ex = goal.titleExclude.find((t) => phraseIn(t, job.title));
   if (ex) return `title contains "${ex}"`;
+  if (goal.dealbreakers.some((d) => /unpaid|volunteer/i.test(d)) && /\bunpaid\b|^volunteer\b(?! ?(\w+ )?(coordinat|manage|program|service|engage|director|specialist|recruit|relation))|\bvolunteer\)?$/i.test(job.title.trim())) return "unpaid, going by its title";
   if (goal.titleInclude.length && !goal.titleInclude.some((t) => phraseIn(t, job.title))) return "title matches no include term";
   if (goal.minSalary && job.salaryMax && job.salaryMax < goal.minSalary) return `pays up to ${job.salaryMax}`;
   if (job.postedAt) {

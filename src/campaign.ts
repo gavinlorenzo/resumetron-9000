@@ -1,3 +1,4 @@
+import type { Alert } from "./email.ts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey, employerForm, sameJob } from "./ledger.ts";
@@ -307,7 +308,7 @@ export function applyPlan(ctx: CampaignCtx, plan: Plan): string[] {
 }
 
 /** Looks up job boards for companies that produced a match, plus ones the planner named. */
-export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[] = []): Promise<string[]> {
+export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[] = [], need = Infinity): Promise<string[]> {
   const { ledger, sources, cfg } = ctx;
   if (!cfg.campaign.discoverBoards) return [];
   const found: string[] = [];
@@ -334,7 +335,7 @@ export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fr
     } catch {}
   }
   ledger.setMeta("pendingCompanies", JSON.stringify(pending.filter((p) => !tried.includes(p))));
-  found.push(...(await lookUpForms(ctx, fromJobs)));
+  found.push(...(await lookUpForms(ctx, fromJobs, need)));
   if (found.length) ledger.note("boards", `found job boards for ${found.join(", ")}; they'll be read in full`);
   return found;
 }
@@ -347,7 +348,7 @@ export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fr
  * What each lookup found is kept as a probe (`form:`, `miss:<system>`, `none`), so `resumetron
  * boards` can show which hiring systems are worth supporting next.
  */
-async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[]): Promise<string[]> {
+async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[], need: number): Promise<string[]> {
   const { ledger, sources, cfg, log } = ctx;
   const found: string[] = [];
   const tally: Record<string, number> = {};
@@ -372,7 +373,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
         continue;
       }
     }
-    if (!sources.lookup || left <= 0) continue;
+    if (!sources.lookup || left <= 0 || (tally.linked ?? 0) >= need) continue;
     left--;
     let outcome: string;
     try {
@@ -457,4 +458,14 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
   // A site that wouldn't answer isn't a miss: the job is looked up again on the next run.
   if (unread) throw unread;
   return `miss:${hiringSystem(urls[0])}`;
+}
+
+/** Jobs LinkedIn emailed about, added from the employer's own board when the job index has it. LinkedIn itself is never opened. */
+export async function addAlerts(ctx: CampaignCtx, alerts: Alert[]): Promise<number> {
+  let added = 0;
+  for (const a of alerts) {
+    const job = await ctx.sources.employerPosting?.(a.company, a.title).catch(() => null);
+    if (job) added += ctx.ledger.addJobs([job], "alert").fresh;
+  }
+  return added;
 }

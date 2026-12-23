@@ -293,6 +293,32 @@ function worthReading(m: InboundMessage, apps: SentApplication[]): boolean {
   });
 }
 
+/** A job named in one of LinkedIn's alert emails. */
+export interface Alert {
+  title: string;
+  company: string;
+}
+
+const ALERT_SENDER = /@([\w-]+\.)?linkedin\.com\b/i;
+const JOB_LINK = /linkedin\.com\/(comm\/)?jobs\/view\//i;
+
+/** The jobs in a LinkedIn alert: each is a title, a company and a place on lines of their own, then a link. */
+export function alertJobs(text: string): Alert[] {
+  const out: Alert[] = [];
+  let groups: string[][] = [[]];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (JOB_LINK.test(line)) {
+      // Badges such as "Actively hiring" may stand alone between the job and its link.
+      const job = groups.filter((g) => g.length >= 2).at(-1);
+      if (job) out.push({ title: job[0], company: job[1] });
+      groups = [[]];
+    } else if (!line || /^[-_=*]{3,}$/.test(line)) groups.push([]);
+    else if (!/^your job alert/i.test(line)) groups.at(-1)!.push(line);
+  }
+  return out;
+}
+
 /** An employer's message that needs the person. */
 export interface Reply {
   jobId: string;
@@ -307,13 +333,14 @@ export async function syncInbox(
   mailbox: Mailbox,
   ledger: Ledger,
   opts: { llm?: Llm; limit: number; log: (s: string) => void },
-): Promise<{ read: number; matched: number; outcomes: string[]; replies: Reply[] }> {
+): Promise<{ read: number; matched: number; outcomes: string[]; replies: Reply[]; alerts: Alert[] }> {
   const after = Number(ledger.meta("imapUid") ?? 0);
   const apps = ledger.sentApplications();
   const earliest = apps.length ? new Date(apps[apps.length - 1].submitted_at) : new Date();
   const headers = await mailbox.fetchHeaders(after, earliest, opts.limit);
+  const fromLinkedIn = headers.filter((m) => ALERT_SENDER.test(m.from) && /job|hiring/i.test(m.subject));
   const candidates = headers.filter((m) => !ledger.hasEmail(m.messageId) && worthReading(m, apps));
-  const texts = await mailbox.fetchText(candidates.map((m) => m.uid));
+  const texts = await mailbox.fetchText([...candidates, ...fromLinkedIn].map((m) => m.uid));
   const messages = candidates.map((m) => ({ ...m, text: texts.get(m.uid) ?? "" }));
   const outcomes: string[] = [];
   const replies: Reply[] = [];
@@ -339,5 +366,5 @@ export async function syncInbox(
     if (ledger.setOutcome(hit.app.id, kind === "action" || kind === "unclear" ? "acknowledged" : kind)) outcomes.push(`${hit.app.company} | ${hit.app.title}: ${kind}`);
   }
   if (headers.length) ledger.setMeta("imapUid", String(Math.max(after, ...headers.map((m) => m.uid))));
-  return { read: headers.length, matched, outcomes, replies };
+  return { read: headers.length, matched, outcomes, replies, alerts: fromLinkedIn.flatMap((m) => alertJobs(texts.get(m.uid) ?? "")) };
 }

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { toolsIn } from "../guard.ts";
+import { contentStems, toolsIn } from "../guard.ts";
 import type { Job, ResumeDoc } from "../schema.ts";
 import { normalize } from "../util.ts";
 
@@ -73,7 +73,12 @@ export function keywordCoverage(resumeText: string, poolText: string, job: Pick<
   const named = [...toolsIn(job.description)];
   const fromGoal = goalKeywords.filter((k) => post.includes(` ${normalize(k)} `)).map((k) => k.toLowerCase());
   const terms = [...new Set([...fromGoal, ...named])].slice(0, 40);
-  const has = (hay: string, t: string) => ` ${normalize(hay)} `.includes(` ${normalize(t)} `);
+  // "Coordinate schedules" covers "coordination" and "scheduling".
+  const stems = new Map([resumeText, poolText].map((x) => [x, contentStems(x)]));
+  const has = (hay: string, t: string) => {
+    const words = [...contentStems(t)];
+    return ` ${normalize(hay)} `.includes(` ${normalize(t)} `) || (words.length > 0 && words.every((w) => stems.get(hay)!.has(w)));
+  };
   const out: Coverage = { covered: [], inPool: [], gaps: [] };
   for (const t of terms) {
     if (has(resumeText, t)) out.covered.push(t);

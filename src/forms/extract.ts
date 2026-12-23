@@ -17,6 +17,8 @@ export interface FormField {
   optionIds?: Record<string, string>;
   /** What the form already says (a site default or an earlier draft), if anything. */
   value?: string;
+  /** For a start or end date: whether it belongs to a school or a job on the form. */
+  section?: "education" | "employment";
 }
 
 /** Reads the application form on the page into a list of labeled fields. */
@@ -59,6 +61,17 @@ export async function extractFields(page: Page): Promise<FormField[]> {
         if (t) return t.slice(0, 300);
       }
       return "";
+    };
+    /** The nearest wrapper that names a school or an employer says which block a date is in. */
+    const sectionOf = (el: Element): "education" | "employment" | undefined => {
+      for (let p = el.parentElement, d = 0; p && d < 10; p = p.parentElement, d++) {
+        const t = [...p.querySelectorAll("label,legend,h1,h2,h3,h4,h5")].map(textOf).join(" | ");
+        const school = /\b(school|university|college|degree)\b/i.test(t);
+        const job = /\b(company|employer|job title|employment)\b/i.test(t);
+        if (school !== job) return school ? "education" : "employment";
+        if (school) return undefined;
+      }
+      return undefined;
     };
     const seenVideo = new Set<Element>();
     const questionLabel = (el: Element): string => {
@@ -195,7 +208,7 @@ export async function extractFields(page: Page): Promise<FormField[]> {
         const opt = clean(optionLabel(input));
         g.options.push(opt);
         g.optionIds[opt] = tag(el);
-        if (type === "checkbox" && input.checked) g.value = "Yes"; // ticked by the site, or by an earlier pass
+        if (type === "checkbox" && input.checked) (g.ticked ??= []).push(opt); // by the site, or by an earlier pass
         continue;
       }
       if (!visible(el)) continue; // hidden text inputs are honeypots or framework internals
@@ -221,11 +234,13 @@ export async function extractFields(page: Page): Promise<FormField[]> {
               .filter((o) => o.value !== "" && !/^(select|choose|--|please select)/i.test(o.text.trim()))
               .map((o) => o.text.trim())
           : [];
-      out.push({ rtId: tag(el), kind, label: clean(raw), required: requiredOf(el, raw), options, value });
+      out.push({ rtId: tag(el), kind, label: clean(raw), required: requiredOf(el, raw), options, value, section: /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined });
     }
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {
       if (f.kind === "checkbox" && f.options.length > 1) f.kind = "checkbox-group";
+      if (f.ticked) f.value = f.kind === "checkbox-group" ? f.ticked.join(", ") : "Yes";
+      delete f.ticked;
       // Its label may only be the input's name ("terms_and_condition"); the box's own text says more.
       const codeName = /^[\w-]+$/.test(f.label) && /\s/.test(f.options[0] ?? "");
       if (f.kind === "checkbox" && f.options.length === 1 && (!f.label || f.label === f.options[0] || codeName)) f.label = f.options[0];

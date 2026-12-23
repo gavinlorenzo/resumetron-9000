@@ -34,6 +34,8 @@ interface Cache {
   openings: Opening[];
   /** Openings already handed to the campaign, so each search returns the next ones. */
   read: string[];
+  /** Openings left out because Workday isn't set up. */
+  onWorkday?: number;
 }
 
 const MODIFIER = new Set("a an and the of for to in at or remote remotely online virtual home work from based part time full seasonal temporary weekend evening entry level junior summer fall spring winter".split(" "));
@@ -113,6 +115,10 @@ export class Directory {
     return (await this.load()).openings.find((o) => normalize(o[0]).replace(/ /g, "") === key && sameJob(o[1], title));
   }
 
+  async leftOnWorkday(): Promise<number> {
+    return (await this.load()).onWorkday ?? 0;
+  }
+
   private async load(): Promise<Cache> {
     if (this.cache) return this.cache;
     const { goal, home, log } = this.opts;
@@ -125,9 +131,9 @@ export class Directory {
     }
     if (old && old.key === key && Date.now() - Date.parse(old.at) < 20 * 3_600_000) return (this.cache = old);
     try {
-      const openings = await this.download();
+      const { openings, onWorkday } = await this.download();
       const live = new Set(openings.map((o) => shortHash(o[3])));
-      this.cache = { at: new Date().toISOString(), key, openings, read: (old?.read ?? []).filter((id) => live.has(id)) };
+      this.cache = { at: new Date().toISOString(), key, openings, onWorkday, read: (old?.read ?? []).filter((id) => live.has(id)) };
       this.save(this.cache);
       log(`  job index: ${openings.length.toLocaleString("en-US")} openings you could apply to, from employers' own boards`);
     } catch (e) {
@@ -138,8 +144,8 @@ export class Directory {
     return this.cache;
   }
 
-  private async download(): Promise<Opening[]> {
-    const { goal, home, maxAgeDays, workday, log } = this.opts;
+  private async download(): Promise<{ openings: Opening[]; onWorkday: number }> {
+    const { goal, home, maxAgeDays, workday } = this.opts;
     let onWorkday = 0;
     const get = async (file: string) => {
       const res = await fetch(`${INDEX}/${file}`, { headers: { "User-Agent": "resumetron-9000" }, signal: AbortSignal.timeout(120_000) });
@@ -177,8 +183,8 @@ export class Directory {
       }
     };
     await Promise.all(Array.from({ length: 6 }, worker));
-    if (onWorkday) log(`  ${onWorkday.toLocaleString("en-US")} more are on Workday, which needs a password for the accounts it opens there (see Workday in the README)`);
-    return out.filter((o) => o.clones.size < CLONED && o.account.size < CLONING_ACCOUNT).map((o) => o.opening);
+    const openings = out.filter((o) => o.clones.size < CLONED && o.account.size < CLONING_ACCOUNT).map((o) => o.opening);
+    return { openings, onWorkday };
   }
 
   private save(cache: Cache): void {
