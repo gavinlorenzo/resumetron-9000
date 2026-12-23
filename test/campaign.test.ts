@@ -282,7 +282,7 @@ test("retention keeps the workspace bounded", () => {
   assert.deepEqual(ledger.byStatus("matched").filter((x) => !x.screened_at).map((x) => x.fit), [11, 10, 9, 8, 7], "the best are kept");
   assert.equal(ledger.get("j20")!.status, "discovered", "an unjudged posting waits for the free filters");
   assert.equal(ledger.get("j21")!.status, "matched", "a screened match stays");
-  assert.equal(ledger.job(ledger.get("j1")!).description, undefined, "finished jobs drop the posting text");
+  assert.equal(ledger.job(ledger.get("j1")!).description, "", "finished jobs drop the posting text");
   assert.ok(ledger.get("j1"), "sent applications stay as history");
   assert.equal(ledger.journal(100).length, 3);
   assert.ok(!existsSync(join(ws.applications, "preview-old")));
