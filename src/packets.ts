@@ -39,11 +39,12 @@ export const writeFieldsFile = (dir: string, file: FieldsFile) => writeFileSync(
 
 export const resumePathIn = (dir: string, contactName: string) => join(dir, `${safeFileName(contactName)}_Resume.pdf`);
 
-/** The documents already prepared in a folder, or undefined when its resume hasn't been written yet. */
+/** The documents already prepared in a folder, or undefined when its resume, or the text of it that letters are written from, is missing. */
 export function packetIn(dir: string, contactName: string): Packet | undefined {
   const resumePath = resumePathIn(dir, contactName);
   if (!existsSync(resumePath)) return undefined;
   const coverPath = join(dir, `${safeFileName(contactName)}_Cover_Letter.pdf`);
   const saved = readFields(dir);
-  return { dir, resumePath, resumeText: saved?.resumeText ?? "", coverPath: existsSync(coverPath) ? coverPath : undefined, coverText: saved?.coverText };
+  if (!saved?.resumeText.trim()) return undefined;
+  return { dir, resumePath, resumeText: saved.resumeText, coverPath: existsSync(coverPath) ? coverPath : undefined, coverText: saved.coverText };
 }

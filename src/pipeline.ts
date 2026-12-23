@@ -13,6 +13,7 @@ import { releaseAnswered } from "./questions.ts";
 import { type Researcher, followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
 import { type Ledger, type JobRow, screenOf } from "./ledger.ts";
 import { checkGates } from "./gates.ts";
+import { unfinished } from "./guard.ts";
 import { notAJob, postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { goalKeywords, goalTargets, hardFilter, pickStandard, relevance, SCREEN_BATCH, screenJobs } from "./match.ts";
@@ -22,7 +23,7 @@ import { type AnswerBank, type Goal, type Job, type Pool, type ResumeDoc, type S
 import { checkReadability, keywordCoverage, pdfText } from "./resume/verify.ts";
 import { type SourceSet, isBreezyUrl, liveSources } from "./sources.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
-import { type Mailbox, applicationEmail, applyByEmailAddress, canSend, hasSendInstructions, syncInbox } from "./email.ts";
+import { sendToEmployer, type Mailbox, applicationEmail, applyByEmailAddress, canSend, hasSendInstructions, syncInbox } from "./email.ts";
 import { allocate, maybeReview, slots, trackStats } from "./strategy.ts";
 import { tailorPlan, templateCoverLetter, writeCoverLetter } from "./tailor.ts";
 import { errorMessage, safeFileName, sleep } from "./util.ts";
@@ -586,8 +587,9 @@ async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: bool
   }
   if (!submit) return { status: "ready", detail: `email application drafted to ${msg.to}` };
   if (!ctx.mailbox) return { status: "needs_human", detail: "email is not configured; the draft is in email.txt" };
+  if (unfinished(msg.text, [job.title, job.company])) return { status: "needs_human", detail: `the email has unfinished text; check the draft in ${join(packet.dir, "email.txt")}` };
   ctx.ledger.sending(job.id, packet.dir);
-  const id = await ctx.mailbox.send(msg);
+  const id = await sendToEmployer(ctx.mailbox, msg, job);
   ctx.ledger.setChannel(job.id, "email", id);
   return { status: "submitted", detail: `emailed to ${msg.to}` };
 }

@@ -52,7 +52,7 @@ function groundsFor(pool: Pool, row: JobRow): { own: string; posting: string } {
   const sent = dir ? readFields(dir) : undefined;
   const posting = dir ? join(dir, "job.md") : "";
   return {
-    own: `${sent?.resumeText ?? docToText(pool)}\n${sent?.coverText ?? ""}\n${pool.facts.join("\n")}\n${row.company}\n${row.title}\n${pool.contact.name}`,
+    own: `${sent?.resumeText || docToText(pool)}\n${sent?.coverText ?? ""}\n${pool.facts.join("\n")}\n${row.company}\n${row.title}\n${pool.contact.name}`,
     posting: posting && existsSync(posting) ? readFileSync(posting, "utf8") : "",
   };
 }

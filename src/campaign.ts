@@ -104,7 +104,7 @@ export async function gather(ctx: CampaignCtx): Promise<{ requests: number; fres
       }
       if (!local) await sleep(POLITE_DELAY_MS);
     }
-    const status = ledger.queryRan(q.id, { seen, fresh, next, exhaustAfter: c.exhaustAfterEmptyRuns });
+    const status = ledger.queryRan(q.id, { seen, fresh, next, exhaustAfter: local ? Infinity : c.exhaustAfterEmptyRuns }); // the index gets new openings every day
     if (status === "exhausted") ledger.note("search", `retired "${q.query}" on ${q.source}: covered (${q.fresh + fresh} new jobs over ${q.runs + 1} runs)`);
     out.fresh += fresh;
     out.seen += seen;

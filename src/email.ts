@@ -1,3 +1,4 @@
+import { unfinished } from "./guard.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -181,6 +182,13 @@ export function applicationEmail(job: Job, name: string, coverText: string | und
     text,
     attachments: [resumePath, ...(coverPath ? [coverPath] : [])],
   };
+}
+
+/** Every message to an employer goes out through here: text with a placeholder left in it is never sent. */
+export async function sendToEmployer(mailbox: Mailbox, m: OutboundMessage, job: Pick<Job, "title" | "company">): Promise<string> {
+  const blank = unfinished(m.text, [job.title, job.company]);
+  if (blank) throw new Error(`the message to ${m.to} was not sent: it has unfinished text ("${blank.slice(0, 80)}")`);
+  return mailbox.send(m);
 }
 
 /** Whether Resumetron can send this application itself: a form it fills, or an email address the posting gives. */

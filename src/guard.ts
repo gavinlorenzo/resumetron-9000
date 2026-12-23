@@ -228,6 +228,18 @@ export function checkBullet(rewrite: string, source: string, context: string): s
   return problems;
 }
 
+/**
+ * Text a model left unfinished: a placeholder to fill in, or a remark about its own instructions.
+ * Nothing with this in it may reach an employer. `quoted` is text that may hold brackets of its own, such as a job title.
+ */
+const UNFINISHED =
+  /\[[^\]\n]{2,}\]|\{\{?[^}\n]+\}|<(your|insert|name|company|title|date|recipient)\b[^>\n]*>|\b(your|insert) (name|phone number|email address)( here)?\s*$|\bx{3,}\b|\blorem ipsum\b|\b(resume|background|materials|posting)\b[^.\n]{0,40}\b(blank|empty|missing|not (provided|included|supplied))\b|\bas an ai\b/im;
+export function unfinished(text: string, quoted: string[] = []): string | undefined {
+  let rest = text;
+  for (const q of quoted) if (q) rest = rest.split(q).join(" ");
+  return rest.match(UNFINISHED)?.[0];
+}
+
 const sentencesOf = (text: string) => text.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
 const FIRST_PERSON = /\b(i|i'm|i've|i'd|my|me|myself)\b/i;
 const ADDRESSES_THEM = /\b(you|your|yours|the (role|position|posting|team|job)|this (role|position|posting|job))\b/i;
@@ -248,6 +260,11 @@ export function checkProse(text: string, allowed: string, posting = ""): { sente
   const postSentences = sentencesOf(posting).map((s) => ({ q: quantities(s), stems: contentStems(s) }));
   const ownCorpus = corpusOf(allowed);
   for (const sentence of sentencesOf(text)) {
+    const blank = unfinished(sentence);
+    if (blank && !allowed.includes(blank) && !posting.includes(blank)) {
+      bad.push({ sentence, problem: `unfinished text: ${blank}` });
+      continue;
+    }
     const stems = contentStems(sentence);
     // A number only the posting has may be repeated back to the employer ("you ask for 5+ years"),
     // never claimed: a first-person sentence that doesn't address them can't use it.

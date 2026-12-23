@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -10,9 +10,8 @@ import { metered } from "../src/llm/index.ts";
 import { type Ctx, run } from "../src/pipeline.ts";
 import { type InboundMessage, type OutboundMessage, matchesWaiting } from "../src/email.ts";
 import { verified } from "../src/outreach.ts";
-import { Contact } from "../src/schema.ts";
 import { answerQuestion, openQuestions } from "../src/questions.ts";
-import { Goal, type Job } from "../src/schema.ts";
+import { Contact, Goal, type Job } from "../src/schema.ts";
 import { loadAnswers, workspaceAt, writeYaml } from "../src/workspace.ts";
 import { type FakeBoard, examplePool, fakeBoard, mockLlm } from "./helpers.ts";
 
@@ -296,6 +295,7 @@ test("after a promising application: a note to a published address, a summary to
   assert.deepEqual(sent.map((m) => m.to), ["ada@civic.example.org", "jordan@example.com"]);
   assert.match(sent[0].attachments[0], /Resume\.pdf$/);
   assert.doesNotMatch(sent[0].text, /Nobel/, "an unsupported claim is cut");
+  assert.match(sent[0].text, /convenient\.\n\nBest regards,\nJordan Rivera/, "the software signs it, whatever the model wrote");
   assert.match(sent[1].text, /Other channels:\n- City job board: https:\/\/jobs\.example\.org\/1/);
   assert.match(sent[1].text, /Policy Director: Ada Park; Email: ada@civic\.example\.org \(we wrote to them\); LinkedIn: /);
   assert.match(sent[1].text, /Recruiter: Lee Moss; Phone: 555-010-2222/);
@@ -336,6 +336,34 @@ test("a promising match with no usable form is applied for by email when the emp
   await run(ctx);
   assert.equal(sent.length, 3, "nothing is sent twice");
   ledger.close();
+});
+
+test("an unfinished message never reaches an employer", async () => {
+  const { sendToEmployer } = await import("../src/email.ts");
+  const { packetIn, writeFieldsFile, resumePathIn } = await import("../src/packets.ts");
+  const sent: OutboundMessage[] = [];
+  const mailbox = { send: async (m: OutboundMessage) => (sent.push(m), "<1>") } as any;
+  const say = (text: string, title = "Clerk") => sendToEmployer(mailbox, { to: "a@example.org", subject: "s", text, attachments: [] }, { title, company: "Acme" });
+  for (const text of [
+    "The most relevant part of my background is [your most relevant customer service experience, which was missing because the resume came through blank].",
+    "Thank you for your time,\n[Your name]",
+    "Thank you,\nYour name",
+    "Dear {{company}} team",
+    "The resume text provided is empty, so here is a general note.",
+  ]) await assert.rejects(say(text), /unfinished text/, text);
+  assert.equal(sent.length, 0);
+  await say("I'm applying for the Clerk [Remote] role. My resume is attached.", "Clerk [Remote]");
+  assert.equal(sent.length, 1, "brackets in the job's own title are fine");
+
+  // A resume whose text wasn't kept is written again, never used blind.
+  const dir = mkdtempSync(join(tmpdir(), "rt-packet-"));
+  writeFileSync(resumePathIn(dir, "Ana Ruiz"), "pdf");
+  assert.equal(packetIn(dir, "Ana Ruiz"), undefined);
+  writeFieldsFile(dir, { resumeText: "", fields: [] });
+  assert.equal(packetIn(dir, "Ana Ruiz"), undefined);
+  writeFieldsFile(dir, { resumeText: "Ana Ruiz, clerk", fields: [] });
+  assert.ok(packetIn(dir, "Ana Ruiz"));
+  rmSync(dir, { recursive: true });
 });
 
 test("a contact's address counts only when the page it was found on shows it", async () => {

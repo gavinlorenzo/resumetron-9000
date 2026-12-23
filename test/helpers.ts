@@ -56,7 +56,7 @@ export function mockLlm(pool: Pool): Llm & { calls: LlmRequest[] } {
             return { answers: qs.map((q: any) => ({ id: q.id, answer: /interested/i.test(q.question) ? "I want to turn research into policy that serves residents." : null })) };
           }
           case "outreach":
-            return { subject: "Hello", body: "Hello Ada,\n\nI just applied for this role. My resume is attached.\n\nI won the Nobel Prize in 2020.\n\nJordan Rivera" };
+            return { subject: "Hello", body: "Hello Ada,\n\nI just applied for this role, and my resume is attached. The part of my background that matters most here is the work I did with residents, which I would like to bring to your team.\n\nI won the Nobel Prize in 2020.\n\nI would be glad to talk whenever is convenient.\n\nThank you for your time,\n[Your name]" };
           case "followup":
             return { subject: "Following up", body: "Hello,\n\nI applied recently and remain interested.\n\nJordan Rivera" };
           case "probe":
