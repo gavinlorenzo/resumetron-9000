@@ -8,7 +8,7 @@ import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
 import { HUMAN_CHECK, fillForm, readOutcome, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
-import { type Resolution, type ResolveInputs, isCoverField, resolveFields } from "./forms/resolve.ts";
+import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, openAdvert, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
 import { unfinished } from "./guard.ts";
 import { notAJob } from "./legitimacy.ts";
@@ -40,13 +40,10 @@ function resolveInputs(ctx: Ctx, job: Job, packet: Packet, mode: Config["mode"])
 
 const needsHuman = (r: Resolution): r is Resolution & { status: "needs_human" } => r.status === "needs_human";
 
-/** How the reason starts when an honest answer would turn the application down. */
-export const RULED_OUT = "the form asks";
-
 /** An answer that turns the application down by itself: "No" to the schedule the job requires. */
 const ruledOut = (resolutions: Resolution[]): FormResult | undefined => {
   const r = resolutions.find((x) => x.status === "fill" && x.rulesOut);
-  return r?.status === "fill" ? { status: "skipped", detail: `${RULED_OUT} "${r.field.label.slice(0, 160)}" and your answer is "${r.value}"` } : undefined;
+  return r?.status === "fill" ? { status: "skipped", detail: ruledOutReason(r.field.label, r.value) } : undefined;
 };
 
 const needYou = (unresolved: { field: { label: string }; reason: string }[], failed: string[]) => {

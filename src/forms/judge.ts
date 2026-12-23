@@ -52,6 +52,8 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
     ...(typeof e?.needsSponsorship === "boolean" ? [`They ${e.needsSponsorship ? "need" : "do not need, now or later,"} visa sponsorship to work in ${c.country ?? "their country"}.`] : []),
     ...(typeof e?.usCitizen === "boolean" ? [`They are ${e.usCitizen ? "" : "not "}a US citizen.`] : []),
     ...(e?.clearance === "active" ? ["They hold an active security clearance."] : e?.clearance ? ["They hold no security clearance."] : []),
+    ...(typeof e?.yearsExperience === "number" ? [`They put their relevant work experience at about ${e.yearsExperience} year${e.yearsExperience === 1 ? "" : "s"}. For one field or one tool, count it from the jobs and dates in their background.`] : []),
+    ...(e?.degree ? [`Highest degree they have finished: ${e.degree === "none" ? "none" : `${e.degree}'s`.replace("doctorate's", "doctorate")}.`] : []),
     ...(e?.languages.length ? [`Languages they work in: ${e.languages.join(", ")}.`] : []),
     ...(goal?.minSalary ? [`The least they would accept is $${goal.minSalary.toLocaleString("en-US")} a year for full-time work, which is $${(goal.minSalary / 2080).toFixed(2)} an hour. Pay that reaches this is acceptable to them.`] : []),
     `Their own contact details: full legal name ${c.name}${[["email", c.email], ["phone", c.phone], ["street address", c.address], ["city", c.city], ["state", c.state], ["ZIP code", c.zip], ["country", c.country], ["links", c.links.join(" ")]].map(([k, v]) => (v ? `; ${k} ${v}` : "")).join("")}.`,
@@ -104,7 +106,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     llm,
     {
       purpose: "judge",
-      maxTokens: 6000,
+      maxTokens: 16_000,
       system: SYSTEM,
       stable: `<statements>\n${said.map((s, i) => `S${i + 1}. ${s}`).join("\n")}\n</statements>\n\n<background>\n${background}\n</background>`,
       messages: [

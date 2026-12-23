@@ -4,20 +4,21 @@ import { escapeHtml as h } from "../util.ts";
 // The standard format: centered name, pipe-separated contact line, ruled uppercase
 // headings, "Org | Location" over "Role | Dates" entries, round bullets, serif type.
 
-const CSS = (fontPt: number) => `
+/** `air` widens the space between lines and sections on a page with little on it. */
+const CSS = (fontPt: number, air = 1) => `
   @page { size: Letter; margin: 0.5in; }
   * { box-sizing: border-box; }
   html { font-size: ${fontPt}pt; }
   body { margin: 0; font-family: "Times New Roman", "Liberation Serif", "Nimbus Roman", Times, serif;
-         color: #000; line-height: 1.1; -webkit-print-color-adjust: exact; }
+         color: #000; line-height: ${1.1 * air}; -webkit-print-color-adjust: exact; }
   header { text-align: center; margin-bottom: 0.9em; }
   header h1 { font-size: 1.32rem; margin: 0 0 0.1em; font-weight: bold; }
   header div { line-height: 1.25; }
   a { color: #1155cc; text-decoration: underline; }
-  section { margin-top: 0.75em; }
+  section { margin-top: ${0.75 * air ** 3}em; }
   h2 { font-size: 1rem; font-weight: bold; text-transform: uppercase; margin: 0 0 0.15em;
        border-bottom: 1px solid #000; padding-bottom: 1px; }
-  .entry { margin-bottom: 0.55em; }
+  .entry { margin-bottom: ${0.55 * air ** 3}em; }
   .entry:last-child { margin-bottom: 0; }
   .line { margin: 0; }
   ul { margin: 0.05em 0 0.15em; padding-left: 3.1em; }
@@ -78,9 +79,9 @@ function section(s: Section): string {
   return `<section><h2>${h(s.heading)}</h2>${body}</section>`;
 }
 
-export function resumeHtml(doc: ResumeDoc, fontPt: number): string {
+export function resumeHtml(doc: ResumeDoc, fontPt: number, air = 1): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${h(doc.contact.name)} Resume</title>
-    <style>${CSS(fontPt)}</style></head><body>${contactLine(doc.contact)}${doc.sections.map(section).join("")}</body></html>`;
+    <style>${CSS(fontPt, air)}</style></head><body>${contactLine(doc.contact)}${doc.sections.map(section).join("")}</body></html>`;
 }
 
 export function coverHtml(contact: Contact, paragraphs: string[], fontPt = 11.5): string {

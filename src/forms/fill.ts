@@ -1,12 +1,26 @@
-import type { Page, Request } from "playwright";
+import type { Locator, Page, Request } from "playwright";
 import { comboOptions } from "./extract.ts";
 import { matchOption, type Resolution } from "./resolve.ts";
 
 const el = (page: Page, id: string) => page.locator(`[data-rt-id="${id}"]`);
 
+/** Types into a box that only accepts its own suggestions (Lever's location) and picks the one that matches. */
+async function pickSuggestion(page: Page, loc: Locator, value: string): Promise<boolean> {
+  await loc.click();
+  await loc.pressSequentially(value, { delay: 40 });
+  const match = page.locator(".dropdown-results > *, [role=option]").filter({ visible: true, hasText: value }).first();
+  await match.click({ timeout: 8000 });
+  await page.waitForTimeout(300);
+  return true;
+}
+
 /** Writes resolved values into the form. Returns labels that could not be filled. */
 export async function fillForm(page: Page, resolutions: Resolution[]): Promise<string[]> {
   const failed: string[] = [];
+  const refused = (r: Resolution) => {
+    if (r.field.required) failed.push(r.field.label);
+    else Object.assign(r, { status: "skip", reason: "optional, and the form wouldn't take the answer" });
+  };
   const uploads = watchUploads(page);
   for (const r of resolutions) {
     if (r.status !== "fill") continue;
@@ -57,9 +71,20 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           await loc.fill(String(r.value));
       }
     } catch {
-      if (f.required) failed.push(f.label);
-      else Object.assign(r, { status: "skip", reason: "optional, and the form wouldn't take the answer" });
+      refused(r);
     }
+  }
+  // Some boxes empty themselves unless one of their own suggestions is picked, so what the page
+  // shows is read back: an answer that didn't stick is never reported as given.
+  const typed = resolutions.filter((r) => r.status === "fill" && ["text", "textarea"].includes(r.field.kind) && String(r.value));
+  if (typed.length) {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.waitForTimeout(500);
+  }
+  for (const r of typed) {
+    const loc = el(page, r.field.rtId);
+    const empty = () => loc.inputValue().then((v) => !v.trim(), () => false);
+    if ((await empty()) && !((await pickSuggestion(page, loc, String((r as { value: unknown }).value)).catch(() => false)) && !(await empty()))) refused(r);
   }
   const file = resolutions.find((r) => r.status === "fill" && r.field.kind === "file");
   if (!(await uploads.done(file ? 60_000 : 0)) && file) failed.push(`${file.field.label}: the upload didn't finish`);

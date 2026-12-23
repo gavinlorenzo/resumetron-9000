@@ -7,7 +7,7 @@ import { type JobRow, type Ledger, type Outcome, type SentApplication, companyKe
 import { type Llm, completeJson } from "./llm/index.ts";
 import { z } from "zod";
 import type { Goal, Job } from "./schema.ts";
-import { normalize } from "./util.ts";
+import { htmlToText, normalize } from "./util.ts";
 import { accessTokens, resolveIn } from "./oauth.ts";
 import { coverRequested } from "./posting.ts";
 
@@ -113,12 +113,13 @@ export function liveMailbox(cfg: NonNullable<Config["email"]>, root = "."): Mail
       withImap(async (client) => {
         const out = new Map<number, string>();
         if (!uids.length) return out;
-        const { simpleParser } = await import("mailparser");
+        const { default: PostalMime } = await import("postal-mime");
         const lock = await client.getMailboxLock("INBOX");
         try {
           for await (const msg of client.fetch(uids.join(","), { uid: true, source: true }, { uid: true })) {
-            const mail = await simpleParser(msg.source);
-            out.set(msg.uid, (mail.text ?? "").slice(0, 6000));
+            if (!msg.source) continue;
+            const mail = await PostalMime.parse(msg.source);
+            out.set(msg.uid, (mail.text?.trim() || htmlToText(mail.html ?? "")).slice(0, 6000));
           }
           return out;
         } finally {

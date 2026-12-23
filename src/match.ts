@@ -111,7 +111,7 @@ export async function screenJobs(
     {
       purpose: "screen",
       fast: true,
-      maxTokens: 6000,
+      maxTokens: 16_000,
       system:
         "You screen job postings for a job seeker. Judge each posting on its own: does the role match what they want, " +
         "and would a hiring manager plausibly take their application seriously given their background? Be honest about stretch roles. " +

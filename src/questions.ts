@@ -1,5 +1,5 @@
 import { type Applicant, applicantKey, judge } from "./forms/judge.ts";
-import { AI_CHECK, type Resolution, SENSITIVE, exactMatch, questionKey, settle } from "./forms/resolve.ts";
+import { AI_CHECK, type Resolution, SENSITIVE, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import type { Ledger } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
@@ -24,7 +24,7 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
     for (const f of (row.packet_dir && readFields(row.packet_dir)?.fields) || []) {
       if (f.status !== "needs_human" || AI_CHECK.test(f.label)) continue;
       const key = keyOf(f);
-      const q = out.get(key) ?? { id: shortHash(key).slice(0, 4), label: f.label, options: f.options ?? [], why: f.reason, jobs: [] };
+      const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, options: f.options ?? [], why: f.reason, jobs: [] };
       q.jobs.push({ id: row.id, company: row.company, title: row.title });
       out.set(key, q);
     }
@@ -75,7 +75,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
     for (let i = 0; i < fields.length; i += 25) {
       const batch = fields.slice(i, i + 25);
       const verdicts = await judge(llm, batch.map((f) => ({ ...f, label: `${f.label} [asked by ${f.employer}]` })), applicant, "several; each question names its own", (label) => SENSITIVE.test(label));
-      for (const [k, v] of verdicts.entries()) if (v.verdict === "answer") decided.set(keyOf(batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because });
+      for (const [k, v] of verdicts.entries()) if (v.verdict === "answer") decided.set(keyOf(batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
     }
   }
   let released = 0;
@@ -85,6 +85,11 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
       return r ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill", source: r.source, value: r.value, because: r.because } : f;
     });
     writeFieldsFile(row.packet_dir!, { ...file, fields, key: llm ? key : file.key });
+    const no = file.fields.flatMap((f) => (isOpen(f) && decided.get(keyOf(f))?.rulesOut ? [{ label: f.label, value: decided.get(keyOf(f))!.value }] : []))[0];
+    if (no) {
+      ledger.setStatus(row.id, "skipped", { reason: ruledOutReason(no.label, no.value) });
+      continue;
+    }
     if (fields.some(isOpen)) continue;
     ledger.setStatus(row.id, "matched", { reason: "its questions are answered now" });
     released++;

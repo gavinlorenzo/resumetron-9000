@@ -17,21 +17,31 @@ It works with a Claude subscription, an API key or a local model.
 
 You need [Node](https://nodejs.org) 22.18 or later.
 
-**With Claude Code.** Install the skill, then type `/resumetron`. It installs everything else and sets up your search in one conversation.
-
 ```sh
-npx skills add gavinlorenzo/resumetron-9000 -g
+npm install -g https://github.com/gavinlorenzo/resumetron-9000/releases/latest/download/resumetron-9000.tgz
 ```
+
+**With Claude Code.** Run `resumetron skill`, then start Claude Code and type `/resumetron`. It sets up your search in one conversation.
 
 **By hand.**
 
 ```sh
-npm install -g https://github.com/gavinlorenzo/resumetron-9000/releases/latest/download/resumetron-9000.tgz
-
 resumetron init resume.pdf      # finds your AI provider, reads your resume, asks what you want
 resumetron run --dry-run        # a full pass that sends nothing
 resumetron queue                # what it found and what needs you
 ```
+
+<details>
+<summary>What to know before you install it</summary>
+
+The skill is also on skills.sh, where Snyk's automated audit rates it a critical risk, so `npx skills add` warns you or refuses to install it. The audit found no malicious intent. It lists what the tool really does:
+
+- It installs a package from this GitHub repository, which one person maintains.
+- With your permission, it opens accounts on employers' Workday sites, sends applications and email in your name, and runs on a schedule.
+- It reads job postings and emails that other people wrote. They are given to the model as data, and code checks what comes back, but no such check is perfect.
+
+Sending, email, accounts and the schedule are off until you turn them on, and the source is here to read.
+</details>
 
 When you're happy with what you see, set `submit: auto` in `~/.resumetron/config.yaml` and run `resumetron schedule install --every 6`. Until then, every application waits for `resumetron apply <id>`.
 

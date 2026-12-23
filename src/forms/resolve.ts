@@ -289,6 +289,10 @@ export const isCoverField = (f: Pick<FormField, "kind" | "label">) =>
 
 const HISTORY_DATE = /^(start|end|from|to)( date)? (month|year)\s*\*?$/i;
 
+/** How the reason starts when an honest answer would turn the application down. */
+export const RULED_OUT = "the form asks";
+export const ruledOutReason = (label: string, answer: string | string[]) => `${RULED_OUT} "${label.slice(0, 160)}" and your answer is "${answer}"`;
+
 /** Decides every field's value and where it came from, without touching the page. */
 export async function resolveFields(fields: FormField[], inp: ResolveInputs): Promise<Resolution[]> {
   const { pool, bank } = inp.applicant;
@@ -301,8 +305,9 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     const first = byCode(f, inp, education);
     if (first) out.set(f, first);
     else if (inp.known?.some((k) => k.label === f.label && k.status === "draft")) toWrite.push(f);
-    // Optional questions are left blank unless you have an answer for them.
-    else if (f.required || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);
+    // Optional questions with a list of answers may be what a recruiter filters on, so they're judged too.
+    // Personal ones, and ones to write, are left blank unless you've said something about them.
+    else if (f.required || (f.options.length > 0 && !SENSITIVE.test(f.label)) || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);
     else out.set(f, { field: f, status: "skip", reason: "optional" });
   }
 

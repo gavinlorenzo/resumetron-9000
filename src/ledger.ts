@@ -431,7 +431,7 @@ export class Ledger {
            packet_dir = COALESCE(?, packet_dir), updated_at = ?,
            screened_at = COALESCE(screened_at, ?),
            prepared_at = CASE WHEN ? IN ('ready','needs_human') AND prepared_at IS NULL THEN ? ELSE prepared_at END,
-           submitted_at = CASE WHEN ? IN ('submitted','unconfirmed') THEN ? ELSE submitted_at END
+           submitted_at = CASE WHEN ? IN ('submitted','unconfirmed') AND status NOT IN ('submitted','unconfirmed') THEN ? ELSE submitted_at END
          WHERE id = ?`,
       )
       .run(status, fields.fit ?? null, fields.reason ?? null, fields.packet_dir ?? null, t, fields.screened ? t : null, status, t, status, t, id);

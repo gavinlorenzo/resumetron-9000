@@ -353,6 +353,7 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
   const queue = [...fillable.slice(0, cfg.matching.maxScreenPerRun - reserved), ...others.slice(0, reserved)];
   const candidate = docToText(ctx.pool);
   const tracks = ledger.tracks("proposed", "active", "cemented");
+  if (queue.length && short() > 0) log(`Judging up to ${queue.length} posting(s) against your background, ${SCREEN_BATCH * SCREENERS} at a time...`);
   while (queue.length && short() > 0) {
     const round = queue.splice(0, SCREEN_BATCH * SCREENERS);
     const open = (await Promise.all(round.map(async (w) => ((await rejectIfClosed(w.job)) ? null : w)))).filter((w) => w !== null);
@@ -379,6 +380,8 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
         if (!passed) bump("rejected");
       }
     }
+    const good = results.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).filter((x) => x && !x.dealbreaker && x.fit >= minFit).length;
+    log(`  judged ${open.length}: ${good} good match${good === 1 ? "" : "es"}`);
     const failure = results.find((r) => r.status === "rejected")?.reason;
     if (failure instanceof BudgetExceededError) return undefined;
     if (failure) {

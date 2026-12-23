@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { homedir } from "node:os";
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
@@ -18,7 +20,8 @@ import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
 import { createLlm, meter } from "./llm/index.ts";
 import { importPool, interview, readSource } from "./onboard.ts";
-import { RULED_OUT, processForm } from "./apply.ts";
+import { processForm } from "./apply.ts";
+import { RULED_OUT } from "./forms/resolve.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { run } from "./pipeline.ts";
@@ -165,6 +168,15 @@ program
     if (!existsSync(w.pool)) return log("\nNext: resumetron init <your resume>");
     if (!existsSync(w.goal) && process.stdin.isTTY) await runInterview(w);
     log(existsSync(w.goal) ? "\nNext: resumetron run" : "\nNext: resumetron interview");
+  });
+
+program
+  .command("skill").helpGroup("Getting started:")
+  .description("add the /resumetron skill to Claude Code, or update it")
+  .action(() => {
+    const to = join(homedir(), ".claude", "skills", "resumetron");
+    cpSync(fileURLToPath(new URL("../.claude/skills/resumetron", import.meta.url)), to, { recursive: true });
+    log(`Added to ${to}. Start Claude Code and type /resumetron.`);
   });
 
 program
@@ -585,7 +597,7 @@ program
       );
       section("Sent, latest first", ledger.sentApplications().map((a) => `  ${a.id.slice(0, 8)}  ${a.submitted_at.slice(0, 10)}  ${a.company} | ${a.title}${a.outcome && a.outcome !== "none" ? `  (${a.outcome})` : ""}`));
       section(`Next to go out (${queued.length})`, queued.map(line), 5);
-      section("Good matches on sites Resumetron can't use (open the link, or resumetron apply <id> --handoff)", yours.flatMap((r) => [line(r), `            ${r.url}`]));
+      section("Good matches to finish yourself (open the link, or resumetron apply <id> --handoff)", yours.flatMap((r) => [line(r), `            ${r.url}${/myworkdayjobs\.com/.test(`${r.url} ${r.apply_url ?? ""}`) && !cfg.workday.createAccounts ? "  (Workday: Resumetron can send these once you allow accounts, see the README)" : ""}`]));
     }, w);
   });
 
@@ -626,7 +638,7 @@ program
       }
       for (const f of readFields(row.packet_dir)?.fields ?? []) {
         const v = f.status !== "fill" ? "" : Array.isArray(f.value) ? f.value.join(", ") : f.value;
-        log(`  [${f.status}${f.status === "fill" ? `:${f.source}` : ""}] ${f.label}${f.required ? " *" : ""}: ${v.slice(0, 200)}${f.status !== "fill" ? (f.reason ? `  (${f.reason})` : "") : f.because ? `  (because: ${f.because.slice(0, 200)})` : ""}`);
+        log(`  [${f.status}${f.status === "fill" ? `:${f.source}` : ""}] ${f.label}${f.required ? " *" : ""}: ${v}${f.status !== "fill" ? (f.reason ? `  (${f.reason})` : "") : f.because ? `  (because: ${f.because.slice(0, 200)})` : ""}`);
       }
     }),
   );
@@ -934,7 +946,7 @@ program
     const cfg = loadConfig(w);
     // One tiny request, so a missing key or a signed-out assistant shows up here and not halfway through a run.
     try {
-      await createLlm(cfg.provider).complete({ purpose: "probe", system: "Reply with the word OK.", messages: [{ role: "user", content: "OK?" }], maxTokens: 200, fast: true });
+      await createLlm(cfg.provider).complete({ purpose: "probe", system: "Reply with the word OK.", messages: [{ role: "user", content: "OK?" }], maxTokens: 2000, fast: true });
       check(true, `provider ${cfg.provider.type}`);
     } catch (e) {
       check(false, `provider ${cfg.provider.type}: ${errorMessage(e).slice(0, 200)}`);
