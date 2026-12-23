@@ -6,10 +6,10 @@ import type { Ctx } from "./context.ts";
 import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, sendToEmployer } from "./email.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
-import { fillForm, readOutcome, submitForm } from "./forms/fill.ts";
+import { HUMAN_CHECK, fillForm, readOutcome, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields } from "./forms/resolve.ts";
-import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
+import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, openAdvert, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
 import { unfinished } from "./guard.ts";
 import { notAJob } from "./legitimacy.ts";
 import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packets.ts";
@@ -87,11 +87,16 @@ async function openForm(ctx: Ctx, page: Page, job: Job) {
   return fields.length >= 2 && fields.some((f) => /e-?mail|name/i.test(f.label)) ? fields : null;
 }
 
+const workdayClosed = (seen: Awaited<ReturnType<typeof openAdvert>>): FormResult | undefined =>
+  seen === "busy" ? { status: "needs_human", detail: `${HUMAN_CHECK} on Workday` } : seen === "dead" ? { status: "failed", detail: "closed: Workday says this posting no longer exists" } : undefined;
+
 /** Reads a form with nothing prepared yet. Returns what stops it, or undefined when it can be completed. */
 export async function checkForm(ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): Promise<FormResult | undefined> {
-  if (isWorkdayUrl(job.applyUrl) || !job.autoApplicable) return undefined;
+  if (!isWorkdayUrl(job.applyUrl) && !job.autoApplicable) return undefined;
   const page = await ctx.browser.newPage();
   try {
+    // Workday shows its questions only after signing in, so this only makes sure the posting opens.
+    if (isWorkdayUrl(job.applyUrl)) return workdayClosed(await openAdvert(page, job.applyUrl, ctx.cfg.browser.navigationTimeoutMs));
     const fields = await openForm(ctx, page, job);
     if (!fields) return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}` };
     const pitch = notAJob(`${await page.locator("body").innerText().catch(() => "")}\n${fields.map((f) => f.label).join("\n")}`);
@@ -123,7 +128,8 @@ export async function processForm(
   if (isWorkdayUrl(job.applyUrl)) {
     const page = await ctx.browser.newPage(opts.headless);
     try {
-      await page.goto(job.applyUrl.replace(/\/apply\/?$/, ""), { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs });
+      const closed = workdayClosed(await openAdvert(page, job.applyUrl, ctx.cfg.browser.navigationTimeoutMs));
+      if (closed && !assisted) return closed;
       return await processWorkday(ctx, page, job, packet, opts.submit ? "submit" : assisted ? "walk" : "check", opts.mode, { create: Boolean(opts.createAccount), signIn: opts.signIn !== false });
     } finally {
       if (!opts.keepOpen) await page.close().catch(() => {});

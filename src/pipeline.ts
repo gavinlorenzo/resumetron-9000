@@ -5,6 +5,7 @@ import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { canSend, syncInbox } from "./email.ts";
 import { HUMAN_CHECK, TRY_AGAIN } from "./forms/fill.ts";
+import { isWorkdayUrl } from "./forms/workday.ts";
 import { checkGates } from "./gates.ts";
 import { type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
@@ -252,6 +253,8 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
   if (room <= 0) log("Today's quota is used; the rest wait for the next run.");
   for (const p of orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg)), room, mode)) {
     if (room <= 0) break;
+    const onWorkday = isWorkdayUrl(p.job.applyUrl);
+    if (onWorkday && (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString()) continue;
     if (p.row.status !== "ready" && ledger.companyCount30d(p.job.company, true) >= cfg.quota.maxPerCompanyPer30Days) continue;
     log(`\n> ${p.job.company} | ${p.job.title}  (fit ${p.row.fit ?? "?"})`);
     const closed = await rejectIfClosed(p.job);
@@ -265,6 +268,15 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
       // Read the form before writing anything for it: one only you can answer costs no tokens.
       const blocked = ready ? undefined : await checkForm(ctx, p.job, dir, mode);
       const result = blocked ?? (await processForm(ctx, p.job, ready ?? (await preparePacket(ctx, p.job, mode, p.standard)), { submit: sending, mode, signIn: !dryRun }));
+      if (onWorkday && result.detail.startsWith(HUMAN_CHECK)) {
+        // Asking again right away only makes it worse. Each job gets one more try after a day, then it's yours.
+        ledger.setMeta("workdayPausedUntil", new Date(Date.now() + 86_400_000).toISOString());
+        if (!p.row.reason?.startsWith(HUMAN_CHECK)) {
+          log(`  ${result.detail}. Leaving Workday alone until tomorrow.`);
+          ledger.setStatus(p.job.id, "matched", { reason: `${result.detail}; trying once more tomorrow` });
+          continue;
+        }
+      }
       ledger.setStatus(p.job.id, result.status, { reason: result.detail, packet_dir: ready?.dir ?? dir });
       bump(result.status);
       log(`  ${result.status}: ${result.detail}`);

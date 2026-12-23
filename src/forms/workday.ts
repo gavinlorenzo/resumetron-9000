@@ -88,10 +88,23 @@ const VERIFY = /verify your (account|email)|email has been sent to you|verificat
 const TRANSIENT = /something went wrong/i;
 
 /** Waits for the advert to render: Workday paints its header long before the posting. */
+/** Opens a posting. "busy" means Workday wants a person to pass a check, or is turning this connection away for now. */
+export async function openAdvert(page: Page, url: string, timeoutMs: number): Promise<"advert" | "dead" | "form" | "blank" | "busy"> {
+  let refused = false;
+  page.on("response", (r) => {
+    if (r.status() === 429) refused = true;
+  });
+  await page.goto(url.replace(/\/apply\/?$/, ""), { waitUntil: "domcontentloaded", timeout: timeoutMs });
+  const seen = await awaitAdvert(page, 45_000);
+  return seen === "blank" && (refused || SECURITY_CHECK.test(await bodyText(page))) ? "busy" : seen;
+}
+const SECURITY_CHECK = /security check|verify (that )?you are (a )?human/i;
+
 async function awaitAdvert(page: Page, timeoutMs: number): Promise<"advert" | "dead" | "form" | "blank"> {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
     const text = await bodyText(page);
+    if (SECURITY_CHECK.test(text) && text.length < 600) return "blank";
     if (DEAD.test(text) && (await visible(page, SEL.errorBanner))) return "dead";
     if (await atForm(page)) return "form";
     if (text.length > 200 && ((await visible(page, SEL.apply)) || (await visible(page, '[data-automation-id="jobPostingDescription"]')))) return "advert";

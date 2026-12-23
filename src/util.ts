@@ -54,9 +54,16 @@ export class HttpError extends Error {
   }
 }
 
+/** Workday limits how fast one connection may ask, across all its employers, then blocks it for hours. */
+const PACED = /\.myworkdayjobs\.com$/;
+const GAP_MS = 1500;
+let turn: Promise<unknown> = Promise.resolve();
+const takeTurn = () => (turn = turn.then(() => sleep(GAP_MS)));
+
 /** Reads JSON. A server that asks for a pause (429, 503) gets one, twice, before this gives up. */
 export async function fetchJson(url: string, init: RequestInit = {}): Promise<any> {
   for (let tries = 1; ; tries++) {
+    if (PACED.test(new URL(url).hostname)) await takeTurn();
     const res = await fetch(url, {
       ...init,
       headers: { "User-Agent": "resumetron-9000", Accept: "application/json", ...init.headers },
