@@ -887,7 +887,7 @@ sched
     if (o.print) return log(describeSchedule(spec));
     log(`Installed: ${installSchedule(spec)}`);
     const problems = checkSchedule(spec);
-    if (problems) log(`\nA scheduled run can't see everything it needs yet:\n${problems}\nSet missing variables in your shell's profile (such as ~/.zshrc or ~/.bashrc), then run this again.`);
+    if (problems) log(`\nA scheduled run can't see everything it needs yet:\n${problems}\nIf one of these works in your terminal, set it up in your shell's profile too (~/.zshrc or ~/.bashrc). Then run this again.`);
   });
 sched.command("remove").action(() => {
   removeSchedule();

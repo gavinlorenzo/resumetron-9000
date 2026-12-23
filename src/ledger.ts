@@ -339,14 +339,16 @@ export class Ledger {
           (employerForm(j) ? formless.get(companyKey(j.company))?.find((r) => sameJob(r.title, j.title)) : undefined);
         if (existing) {
           this.noteRepost(existing, j);
-          const old: Job = JSON.parse(existing.job_json);
+          const old = this.job(existing);
           if (["discovered", "matched"].includes(existing.status) && employerForm(j) && !employerForm(old)) {
-            const merged = { ...old, url: j.url, applyUrl: j.applyUrl, autoApplicable: j.autoApplicable, description: j.description.length > (old.description ?? "").length ? j.description : old.description };
+            const merged = { ...old, url: j.url, applyUrl: j.applyUrl, autoApplicable: j.autoApplicable, description: j.description.length > old.description.length ? j.description : old.description };
             upgrade.run(j.url, j.applyUrl, JSON.stringify(merged), now(), existing.id);
             for (const list of formless.values()) {
               const i = list.findIndex((r) => r === existing);
               if (i >= 0) list.splice(i, 1);
             }
+          } else if (!old.description && j.description && !["submitted", "unconfirmed", "rejected", "skipped"].includes(existing.status)) {
+            upgrade.run(old.url, old.applyUrl, JSON.stringify({ ...old, description: j.description }), now(), existing.id);
           }
           continue;
         }
@@ -366,7 +368,7 @@ export class Ledger {
     if (existing.id === j.id) return;
     const aliases: string[] = JSON.parse(existing.aliases ?? "[]");
     if (aliases.includes(j.id)) return;
-    const old: Job = JSON.parse(existing.job_json);
+    const old = this.job(existing);
     const repost = old.source === j.source && Date.now() - Date.parse(existing.discovered_at) >= 14 * 86_400_000;
     this.db
       .prepare("UPDATE jobs SET aliases = ?, reposts = reposts + ? WHERE id = ?")
@@ -401,8 +403,9 @@ export class Ledger {
     return row;
   }
 
-  job(row: JobRow): Job {
-    return JSON.parse(row.job_json);
+  /** The posting. Its text is dropped some time after a job is finished with, so one that came back may have none. */
+  job(row: Pick<JobRow, "job_json">): Job {
+    return { description: "", ...JSON.parse(row.job_json) };
   }
 
   byStatus(...statuses: JobStatus[]): JobRow[] {

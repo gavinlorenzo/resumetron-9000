@@ -421,3 +421,17 @@ test("a posting that breaks a stated limit is rejected only when it really says 
   assert.match(a!.reason, /no weekends.*Weekend shifts required/);
   assert.equal(b!.dealbreaker, false, "an invented quote rejects nothing");
 });
+
+test("a job that came back without its posting text works, and gets the text when it is seen again", async () => {
+  const { Ledger } = await import("../src/ledger.ts");
+  const { applyByEmailAddress } = await import("../src/email.ts");
+  const ledger = new Ledger(":memory:");
+  const j = { id: "a1", source: "x", company: "Acme", title: "Clerk", location: "", url: "https://x.example/1", applyUrl: "https://x.example/1", description: "Answer phones.", remote: true, autoApplicable: false } as any;
+  ledger.addJobs([j], "q:1");
+  ledger.setStatus("a1", "matched");
+  ledger.db.exec("UPDATE jobs SET job_json = json_remove(job_json, '$.description')");
+  assert.equal(applyByEmailAddress(ledger.job(ledger.must("a1"))), null);
+  ledger.addJobs([j], "q:1");
+  assert.equal(ledger.job(ledger.must("a1")).description, "Answer phones.");
+  ledger.close();
+});
