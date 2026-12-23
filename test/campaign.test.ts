@@ -217,16 +217,21 @@ test("lookups keep only boards Resumetron can fill", () => {
   assert.deepEqual(fillableUrls("https://acme.breezy.hr/p/ab12cd-data-entry and https://acme.breezy.hr/"), ["https://acme.breezy.hr/p/ab12cd-data-entry"], "so does Breezy, per posting");
 });
 
-test("a careers page's relative links are followed, the ones naming the job first", async () => {
+test("a self-service page counts only when the employer's own site links to it, the link naming the job first", async () => {
   const { ledger, ctx, sources } = setup();
   ledger.addJobs([mk(1, { company: "Acme", title: "Data Entry Clerk" })], "q:1");
   ledger.setStatus("j1", "matched", { fit: 80, reason: "screened: good fit" });
   ledger.setStatus("j1", "needs_human", { reason: "finish on himalayas.app (resumetron apply ...)" });
-  const others = ["sales-lead", "account-exec", "field-tech", "engineer", "designer"].map((s, i) => `<a href="/p/${i}0-${s}">x</a>`).join("");
-  sources.lookup = async () => ["https://acme.breezy.hr/"];
-  sources.page = async () => `${others}<a href="/p/99-data-entry-clerk">Data Entry Clerk</a>`;
+  const others = ["sales-lead", "account-exec", "field-tech", "engineer", "designer"].map((s, i) => `<a href="https://acme.breezy.hr/p/${i}0-${s}">x</a>`).join("");
+  sources.page = async () => `${others}<a href="https://acme.breezy.hr/p/99-data-entry-clerk">Data Entry Clerk</a>`;
   const read: string[] = [];
   sources.posting = async (url, company) => (read.push(url), mk(9, { source: "breezy", company, title: url.includes("data-entry") ? "Data Entry Clerk" : "Other", url, applyUrl: `${url}/apply`, autoApplicable: true }));
+  // Found by search alone, or linked from the self-service site itself: anyone could have made it.
+  sources.lookup = async () => ["https://acme.breezy.hr/p/99-data-entry-clerk", "https://acme.breezy.hr/"];
+  assert.deepEqual(await discoverBoards(ctx, []), []);
+  assert.deepEqual(read, []);
+  ledger.db.exec("DELETE FROM probes");
+  sources.lookup = async () => ["https://www.acme.com/careers"];
   assert.deepEqual(await discoverBoards(ctx, []), ["Acme (breezy posting)"]);
   assert.deepEqual(read, ["https://acme.breezy.hr/p/99-data-entry-clerk"]);
   assert.equal(ledger.get("j1")!.status, "matched");

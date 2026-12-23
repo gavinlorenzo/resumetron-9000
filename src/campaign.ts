@@ -371,10 +371,20 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
 
 const lookupKey = (j: Pick<Job, "company" | "title">) => `form ${j.company} ${j.title}`;
 
+/** Whether a page is on the employer's own domain: "acmerobotics.com" for "Acme Robotics, Inc.". */
+export function ownSite(url: string, company: string): boolean {
+  const domain = new URL(url).hostname.split(".").slice(-2)[0].replace(/[^a-z0-9]/g, "");
+  const key = companyKey(company).replace(/[^a-z0-9]/g, "");
+  return domain.length >= 4 && key.length >= 4 && (key.startsWith(domain) || domain.startsWith(key));
+}
+
 /** Links a job to the first proposed URL that leads to its posting on a fillable board; otherwise names the system it's on. */
 async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, urls: string[], found: string[]): Promise<string> {
   const { ledger, sources } = ctx;
-  const tryUrl = async (url: string): Promise<string | null> => {
+  const tryUrl = async (url: string, linkedByEmployer: boolean): Promise<string | null> => {
+    // Anyone can open a Manatal or Breezy page under any company's name, and fake employers do.
+    // One counts only when the employer's own website links to it.
+    if (isSinglePostingUrl(url) && !linkedByEmployer) return null;
     const board = boardFromUrl(url);
     const single = board?.ats === "workday" || isSinglePostingUrl(url);
     if (!single && !(board && FILLABLE.includes(board.ats))) return null;
@@ -391,7 +401,7 @@ async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, url
     return `form:${board.ats}:${board.token}`;
   };
   for (const url of urls) {
-    const hit = await tryUrl(url);
+    const hit = await tryUrl(url, false);
     if (hit) return hit;
   }
   // One hop: a careers page or a front end like Phenom often links straight to the real form.
@@ -403,7 +413,7 @@ async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, url
       const named = (u: string) => words.filter((w) => normalize(u).includes(w)).length;
       const links = fillableUrls(`${html}\n${pageLinks(html, url)}`).sort((a, b) => named(b) - named(a));
       for (const next of links.slice(0, 5)) {
-        const hit = await tryUrl(next);
+        const hit = await tryUrl(next, ownSite(url, j.company));
         if (hit) return hit;
       }
     }

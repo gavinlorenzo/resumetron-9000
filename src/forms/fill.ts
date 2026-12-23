@@ -1,4 +1,4 @@
-import type { Page } from "playwright";
+import type { Page, Request } from "playwright";
 import { comboOptions } from "./extract.ts";
 import { matchOption, type Resolution } from "./resolve.ts";
 
@@ -92,16 +92,52 @@ const CONFIRM = /thank(s| you)[^.]{0,40}(appl|submit|interest)|application submi
 const CONFIRM_URL = /\/(thank-?you|thanks|confirmation|confirmed|success|submitted|application-submitted)\b/i;
 const CHALLENGE = 'iframe[src*="recaptcha"][src*="bframe"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], iframe[title*="challenge" i]';
 
+/**
+ * The button that sends the application. Postings carry others that look like it: an "Apply" button
+ * above the form that only scrolls down to it, "Apply with LinkedIn", "Autofill my application".
+ */
+async function submitButton(page: Page) {
+  const buttons = page.locator('button, input[type=submit], [role=button]').filter({ visible: true });
+  const i = await buttons.evaluateAll((els) => {
+    const score = (el: Element) => {
+      const text = ((el as HTMLInputElement).value || el.textContent || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+      const form = el.closest("form");
+      const sends = (el.getAttribute("type") ?? "").toLowerCase() === "submit" && Boolean(form?.querySelector("input[type=file], input[type=email], textarea"));
+      if (/linkedin|indeed|google|facebook|seek|autofill|auto-fill|resume|save|draft|alert/i.test(text)) return 0;
+      if (/^submit\b.*\bapplication\b|^send (my |your )?application\b/i.test(text)) return 4;
+      if (/^submit\b/i.test(text)) return 3;
+      if (sends) return 2;
+      return form && /^(apply( now| for this job)?|send|finish)$/i.test(text) ? 1 : 0;
+    };
+    const scores: number[] = els.map(score);
+    const best = Math.max(0, ...scores);
+    return best ? scores.lastIndexOf(best) : -1; // the form's own button comes after any repeated above it
+  });
+  return i < 0 ? null : buttons.nth(i);
+}
+
 /** Clicks submit once and reports what the page did. Never retries, never works around a CAPTCHA. */
 export async function submitForm(page: Page): Promise<{ outcome: SubmitOutcome; detail: string }> {
-  const button = page
-    .locator('form button[type=submit], form input[type=submit], button:has-text("Submit"), button:has-text("Apply")')
-    .filter({ visible: true })
-    .first();
-  if (!(await button.count())) return { outcome: "failed", detail: "no submit button found" };
+  const button = await submitButton(page);
+  if (!button) return { outcome: "failed", detail: "no submit button found" };
   const before = page.url();
-  await button.click();
-  return readOutcome(page, before);
+  const site = (url: string) => new URL(url).hostname.split(".").slice(-2).join(".");
+  let sent = false;
+  const watch = (r: Request) => {
+    if (r.method() === "POST" && ["document", "fetch", "xhr"].includes(r.resourceType()) && site(r.url()) === site(before)) sent = true;
+  };
+  page.on("request", watch);
+  try {
+    await button.click();
+    const result = await readOutcome(page, before);
+    // Still on the form and nothing went to the site: it was never sent, so trying again is safe.
+    if (result.outcome === "unconfirmed" && !sent && page.url() === before && (await submitButton(page))) {
+      return { outcome: "failed", detail: "the form never sent anything after Submit was pressed; it is safe to try again" };
+    }
+    return result;
+  } finally {
+    page.off("request", watch);
+  }
 }
 
 /** After a submit click: what the page says happened. Reads up to three times as it settles. */
