@@ -390,7 +390,7 @@ export function boardFromUrl(raw: string): { ats: Ats; token: string } | null {
   const host = u.hostname.toLowerCase();
   const first = u.pathname.split("/").filter(Boolean)[0];
   if (/(^|\.)greenhouse\.io$/.test(host)) {
-    const t = u.searchParams.get("for") ?? (first !== "embed" ? first : undefined);
+    const t = u.pathname.match(/^\/v1\/boards\/([^/]+)/)?.[1] ?? u.searchParams.get("for") ?? (first !== "embed" ? first : undefined);
     return t ? { ats: "greenhouse", token: t } : null;
   }
   if (host === "jobs.lever.co" && first) return { ats: "lever", token: first };

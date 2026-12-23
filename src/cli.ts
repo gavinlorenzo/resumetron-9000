@@ -827,6 +827,8 @@ program
       log(`Workspace ${w.root}\nmode: ${cfg.mode}, submit: ${cfg.submit}, provider: ${cfg.provider.type}${"model" in cfg.provider ? ` (${cfg.provider.model})` : ""}`);
       log(`Quota today: ${ledger.usedToday()}/${cfg.quota.maxPerDay} applications`);
       if (existsSync(w.goal)) log(`Ready to go out on the next runs: ${matchesWaiting(ledger, cfg, loadGoal(w).breadth).queued.length}`);
+      const paused = ledger.meta("workdayPausedUntil") ?? "";
+      if (paused > new Date().toISOString()) log(`Workday asked for a human check, so its jobs wait until ${new Date(paused).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}`);
       log(`Jobs: ${Object.entries(ledger.counts()).map(([k, v]) => `${k} ${v}`).join(", ") || "none yet"}`);
       log(`Campaign: ${ledger.queries("active").length} active searches, ${ledger.boards("active").length} company boards, ${ledger.exclusions().length} exclusions`);
       log(`Disk: ledger ${formatBytes(dirSize(w.ledger) + dirSize(`${w.ledger}-wal`))}, packets ${formatBytes(dirSize(w.applications))}, logs ${formatBytes(dirSize(join(w.root, "logs")))}`);

@@ -424,3 +424,19 @@ test("the rendered resume reads cleanly as text, with ASCII date ranges", async 
   const moved = `${bullets.reduce((t, b) => t.replace(b, ""), text.replace(/\s+/g, " "))} ${bullets.join(" ")}`;
   assert.match(checkReadability(moved, doc).problems.join(), /isn't under its own job/);
 });
+
+test("an employer with several matching jobs is researched once", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto" });
+  const { reachOut } = await import("../src/outreach.ts");
+  const jobs = ["Billing", "Claims", "Travel"].map((s, i) => ({ id: `r${i}`, source: "himalayas", company: "Big Calls, Inc.", title: `${s} Agent`, location: "Remote", url: `https://x.example/${s}`, applyUrl: `https://x.example/${s}`, description: "Answer calls.", remote: true, autoApplicable: false }) as Job);
+  ledger.addJobs(jobs, "q:1");
+  for (const j of jobs) ledger.setStatus(j.id, "matched", { fit: 90, screened: true });
+  Object.assign(ctx.cfg.quota, { maxPerRun: 5, maxPerCompanyPer30Days: 5 });
+  let asked = 0;
+  const mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async () => "<m>", verify: async () => {} };
+  const rows = () => ledger.byStatus("matched").filter((r) => r.id.startsWith("r"));
+  await reachOut({ ...ctx, mailbox, applications: ctx.ws.applications, prepare: async () => assert.fail("nobody to write to"), linkForm: async () => false, researcher: async () => (asked++, { contacts: [], channels: [], warning: "Fake postings use this name." }) } as any, rows());
+  assert.equal(asked, 1);
+  assert.equal(ledger.byStatus("needs_human").length, 3, "and the warning holds for all three");
+  ledger.close();
+});
