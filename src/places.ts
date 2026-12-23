@@ -95,7 +95,9 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
     const named = statesIn(l);
     const wanted = named.length || !us || !home.state ? named : [fullState(home.state)!];
     // "Cleveland, GA" is the Cleveland in Georgia; a goal that is only a state takes all of it.
-    if (wanted.length && (named.length || states.length) && !states.includes(wanted[0])) return false;
+    // A posting that names no state ("Columbus Metropolitan Area") is taken to be in the seeker's own.
+    const here = states.length || !us || !home.state ? states : [fullState(home.state)!];
+    if (wanted.length && (named.length || states.length) && !here.includes(wanted[0])) return false;
     const city = normalize(l.replace(/,.*$/, ""));
     return ` ${text} `.includes(` ${city} `) || Boolean(named.length && onlyStates(l));
   });

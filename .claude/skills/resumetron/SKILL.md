@@ -35,7 +35,7 @@ If they already have a job in mind, show them something at once: `resumetron pre
 **3. Ask what they want.** One message is enough for most people:
 
 - What kinds of work are you after, and is there anything you won't do?
-- Where, and is remote fine? Full-time or part-time?
+- Where, how far would you commute, and is remote fine? Full-time or part-time?
 - What is the least you'd accept in pay?
 - Should I stick to jobs that clearly fit, or go wide?
 - Are there employers you'd love to work for, or ones I should avoid (such as your current one)?
@@ -53,6 +53,7 @@ Then ask, in one more message, for the answers forms want most. Every one you ge
 - For remote jobs: do you have a quiet place to work and a good internet connection?
 - Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
 - Have you had any jobs that aren't on your resume? Forms ask whether you've worked for them before.
+- Are you bound by a non-compete or a similar agreement?
 - Do you have friends or relatives at any employer we might apply to? Otherwise I'll say nobody referred you.
 - Have you worked remotely before, and do you use AI tools such as ChatGPT in your work?
 - Do you hold any certifications or licenses that aren't on your resume?
@@ -68,7 +69,7 @@ breadth: broad              # broad = anything they're about half qualified for 
 targetRoles: [Policy Analyst, Legislative Aide]
 titleExclude: [Senior, Director, Principal]
 keywords: [policy, legislation, research]     # 8 to 20 terms a good posting would mention
-locations: ["Springfield, IL"]                # include the state
+locations: ["Springfield, IL", "Chatham, IL", "Rochester, IL"]   # name every town they'd commute to, with the state
 remoteOk: true
 minSalary: 45000            # yearly, or null
 dealbreakers: [unpaid, full-time]
@@ -91,7 +92,7 @@ answers:
   - { match: need visa sponsorship, answer: "No" }
   - { match: over 18 and over 21, answer: "Yes to both" }
   - { match: "gender, pronouns, transgender status, sexual orientation, race, ethnicity, veteran status, disability", answer: "Decline to answer" }
-  - { match: linkedin, answer: "" }                 # an empty answer means they have none
+  - { match: "linkedin, github, portfolio, other links", answer: "" }   # an empty answer means they have none
   - { match: start date, answer: "Two weeks after an offer" }
   - { match: expected salary, answer: "$50,000 to $60,000 a year" }
   - { match: hours, answer: "Full-time, any weekday hours. Weekends yes. No holidays, not on call." }
@@ -101,7 +102,8 @@ answers:
   - { match: working from home, answer: "Has a quiet room and fast internet" }
   - { match: worked for this employer before, answer: "Only the employers on the resume; no other jobs" }
   - { match: "referred by, friends or relatives who work there", answer: "None" }
-  - { match: how did you hear about the job, answer: "An online job board, or the employer's own website" }
+  - { match: how did you hear about the job, answer: "An online job board" }   # or the company website, when that is a choice
+  - { match: "non-compete, non-solicitation", answer: "Not bound by any" }
   - { match: experience working remotely, answer: "Yes, two years" }
   - { match: use of AI tools at work, answer: "Uses ChatGPT for first drafts" }
   - { match: certify that the application is true, answer: "Yes" }
@@ -110,7 +112,7 @@ answers:
   - { match: "privacy notices, terms, text messages about an application", answer: "<what they told you: accepts them all, or wants to see each one>" }
 ```
 
-Set in `eligibility` only what they told you, and leave the rest null. For each employer they named, find the careers page and run `resumetron boards --add <url> --name "<employer>"`.
+A job counts as local only when its town is in `locations`, so write out the suburbs and towns within the distance they gave you, often 10 to 30 of them. Set in `eligibility` only what they told you, and leave the rest null. For each employer they named, find the careers page and run `resumetron boards --add <url> --name "<employer>"`.
 
 **5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes, so use the time to talk about their experience and add what you learn to the pool. When it finishes, pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and read them the answers it filled in (`resumetron show <id>`). Ask: "Would you be happy if I sent this?" If the run says the page is far from full, their pool is thin: ask about the jobs with the fewest bullets and add what they tell you. Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF.
 

@@ -52,7 +52,24 @@ const needYou = (unresolved: { field: { label: string }; reason: string }[], fai
   return `${list.length} field(s) need you: ${list.join("; ")}`;
 };
 
-const screenshotForm = (page: Page, packet: Packet) => page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
+async function screenshotForm(page: Page, packet: Packet): Promise<void> {
+  // A header that stays on top would cover questions in a full-page picture, so it's let go for the moment.
+  const pin = (loose: boolean) =>
+    page.evaluate((loose) => {
+      for (const el of document.querySelectorAll<HTMLElement>(loose ? "body *" : "[data-rt-pinned]")) {
+        if (!loose) {
+          el.style.position = el.getAttribute("data-rt-pinned")!;
+          el.removeAttribute("data-rt-pinned");
+        } else if (["fixed", "sticky"].includes(getComputedStyle(el).position)) {
+          el.setAttribute("data-rt-pinned", el.style.position);
+          el.style.position = "static";
+        }
+      }
+    }, loose);
+  await pin(true).catch(() => {});
+  await page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
+  await pin(false).catch(() => {});
+}
 
 interface FormResult {
   status: "ready" | "needs_human" | "submitted" | "unconfirmed" | "failed" | "rejected" | "skipped";
@@ -80,7 +97,6 @@ async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: bool
   return { status: "submitted", detail: `emailed to ${msg.to}` };
 }
 
-/** Opens a hosted form and reads its fields; null when the page has no application form. */
 /** The site didn't show the form this time. That says nothing about the job, so it's tried again later. */
 export class TurnedAway extends Error {
   readonly host: string;
@@ -90,6 +106,7 @@ export class TurnedAway extends Error {
   }
 }
 
+/** Opens a hosted form and reads its fields; null when the page has no application form. */
 async function openForm(ctx: Ctx, page: Page, job: Job) {
   const res = await page.goto(job.applyUrl, { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs }).catch((e) => {
     throw new TurnedAway(job.applyUrl, errorMessage(e).split("\n")[0]);

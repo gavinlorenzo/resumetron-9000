@@ -109,7 +109,7 @@ export class BrowserHost {
       }
       const fillRatio = (await height(fontPt)) / (CONTENT_HEIGHT_PX * maxPages);
       doc = newestFirst(doc); // chosen and trimmed by relevance, printed by date
-      await page.setContent(resumeHtml(doc, fontPt, fillRatio < 0.7 ? 1.2 : 1));
+      await page.setContent(resumeHtml(doc, fontPt, fillRatio < 0.55 ? 1.35 : fillRatio < 0.7 ? 1.2 : 1));
       await page.pdf({ path: outPath, format: "Letter", printBackground: true, preferCSSPageSize: true });
       return { doc, trimmed, added, fontPt, fillRatio };
     } finally {

@@ -256,7 +256,7 @@ export class Ledger {
 
   /** Brings a workspace from an older version up to date, once. */
   private upgrade(): void {
-    const VERSION = 2;
+    const VERSION = 3;
     if ((this.db.prepare("PRAGMA user_version").get() as any).user_version >= VERSION) return;
     for (const [table, col] of [
       ["jobs", "origin TEXT"], ["jobs", "updated_at TEXT"], ["jobs", "track_id INTEGER"], ["jobs", "outcome TEXT"],
@@ -306,6 +306,8 @@ export class Ledger {
     }
     // Matches found only on an aggregator used to wait in the queue; they are kept with the other matches now.
     this.db.exec("UPDATE jobs SET status = 'matched', reason = 'screened: a good match', screened_at = updated_at WHERE status = 'needs_human' AND reason LIKE 'finish on %'");
+    // Hourly pay on these boards was once compared with a yearly minimum. Forgotten here, the jobs are found again.
+    this.db.exec("DELETE FROM jobs WHERE status = 'rejected' AND source IN ('lever', 'recruitee') AND reason LIKE 'pays up to %'");
     this.db.exec("DELETE FROM queries WHERE source = 'remotive'"); // no longer searched: it ignored the query
     // Older workspaces logged one row per model call; fold them into daily totals.
     if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'usage'").get()) {

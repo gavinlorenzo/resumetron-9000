@@ -30,8 +30,8 @@ export interface SourceSet {
   search(source: SearchSource, query: string, location: string, page: number): Promise<{ jobs: Job[]; more: boolean }>;
   /** The employer's own posting for a job an aggregator listed, from the job index. */
   employerPosting?(company: string, title: string): Promise<Job | null>;
-  /** Openings for this person that are left out because Workday isn't set up. */
-  leftOnWorkday?(): Promise<number>;
+  /** Openings the job index left out: on Workday when it isn't set up, and on site elsewhere in their state. */
+  leftOut?(): Promise<{ onWorkday: number; elsewhere: number }>;
   /** Finds a company's job board by guessing its token on each ATS that can be probed. */
   findBoard(company: string): Promise<{ ats: Ats; token: string } | null>;
   /** Whether a posting is still open. Optional: without it, every job is assumed open. */
@@ -69,6 +69,14 @@ async function greenhouse(token: string, name?: string): Promise<Job[]> {
   return (data.jobs ?? []).map((j: any) => greenhouseJob(token, j, name));
 }
 
+const PER_YEAR: [RegExp, number][] = [[/hour/i, 2080], [/day|daily/i, 260], [/bi-?week|fortnight/i, 26], [/week/i, 52], [/semi-?month|bi-?month/i, 24], [/month/i, 12], [/year|annual/i, 1]];
+
+/** Pay as a full-time year of it, or undefined when the posting doesn't say what period it covers. */
+export function yearly(amount: unknown, period?: string): number | undefined {
+  const times = PER_YEAR.find(([re]) => re.test(period ?? ""))?.[1];
+  return times && Number(amount) > 0 ? Math.round(Number(amount) * times) : undefined;
+}
+
 const leverJob = (site: string, j: any, name?: string): Job =>
   job({
     source: "lever",
@@ -82,8 +90,8 @@ const leverJob = (site: string, j: any, name?: string): Job =>
       .filter(Boolean)
       .join("<br>"),
     postedAt: j.createdAt ? new Date(j.createdAt).toISOString() : undefined,
-    salaryMin: j.salaryRange?.min,
-    salaryMax: j.salaryRange?.max,
+    salaryMin: yearly(j.salaryRange?.min, j.salaryRange?.interval),
+    salaryMax: yearly(j.salaryRange?.max, j.salaryRange?.interval),
     autoApplicable: true,
   });
 
@@ -219,7 +227,7 @@ async function recruitee(sub: string, name?: string): Promise<Job[]> {
         source: "recruitee", company: name ?? o.company_name ?? sub, title: o.title, location: o.location ?? [o.city, o.country].filter(Boolean).join(", "),
         remote: Boolean(o.remote) || isRemote(o.location), url: o.careers_url, applyUrl: o.careers_apply_url ?? o.careers_url,
         html: [o.description, o.requirements].filter(Boolean).join(""), postedAt: o.published_at ?? o.created_at,
-        salaryMin: o.salary?.min ? Number(o.salary.min) : undefined, salaryMax: o.salary?.max ? Number(o.salary.max) : undefined,
+        salaryMin: yearly(o.salary?.min, o.salary?.period), salaryMax: yearly(o.salary?.max, o.salary?.period),
         autoApplicable: false,
       }),
     );
@@ -520,7 +528,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDi
       const hit = await directory?.find(company, title);
       return hit ? readOpening(hit[3], hit[0], hit[1]).catch(() => null) : null;
     },
-    leftOnWorkday: async () => (await directory?.leftOnWorkday()) ?? 0,
+    leftOut: async () => (await directory?.leftOut()) ?? { onWorkday: 0, elsewhere: 0 },
     alive: checkLiveness,
     sweep: (ats, token, company, keep) => BOARDS[ats](token, company, keep),
     posting: singlePosting,

@@ -521,3 +521,17 @@ test("a box holds the answer only when it shows the same thing", async () => {
   assert.equal(firstNumber("$45,000 to $55,000 a year"), "45000");
   assert.equal(firstNumber("around $50k"), "50000");
 });
+
+test("hourly pay is compared as a year of it, and towns without a state are taken as local", async () => {
+  const { yearly } = await import("../src/sources.ts");
+  assert.equal(yearly(31, "per-hour-wage"), 64480);
+  assert.equal(yearly(5000, "per-month-salary"), 60000);
+  assert.equal(yearly(70000, "per-year-salary"), 70000);
+  assert.equal(yearly(500, "one-time"), undefined);
+  assert.equal(yearly(500), undefined);
+  const { placeProblem } = await import("../src/places.ts");
+  const at = (location: string) => placeProblem({ location, title: "Clerk", remote: false }, { locations: ["Columbus, OH"], remoteOk: true, remoteOnly: false }, { country: "United States", state: "OH" });
+  assert.equal(at("Columbus Metropolitan Area"), null);
+  assert.ok(at("Columbus, GA"));
+  assert.ok(at("Dublin, OH"));
+});

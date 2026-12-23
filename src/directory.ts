@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { companyKey, sameJob } from "./ledger.ts";
-import { type Home, placeProblem } from "./places.ts";
+import { fullState, type Home, placeProblem, statesIn } from "./places.ts";
 import type { Goal } from "./schema.ts";
 import { errorMessage, normalize, shortHash } from "./util.ts";
 
@@ -36,6 +36,8 @@ interface Cache {
   read: string[];
   /** Openings left out because Workday isn't set up. */
   onWorkday?: number;
+  /** On-site openings left out because they are elsewhere in the seeker's own state. */
+  elsewhere?: number;
 }
 
 const MODIFIER = new Set("a an and the of for to in at or remote remotely online virtual home work from based part time full seasonal temporary weekend evening entry level junior summer fall spring winter".split(" "));
@@ -115,8 +117,9 @@ export class Directory {
     return (await this.load()).openings.find((o) => normalize(o[0]).replace(/ /g, "") === key && sameJob(o[1], title));
   }
 
-  async leftOnWorkday(): Promise<number> {
-    return (await this.load()).onWorkday ?? 0;
+  async leftOut(): Promise<{ onWorkday: number; elsewhere: number }> {
+    const { onWorkday = 0, elsewhere = 0 } = await this.load();
+    return { onWorkday, elsewhere };
   }
 
   private async load(): Promise<Cache> {
@@ -131,9 +134,9 @@ export class Directory {
     }
     if (old && old.key === key && Date.now() - Date.parse(old.at) < 20 * 3_600_000) return (this.cache = old);
     try {
-      const { openings, onWorkday } = await this.download();
+      const { openings, onWorkday, elsewhere } = await this.download();
       const live = new Set(openings.map((o) => shortHash(o[3])));
-      this.cache = { at: new Date().toISOString(), key, openings, onWorkday, read: (old?.read ?? []).filter((id) => live.has(id)) };
+      this.cache = { at: new Date().toISOString(), key, openings, onWorkday, elsewhere, read: (old?.read ?? []).filter((id) => live.has(id)) };
       this.save(this.cache);
       log(`  job index: ${openings.length.toLocaleString("en-US")} openings you could apply to, from employers' own boards`);
     } catch (e) {
@@ -144,9 +147,11 @@ export class Directory {
     return this.cache;
   }
 
-  private async download(): Promise<{ openings: Opening[]; onWorkday: number }> {
+  private async download(): Promise<{ openings: Opening[]; onWorkday: number; elsewhere: number }> {
     const { goal, home, maxAgeDays, workday } = this.opts;
     let onWorkday = 0;
+    let elsewhere = 0;
+    const mine = fullState(home.state);
     const get = async (file: string) => {
       const res = await fetch(`${INDEX}/${file}`, { headers: { "User-Agent": "resumetron-9000" }, signal: AbortSignal.timeout(120_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status} for the job index`);
@@ -173,7 +178,11 @@ export class Directory {
             account.add(location);
           }
           const remote = j.remote === true || /\bremote\b/i.test(`${location} ${j.title}`);
-          if (excluded?.test(normalize(j.title)) || (years !== null && TOO_SENIOR.some(([most, re]) => years <= most && re.test(j.title))) || placeProblem({ location, title: j.title, remote }, goal, home)) continue;
+          if (excluded?.test(normalize(j.title)) || (years !== null && TOO_SENIOR.some(([most, re]) => years <= most && re.test(j.title)))) continue;
+          if (placeProblem({ location, title: j.title, remote }, goal, home)) {
+            if (mine && !remote && !goal.remoteOnly && statesIn(location).includes(mine)) elsewhere++;
+            continue;
+          }
           if (j.ats === "Workday" && !workday) {
             onWorkday++;
             continue;
@@ -184,7 +193,7 @@ export class Directory {
     };
     await Promise.all(Array.from({ length: 6 }, worker));
     const openings = out.filter((o) => o.clones.size < CLONED && o.account.size < CLONING_ACCOUNT).map((o) => o.opening);
-    return { openings, onWorkday };
+    return { openings, onWorkday, elsewhere };
   }
 
   private save(cache: Cache): void {

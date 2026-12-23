@@ -33,7 +33,7 @@ const SCAM: [RegExp, string][] = [
 ];
 
 const WARN: [RegExp, string][] = [
-  [/\b(commission[- ]only|100% commission|uncapped commission(?! plus)|unlimited earning potential|be your own boss|financial freedom)\b/i, "commission-only or income-opportunity language"],
+  [/\b(commission[- ]only|100% commission|uncapped commission(?! plus)|unlimited earning potential|be your own boss)\b/i, "commission-only or income-opportunity language"],
   [/\b(recruit (others|your own team|friends)|build your (own )?team of|multi-?level|network marketing|downline)\b/i, "multi-level marketing language"],
   [/\b(our client|on behalf of (our|a|an) (client|partner)|staffing (agency|firm)|recruiting (agency|firm)|third[- ]party recruiter)\b/i, "posted by a staffing agency for an unnamed employer"],
   [/\b(bank (account|routing) (number|details|information)|social security number|\bssn\b|copy of (your )?(driver'?s license|passport))\b(?![^.]{0,60}\b(after|upon|once)\b[^.]{0,30}\b(offer|hire))/i, "asks for bank or identity details up front"],

@@ -4,7 +4,8 @@ import { TurnedAway, applicant, checkForm, processForm } from "./apply.ts";
 import { addAlerts, type CampaignCtx, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
-import { canSend, syncInbox, workdayReady } from "./email.ts";
+import { canSend, syncInbox } from "./email.ts";
+import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { checkGates } from "./gates.ts";
 import { type JobRow, type Ledger, screenOf } from "./ledger.ts";
@@ -106,8 +107,10 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   ledger.setMeta("lastFailure", "");
   const paused = ledger.screened(minFit).filter((row) => resting(ledger, ledger.job(row))).length;
   log(`${r.sendable().length} more job(s) ready to apply to on the next runs.${paused ? ` ${paused} on Workday wait until it lets us back in.` : ""}`);
-  const onWorkday = workdayReady(cfg) ? 0 : ((await camp.sources.leftOnWorkday?.().catch(() => 0)) ?? 0);
-  if (onWorkday) log(`${onWorkday.toLocaleString("en-US")} more openings in your area are on Workday, which needs an account at each employer. To include them, see Workday in the README.`);
+  // Said while the search is new: these are choices made once.
+  const left = runNo <= 3 ? await camp.sources.leftOut?.().catch(() => undefined) : undefined;
+  if (left?.onWorkday) log(`${left.onWorkday.toLocaleString("en-US")} more openings for you are on Workday, which needs an account at each employer. To include them, see Workday in the README.`);
+  if (left?.elsewhere && goal.locations.length) log(`${left.elsewhere.toLocaleString("en-US")} on-site openings are elsewhere in ${fullState(home.state)}. If you'd commute to more towns, add them to locations in goal.yaml.`);
   ledger.note("run", `run ${runNo}: ${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(", ") || "nothing new"}`);
   return tally;
 }
@@ -238,7 +241,7 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
     // A good match from an aggregator can go out once the employer's own form is found.
     // Each lookup is a web search, the dearest step there is: the best matches first, and only until this run has enough to send.
     const short = cfg.quota.maxPerRun - run.sendable().length;
-    const formless = short <= 0 ? [] : ledger.screened(run.minFit).sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg));
+    const formless = short <= 0 ? [] : ledger.screened(Math.min(70, run.minFit + 10)).sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg));
     if (formless.length) log(`Looking for employers' own forms for ${formless.length} good match(es)...`);
     const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless, short);
     if (found.length) {
@@ -261,11 +264,16 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
   const { cfg, ledger, log } = ctx;
   let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday());
   if (room <= 0) log("Today's quota is used; the rest wait for the next run.");
-  const refusing = new Set<string>();
+  const refusing = new Map<string, number>(); // site -> its other jobs left for the next run
   for (const p of orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg)), room, mode)) {
     if (room <= 0) break;
     const onWorkday = isWorkdayUrl(p.job.applyUrl);
-    if (resting(ledger, p.job) || refusing.has(new URL(p.job.applyUrl).host)) continue;
+    if (resting(ledger, p.job)) continue;
+    const { host } = new URL(p.job.applyUrl);
+    if (refusing.has(host)) {
+      refusing.set(host, refusing.get(host)! + 1);
+      continue;
+    }
     if (p.row.status !== "ready" && ledger.companyCount30d(p.job.company, true) >= cfg.quota.maxPerCompanyPer30Days) continue;
     log(`\n> ${p.job.company} | ${p.job.title}  (fit ${p.row.fit ?? "?"})`);
     const closed = await rejectIfClosed(p.job);
@@ -300,12 +308,18 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
       }
       if (e instanceof TurnedAway) {
         // Asking a site that refuses only makes it worse: its other jobs wait for the next run too.
-        refusing.add(e.host);
+        refusing.set(e.host, 0);
         const known = screenOf(ledger.must(p.job.id));
         const times = (known.turnedAway ?? 0) + 1;
         ledger.setScreen(p.job.id, { ...known, turnedAway: times });
         if (times >= 3) ledger.setStatus(p.job.id, "needs_human", { reason: `${e.message} on ${times} runs; open it yourself` });
         log(`  ${e.message}; ${times >= 3 ? "it's in your queue" : "trying again next run"}`);
+        // A trial run should still have something to show for its best match.
+        if (dryRun && refusing.size === 1) {
+          const shown = await preparePacket(ctx, p.job, mode, p.standard);
+          ledger.setStatus(p.job.id, "matched", { packet_dir: shown.dir });
+          log(`  its resume is written: ${shown.resumePath}`);
+        }
         continue;
       }
       if (ledger.must(p.job.id).status === "unconfirmed") {
@@ -320,6 +334,7 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
       bump("needs_human");
     }
   }
+  for (const [host, n] of refusing) if (n) log(`\n${n} more job(s) on ${host} wait for the next run, because it isn't opening.`);
 }
 
 /** Around each application: people to write to, follow-ups that are due, and a summary for you. */
@@ -367,11 +382,14 @@ const SCREENERS = 3;
 async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClosed: (j: Job) => Promise<string | undefined>, bump: (k: string) => void): Promise<unknown> {
   const { cfg, goal, ledger, log } = ctx;
   const waiting = ledger.byStatus("matched").filter((r) => !r.screened_at).map((row) => ({ row, job: ledger.job(row) }));
-  const fillable = waiting.filter((w) => canSend(w.job, cfg));
-  const others = waiting.filter((w) => !canSend(w.job, cfg));
+  // Every local opening is considered, whatever its title, so the ones that share nothing with the goal go last.
+  const related = (w: { row: JobRow }) => (w.row.fit ?? 0) >= cfg.matching.minKeywordScore * 100;
+  const fillable = waiting.filter((w) => canSend(w.job, cfg) && related(w));
+  const others = waiting.filter((w) => !canSend(w.job, cfg) && related(w));
   // Without a form, most matches only ever become a suggestion, so they get a small share.
   const reserved = Math.min(others.length, Math.ceil(cfg.matching.maxScreenPerRun / 6));
-  const queue = [...fillable.slice(0, cfg.matching.maxScreenPerRun - reserved), ...others.slice(0, reserved)];
+  const first = [...fillable.slice(0, cfg.matching.maxScreenPerRun - reserved), ...others.slice(0, reserved)];
+  const queue = [...first, ...[...others.slice(reserved), ...waiting.filter((w) => !related(w))].slice(0, cfg.matching.maxScreenPerRun - first.length)];
   const candidate = docToText(ctx.pool);
   const tracks = ledger.tracks("proposed", "active", "cemented");
   if (queue.length && short() > 0) log(`Judging up to ${queue.length} posting(s) against your background, ${SCREEN_BATCH * SCREENERS} at a time...`);

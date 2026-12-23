@@ -87,7 +87,7 @@ export function printApplication(ledger: Ledger, id: string): void {
     }
   }
   for (const f of readFields(row.packet_dir)?.fields ?? []) {
-    const v = f.status !== "fill" ? "" : Array.isArray(f.value) ? f.value.join(", ") : f.value;
+    const v = f.status !== "fill" ? "" : f.source === "file" ? "attached when it is sent" : Array.isArray(f.value) ? f.value.join(", ") : f.value;
     log(`  [${f.status}${f.status === "fill" ? `:${f.source}` : ""}] ${f.label}${f.required ? " *" : ""}: ${v}${f.status !== "fill" ? (f.reason ? `  (${f.reason})` : "") : f.because ? `  (because: ${f.because.slice(0, 200)})` : ""}`);
   }
 }
