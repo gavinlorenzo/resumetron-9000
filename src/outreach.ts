@@ -272,17 +272,28 @@ export function summary(ledger: Ledger, row: JobRow, job: Job, r: Research, wrot
     .join("\n\n");
 }
 
-/** Passes an interview request or an offer on as soon as it arrives. */
+const NEWS = { offer: "Offer", interview: "Interview request", action: "They need something from you", unclear: "A reply to read" };
+
+/**
+ * Passes on every message that needs the person, as soon as it arrives. One that can't be sent is
+ * kept, without its text, and passed on by the next run.
+ */
 export async function passOn(ctx: Pick<OutreachCtx, "cfg" | "ledger" | "mailbox">, replies: Reply[]): Promise<void> {
-  for (const r of replies) {
-    const row = ctx.ledger.must(r.jobId);
-    const what = r.kind === "offer" ? "Offer" : r.kind === "interview" ? "Interview request" : "A reply to read";
+  const { ledger } = ctx;
+  const waiting: Reply[] = [...JSON.parse(ledger.meta("unsentNews") || "[]"), ...replies];
+  const keep = () => ledger.setMeta("unsentNews", JSON.stringify(waiting.map((r) => ({ ...r, text: "" }))));
+  keep();
+  while (waiting.length) {
+    const r = waiting[0];
+    const row = ledger.must(r.jobId);
     await ctx.mailbox!.send({
       to: summaryTo(ctx.cfg),
-      subject: `${what}: ${row.title} at ${row.company}`,
-      text: `${what} from ${row.company} for ${row.title}.\n${row.url}\n\nReply to: ${r.from}\nSubject: ${r.subject}\n\n${r.text}`,
+      subject: `${NEWS[r.kind]}: ${row.title} at ${row.company}`,
+      text: `${NEWS[r.kind]}, from ${row.company} about ${row.title}.\n${row.url}\n\nReply to: ${r.from}\nSubject: ${r.subject}\n\n${r.text || "The message is in the inbox used for applications."}`,
       attachments: [],
     });
+    waiting.shift();
+    keep();
   }
 }
 

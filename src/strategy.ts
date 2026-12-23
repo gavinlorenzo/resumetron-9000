@@ -182,6 +182,7 @@ export async function maybeReview(ctx: StrategyCtx, force = false): Promise<stri
 
 async function bootstrap(ctx: StrategyCtx): Promise<string> {
   const { goal } = ctx;
+  ctx.ledger.setMeta("lastReview", (ctx.now ?? new Date()).toISOString()); // the first review is due once there is something to review
   if (goal.tracks.length) {
     // Agreed with the job seeker up front: start these as written, no model call.
     const lines = goal.tracks.slice(0, ctx.cfg.strategy.maxTracks).map((t) => createTrack(ctx, t, "active"));

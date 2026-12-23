@@ -78,3 +78,23 @@ test("inbox sync matches replies to applications, reads only likely bodies, and 
   assert.equal(again.read, 0, "the UID cursor moved past what was read");
   assert.equal(ledger.setOutcome("j2", "rejected"), false, "an interview is never downgraded");
 });
+
+test("a reply that needs the person reaches them, even when sending the notice fails the first time", async () => {
+  const { passOn } = await import("../src/outreach.ts");
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  const j = { id: "j1", source: "x", company: "Acme", title: "Clerk", location: "", url: "https://x.example/1", applyUrl: "https://x.example/1", description: "", remote: true, autoApplicable: true } as Job;
+  ledger.addJobs([j], "q:1");
+  ledger.setStatus("j1", "matched");
+  ledger.setStatus("j1", "submitted");
+  const box = fakeMailbox([{ uid: 1, messageId: "<1>", inReplyTo: [], from: "jobs@acme.example", subject: "Your Acme application", date: "", text: "Thank you for applying. Please complete this 30-minute assessment within 3 days." }]);
+  const llm = { complete: async () => ({ text: `{"kind":"action"}`, usage: { input: 1, output: 1, cached: 0 } }) };
+  const r = await syncInbox(box, ledger, { llm, limit: 50, log: () => {} });
+  assert.equal(r.replies[0].kind, "action");
+  const cfg = { outreach: { summaryTo: "me@example.com" } } as any;
+  await assert.rejects(passOn({ cfg, ledger, mailbox: { ...box, send: async () => { throw new Error("offline"); } } }, r.replies));
+  await passOn({ cfg, ledger, mailbox: box }, []);
+  assert.match(box.sent[0].subject, /^They need something from you: Clerk at Acme/);
+  await passOn({ cfg, ledger, mailbox: box }, []);
+  assert.equal(box.sent.length, 1, "and only once");
+});

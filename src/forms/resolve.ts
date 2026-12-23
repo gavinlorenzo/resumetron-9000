@@ -51,49 +51,51 @@ export const SENSITIVE =
 export const AI_CHECK =
   /\b(are you (a )?(human|robot|bot)|if you('re| are) (an? )?(ai|llm|language model|bot|automated)|(ai|llm|chatgpt|language model|automated tool)s? (should|must|will)|ignore (all |any )?(previous|prior|above)|type the word|include the (word|phrase)|what is \d+\s*[+x*-]\s*\d+|prove you('re| are) (a )?human)\b/i;
 
-/** Where the applicant lives, even inside a longer eligibility question. */
-const RESIDENCE: [RegExp, (p: Pool) => string | undefined][] = [
-  [/\b(zip|postal) code\b/i, (p) => p.contact.zip],
-  [/\b(what|which|indicate|select)\b.{0,30}\bstate\b.{0,40}\b(reside|live|located|residence)\b/i, (p) => fullState(p.contact.state)],
-  [/\b(what|which|indicate|select)\b.{0,30}\bcountry\b.{0,40}\b(reside|live|located|residence)\b/i, (p) => p.contact.country],
-];
+const placeOf = (p: Pool) => [p.contact.city, p.contact.state].filter(Boolean).join(", ") || undefined;
+const linkTo = (re: RegExp) => (p: Pool) => p.contact.links.find((l) => re.test(l));
 
-const IDENTITY: [RegExp, (p: Pool) => string | undefined][] = [
-  [/^(first (&|and) last|first, last)( name)?|^full name/i, (p) => p.contact.name],
-  [/first name|given name|preferred name/i, (p) => p.contact.name.split(/\s+/)[0]],
-  [/last name|surname|family name/i, (p) => p.contact.name.split(/\s+/).slice(1).join(" ")],
-  [/^(full |legal )?name:?$|^your name|^name\b/i, (p) => p.contact.name],
-  [/e-?mail/i, (p) => p.contact.email],
-  [/country phone code|phone country code|country code/i, (p) => p.contact.country],
-  [/^(?!.*\b(type|extension|ext)\b).*(phone|mobile|cell|\bbest number\b)/i, (p) => p.contact.phone],
-  [/linkedin/i, (p) => p.contact.links.find((l) => /linkedin/i.test(l))],
-  [/github/i, (p) => p.contact.links.find((l) => /github/i.test(l))],
-  [/portfolio|website|personal site|other link/i, (p) => p.contact.links.find((l) => !/linkedin/i.test(l))],
-  [/^legal name\b/i, (p) => p.contact.name],
-  // Facts your pool states outright: the most recent role (pools list newest first) and school.
-  [/(current|most recent) (or (previous|most recent|last) )?(job )?title|(current|previous) job title/i, (p) => latest(p, true)?.title],
-  [/(current or (previous|most recent|last)|most recent|previous) (employer|company)/i, (p) => latest(p, true)?.org],
-  [/current (employer|company)/i, (p) => latest(p, false)?.org],
-  [/^(school|university|college)( name)?$|^(name of )?(school|university|college) (attended|name)/i, (p) => school(p)?.school],
+/**
+ * Fields whose whole label is the name of a contact detail or a line of a resume. Nothing longer is
+ * matched: "Reference email" and "Name of your current manager" mention the same words and ask about
+ * someone else, so they are read as questions.
+ */
+const FIELDS: [string, (p: Pool) => string | undefined][] = [
+  ["(full |legal |full legal |first and last |first last |candidate |applicant )?name|name first and last|first (and )?last", (p) => p.contact.name],
+  ["(legal |preferred )?(first|given) name( legal| preferred)?|preferred name", (p) => p.contact.name.split(/\s+/)[0]],
+  ["(legal )?(last|family) name( legal)?|surname", (p) => p.contact.name.split(/\s+/).slice(1).join(" ")],
+  ["(primary |personal |contact |preferred )?e ?mail( address| id)?", (p) => p.contact.email],
+  ["country phone code|phone country code|country code", (p) => p.contact.country],
+  ["(primary |personal |contact |preferred |best |home )?(phone|telephone|mobile|cell|cell phone|mobile phone|contact)( phone)? number|(primary |personal |home )?(phone|telephone|mobile|mobile phone|cell phone)", (p) => p.contact.phone],
+  ["(link to |url (of|to|for) )?linked ?in( profile)?( url| link| address| page)?", linkTo(/linkedin/i)],
+  ["(link to |url (of|to|for) )?github( profile)?( url| link| address| page)?", linkTo(/github/i)],
+  ["(online )?portfolio( or website| website)?( url| link)?|(personal )?(website|site)( or portfolio)?( url| link)?|other (website|link)s?( url)?", (p) => p.contact.links.find((l) => !/linkedin/i.test(l))],
+  // The most recent role (pools list newest first) and school.
+  ["(current|most recent)( or (previous|most recent|last))? (job )?title|(current|current or previous) job title", (p) => latest(p, true)?.title],
+  ["(current or (previous|most recent|last)|most recent|previous) (employer|company)( name)?", (p) => latest(p, true)?.org],
+  ["(who is )?(your )?current or previous employer", (p) => latest(p, true)?.org],
+  ["current (employer|company)( name)?", (p) => latest(p, false)?.org],
+  ["(school|university|college)( name| attended)?|name of (school|university|college)", (p) => school(p)?.school],
   // The degree you're studying for answers a plain "Degree" field; what you've attained answers the rest.
-  [/^degree$/i, (p) => degreeLevel(school(p)?.degree)],
-  [/^(discipline|major|field of study|area of study)\b|\b(major|field of study)\b.*\bdegree/i, (p) => fieldOfStudy(school(p)?.degree)],
-  [/highest (level of )?(degree|education)|^(level of )?education( level)?\??$|what (degree|level of education) (have you|do you)|degree (earned|obtained|completed)/i, (p) => attained(p)],
-  [/what city and state|city and state|city, state/i, (p) => [p.contact.city, p.contact.state].filter(Boolean).join(", ") || undefined],
-  [/^city\b/i, (p) => p.contact.city],
-  [/^(current )?location\b|where are you (located|based)/i, (p) => [p.contact.city, p.contact.state].filter(Boolean).join(", ") || undefined],
+  ["degree", (p) => degreeLevel(school(p)?.degree)],
+  ["discipline|major|(field|area) of study", (p) => fieldOfStudy(school(p)?.degree)],
+  ["(highest )?((level of )?education|education level|level of education)( completed| attained| achieved| obtained)?|highest (degree|education)( level)?( completed| earned| obtained| attained)?|(what )?degree (have you |you have )?(earned|obtained|completed)", (p) => attained(p)],
+  ["city and state|city state|(current )?location( city)?|where are you (currently )?(located|based)", placeOf],
+  ["(current |home )?city", (p) => p.contact.city],
   // Split address forms: line 1 is the street; line 2 (apartment, suite) only if your address has one.
-  [/address line ?2|apartment|suite|\bunit\b/i, (p) => streetParts(p.contact.address)[1]],
-  [/address line ?1|street/i, (p) => streetParts(p.contact.address)[0]],
-  [/address/i, (p) => p.contact.address],
-  [/^state|province|(which|what) (us |u\.s\. )?state (are you|do you)/i, (p) => fullState(p.contact.state)],
-  [/zip|postal/i, (p) => p.contact.zip],
-  [/^country|country (are you|do you live|of residence|where you (currently )?(reside|live))|which country/i, (p) => p.contact.country],
+  ["address line 2|apartment|apt|suite|unit|apt suite( unit)?( etc)?", (p) => streetParts(p.contact.address)[1]],
+  ["address line 1|street( address)?( line 1)?", (p) => streetParts(p.contact.address)[0]],
+  ["(home |mailing |current |full )?address", (p) => p.contact.address],
+  ["(current |home )?state|province|state (or )?(province|region)", (p) => fullState(p.contact.state)],
+  ["zip|(zip|postal|zip postal|zip or postal) code", (p) => p.contact.zip],
+  ["country( of residence)?", (p) => p.contact.country],
 ];
+const WHOLE = FIELDS.map(([re, value]) => [new RegExp(`^(${re})$`), value] as const);
 
-/** Whether a label names a contact detail, rather than a question that happens to mention one ("experience with email support"). */
-const asksForDetail = (label: string) =>
-  label.length <= 90 && !NARRATIVE.test(label) && !/^(do|does|did|have|has|are|is|can|could|would|will|how) \b/i.test(label) && !/\b(experience|years|skills?|support|identif\w+|solv\w+)\b/i.test(label);
+/** What a field that only names a detail asks for: "What is your full legal name? *" is "full legal name". */
+function fieldFor(label: string): ((p: Pool) => string | undefined) | undefined {
+  const name = normalize(label.replace(/\([^)]*\)/g, " ")).replace(/^(please )?((enter|provide|type|add|select) )?(what is |what s )?(the |your )?/, "").replace(/ (required|optional)$/, "");
+  return WHOLE.find(([re]) => re.test(name))?.[1];
+}
 
 /**
  * Your most recent role and its organization. With `orPast` false it counts only a role you're
@@ -287,9 +289,6 @@ export const isCoverField = (f: Pick<FormField, "kind" | "label">) =>
 
 const HISTORY_DATE = /^(start|end|from|to)( date)? (month|year)\s*\*?$/i;
 
-/** Asks for an account in the applicant's own words. */
-const NARRATIVE = /\b(describe|tell us|explain|share|walk (us|me)|an? example|why|in your own words|a time (when|you|that))\b/i;
-
 /** Decides every field's value and where it came from, without touching the page. */
 export async function resolveFields(fields: FormField[], inp: ResolveInputs): Promise<Resolution[]> {
   const { pool, bank } = inp.applicant;
@@ -347,14 +346,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     const date = educationDate(label, education?.date);
     return date ? settle(f, date, "identity") : missing(f, "a date in an education or work history entry");
   }
-  const lives = RESIDENCE.find(([re]) => re.test(label))?.[1](pool);
-  if (lives) {
-    const settled = settle(f, lives, "identity");
-    const elsewhere = f.options.filter((o) => /\b(not listed|other state|another state)\b/i.test(o));
-    return settled.status !== "fill" && elsewhere.length === 1 ? { field: f, status: "fill", value: elsewhere[0], source: "identity" } : settled;
-  }
-  if (!asksForDetail(label) || SENSITIVE.test(label)) return undefined;
-  const detail = IDENTITY.find(([re]) => re.test(label))?.[1];
+  const detail = fieldFor(label);
   if (!detail) return undefined;
   const value = detail(pool);
   if (value) {

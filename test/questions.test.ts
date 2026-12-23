@@ -20,7 +20,7 @@ test("questions on Ashby, Lever and Breezy forms are read by what they ask, and 
   assert.deepEqual(fields.map((f) => f.label), ["Full name", "Email", "Do you live near Springfield?", "Which state do you live in?", "Privacy policy", "Tell us about yourself"]);
   assert.ok(fields.every((f) => f.required));
   const r = await resolveFields(fields, formInputs(pool, [{ match: "live near", answer: "Yes" }, { match: "privacy policy", answer: "I agree" }]));
-  assert.deepEqual(r.map((x) => (x.status === "fill" ? x.value : x.status)), [pool.contact.name, pool.contact.email, "Yes", "I live in a state that is not listed above", "I agree", "needs_human"]);
+  assert.deepEqual(r.map((x) => (x.status === "fill" ? x.value : x.status)), [pool.contact.name, pool.contact.email, "Yes", "needs_human", "I agree", "needs_human"]);
   await page.evaluate(() => document.querySelector("[data-option=yes]")!.addEventListener("click", () => (document.title = "clicked yes")));
   assert.deepEqual(await fillForm(page, r), []);
   assert.equal(await page.title(), "clicked yes");

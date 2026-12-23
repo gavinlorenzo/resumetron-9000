@@ -50,7 +50,7 @@ test("contact details go in contact fields, and questions that mention one are l
   assert.equal(p.contact.country, "United States", "US resumes rarely name the country");
   assert.equal(Contact.parse({ name: "B", state: "Ontario", country: "" }).country, undefined);
   const r = await resolveFields(
-    ["Country", "Email Address", "What is the best number to reach you at?", "Which state do you live in?", "Describe your experience handling phone support.", "Share a gap you identified and how you moved to address it."].map((l) => field(l)),
+    ["Country", "Email Address", "Phone", "State", "Describe your experience handling phone support.", "Share a gap you identified and how you moved to address it."].map((l) => field(l)),
     formInputs(p),
   );
   assert.deepEqual(r.map((x) => (x.status === "fill" ? x.value : x.status)), ["United States", "a@example.com", "614-555-0142", "Ohio", "draft", "draft"]);

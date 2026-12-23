@@ -26,7 +26,7 @@ export const applicant = (ctx: Pick<Ctx, "pool" | "bank" | "goal">): Applicant =
 function knownAnswers(ctx: Ctx, dir: string) {
   const file = readFields(dir);
   const current = file?.key === applicantKey(applicant(ctx));
-  return (file?.fields ?? []).filter((f) => (f.status === "fill" && f.source === "saved") || (current && f.status !== "needs_human"));
+  return (file?.fields ?? []).filter((f) => (f.status === "fill" && f.source === "saved") || (current && f.status !== "needs_human" && !(f.status === "fill" && f.source === "identity")));
 }
 
 /** What resolving a form's fields needs. Written answers are drafted in tailored mode, or when efficiency mode allows them. */
@@ -40,10 +40,13 @@ function resolveInputs(ctx: Ctx, job: Job, packet: Packet, mode: Config["mode"])
 
 const needsHuman = (r: Resolution): r is Resolution & { status: "needs_human" } => r.status === "needs_human";
 
+/** How the reason starts when an honest answer would turn the application down. */
+export const RULED_OUT = "the form asks";
+
 /** An answer that turns the application down by itself: "No" to the schedule the job requires. */
 const ruledOut = (resolutions: Resolution[]): FormResult | undefined => {
   const r = resolutions.find((x) => x.status === "fill" && x.rulesOut);
-  return r?.status === "fill" ? { status: "rejected", detail: `the form asks "${r.field.label.slice(0, 160)}" and your answer is "${r.value}"` } : undefined;
+  return r?.status === "fill" ? { status: "skipped", detail: `${RULED_OUT} "${r.field.label.slice(0, 160)}" and your answer is "${r.value}"` } : undefined;
 };
 
 const needYou = (unresolved: { field: { label: string }; reason: string }[], failed: string[]) => {
@@ -54,7 +57,7 @@ const needYou = (unresolved: { field: { label: string }; reason: string }[], fai
 const screenshotForm = (page: Page, packet: Packet) => page.screenshot({ path: join(packet.dir, "form-filled.png"), fullPage: true }).catch(() => {});
 
 interface FormResult {
-  status: "ready" | "needs_human" | "submitted" | "unconfirmed" | "failed" | "rejected";
+  status: "ready" | "needs_human" | "submitted" | "unconfirmed" | "failed" | "rejected" | "skipped";
   detail: string;
 }
 
@@ -121,7 +124,7 @@ export async function processForm(
   ctx: Ctx,
   job: Job,
   packet: Packet,
-  opts: { submit: boolean; mode: Config["mode"]; headless?: boolean; keepOpen?: boolean; createAccount?: boolean; signIn?: boolean },
+  opts: { submit: boolean; mode: Config["mode"]; headless?: boolean; keepOpen?: boolean; createAccount?: boolean; signIn?: boolean; /** The person chose this job: an answer that counts against them doesn't stop it. */ insist?: boolean },
 ): Promise<FormResult> {
   // A handoff fills what it can on any site, since you finish and submit it yourself.
   const assisted = opts.keepOpen && opts.headless === false && !opts.submit;
@@ -130,7 +133,7 @@ export async function processForm(
     try {
       const closed = workdayClosed(await openAdvert(page, job.applyUrl, ctx.cfg.browser.navigationTimeoutMs));
       if (closed && !assisted) return closed;
-      return await processWorkday(ctx, page, job, packet, opts.submit ? "submit" : assisted ? "walk" : "check", opts.mode, { create: Boolean(opts.createAccount), signIn: opts.signIn !== false });
+      return await processWorkday(ctx, page, job, packet, opts.submit ? "submit" : assisted ? "walk" : "check", opts.mode, { create: Boolean(opts.createAccount), signIn: opts.signIn !== false, insist: Boolean(opts.insist) });
     } finally {
       if (!opts.keepOpen) await page.close().catch(() => {});
     }
@@ -149,8 +152,10 @@ export async function processForm(
     const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, opts.mode));
     writeFields(ctx, packet, resolutions);
     const unresolved = resolutions.filter(needsHuman);
-    const failed = await fillForm(page, resolutions);
-    if (isBreezyUrl(job.applyUrl)) {
+    // Many sites take a file the moment it is chosen, so a form that isn't being sent gets none.
+    const upload = opts.submit || Boolean(assisted);
+    const failed = await fillForm(page, upload ? resolutions : resolutions.filter((r) => r.field.kind !== "file"));
+    if (upload && isBreezyUrl(job.applyUrl)) {
       // Breezy turns the uploaded resume into guessed history entries: wait for it, delete them,
       // and put back anything its parser wrote over.
       const parse = await clearBreezyParse(page);
@@ -160,7 +165,7 @@ export async function processForm(
       }
       failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
     }
-    writeFields(ctx, packet, resolutions); // an optional field that wouldn't take its answer is recorded as left blank
+    writeFields(ctx, packet, resolutions);
     await screenshotForm(page, packet);
 
     if (unresolved.length || failed.length) return { status: "needs_human", detail: needYou(unresolved, failed) };
@@ -182,7 +187,7 @@ export async function processForm(
  * leaves it to you; "submit" walks, checks the Review page says back what you answered, and
  * submits. Any question it can't answer stops it on that page.
  */
-async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, how: "check" | "walk" | "submit", mode: Config["mode"], access: { create: boolean; signIn: boolean }): Promise<FormResult> {
+async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, how: "check" | "walk" | "submit", mode: Config["mode"], access: { create: boolean; signIn: boolean; insist: boolean }): Promise<FormResult> {
   const w = ctx.cfg.workday;
   const password = process.env[w.passwordEnv];
   const email = w.email ?? ctx.pool.contact.email;
@@ -230,7 +235,7 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
     const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, mode));
     all.push(...resolutions.filter((r) => !all.some((a) => a.field.label === r.field.label)));
     const out = ruledOut(resolutions);
-    if (out && how !== "walk") {
+    if (out && how !== "walk" && !access.insist) {
       writeFields(ctx, packet, all);
       return out;
     }

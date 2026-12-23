@@ -83,7 +83,7 @@ export function findProvider(): FoundProvider | undefined {
   if (onPath("claude"))
     return {
       name: "your Claude subscription, through Claude Code",
-      yaml: `  type: command\n  command: ${CLAUDE} --tools ""\n  fastCommand: ${CLAUDE} --tools "" --model sonnet   # screens postings`,
+      yaml: `  type: command\n  # Uses your Claude Code default model for resumes and form questions. Add --model to choose one.\n  command: ${CLAUDE} --tools ""\n  fastCommand: ${CLAUDE} --tools "" --model sonnet   # screens postings`,
       lookup: `${CLAUDE} --model sonnet --tools "WebSearch" --allowedTools "WebSearch"`,
     };
   if (process.env.ANTHROPIC_API_KEY) return { name: "the Claude API, with ANTHROPIC_API_KEY", yaml: "  type: anthropic\n  model: claude-opus-5-6\n  fastModel: claude-haiku-5-5   # screens postings" };

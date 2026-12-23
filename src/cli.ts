@@ -18,7 +18,7 @@ import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
 import { createLlm, metered } from "./llm/index.ts";
 import { importPool, interview, readSource } from "./onboard.ts";
-import { processForm } from "./apply.ts";
+import { RULED_OUT, processForm } from "./apply.ts";
 import type { Ctx } from "./context.ts";
 import { run } from "./pipeline.ts";
 import { buildStandardPlan, preparePacket } from "./prepare.ts";
@@ -145,7 +145,7 @@ async function runInterview(w: Workspace): Promise<void> {
 }
 
 program
-  .command("init")
+  .command("init").helpGroup("Getting started:")
   .argument("[files...]", "your resume, and anything else about your work (.pdf, .docx, .md, .txt)")
   .description("set up: finds your AI provider, reads your resume, and asks what you're looking for")
   .action(async (files: string[]) => {
@@ -162,19 +162,19 @@ program
   });
 
 program
-  .command("import")
+  .command("import").helpGroup("Getting started:")
   .description("add resumes, notes and brag docs (.pdf, .docx, .md, .txt) to your CV pool")
   .argument("<files...>")
   .option("--replace", "rebuild the pool from these files instead of merging into it")
   .action((files: string[], o) => importFiles(ws(), files, o.replace));
 
 program
-  .command("interview")
+  .command("interview").helpGroup("Getting started:")
   .description("talk through what you're looking for; writes goal.yaml and standing answers")
   .action(() => runInterview(ws()));
 
 program
-  .command("strengthen")
+  .command("strengthen").helpGroup("Getting started:")
   .description("add real figures to bullets that have none: asks you, never suggests a number")
   .option("-n <count>", "bullets per session", "12")
   .action(async (o) => {
@@ -206,7 +206,7 @@ program
   });
 
 program
-  .command("render")
+  .command("render").helpGroup("Looking inside:")
   .description("render your whole pool in the standard format (no AI)")
   .option("-o, --out <file>", "output PDF", "resume.pdf")
   .option("--pages <n>", "page limit", "2")
@@ -224,8 +224,8 @@ program
   });
 
 program
-  .command("preview")
-  .description("tailor a resume and cover letter for one posting (URL or text file) without applying")
+  .command("preview").helpGroup("Getting started:")
+  .description("write a resume for one posting (a link or a text file), and a cover letter if it asks for one, without applying")
   .argument("<posting>", "job posting URL or a .txt/.md file with its text")
   .option("--title <title>", "job title, when the page doesn't say")
   .option("--company <company>", "company name, when the page doesn't say")
@@ -244,7 +244,7 @@ program
     }, { needGoal: false }),
   );
 
-const standard = program.command("standard").description("reusable resumes for efficiency mode");
+const standard = program.command("standard").helpGroup("Looking inside:").description("reusable resumes for efficiency mode");
 standard
   .command("build")
   .description("build a standard resume for a family of roles (one model call, reused for every match)")
@@ -272,7 +272,7 @@ standard
   });
 
 program
-  .command("boards")
+  .command("boards").helpGroup("Steering the search:")
   .description("check company job-board tokens from goal.yaml, or add one to the campaign")
   .option("--add <board>", "add a board: a careers-page URL, or ats:token (e.g. greenhouse:acme, workday:nvidia/wd5/NVIDIAExternalCareerSite)")
   .option("--name <company>", "company name for the board you're adding")
@@ -298,7 +298,7 @@ program
   });
 
 program
-  .command("run")
+  .command("run").helpGroup("Every day:")
   .description("one pass: find jobs, screen, prepare packets, and submit (in auto mode) within quota")
   .option("--dry-run", "prepare and pre-fill, but never submit")
   .option("--mode <mode>", "tailored | efficiency (overrides config)")
@@ -336,7 +336,7 @@ program
   });
 
 program
-  .command("searches")
+  .command("searches").helpGroup("Steering the search:")
   .description("what the campaign is searching, how deep it has read, and what each search has produced")
   .option("--all", "include covered and retired searches")
   .action((o) =>
@@ -362,7 +362,7 @@ program
   );
 
 program
-  .command("search")
+  .command("search").helpGroup("Steering the search:")
   .description("add a search to the campaign, or retire one")
   .argument("[query]")
   .option("--location <place>", "location filter", "")
@@ -380,7 +380,7 @@ program
   });
 
 program
-  .command("exclude")
+  .command("exclude").helpGroup("Steering the search:")
   .description("blacklist a title phrase, company, keyword, or single job so it never comes up again")
   .argument("[kind]", "title | company | keyword | job")
   .argument("[pattern]")
@@ -405,7 +405,7 @@ program
   );
 
 program
-  .command("strategy")
+  .command("strategy").helpGroup("Steering the search:")
   .description("the current hypotheses (tracks), how each is doing against published benchmarks, and the latest memo")
   .action(() => {
     const w = ws();
@@ -430,7 +430,7 @@ program
   });
 
 program
-  .command("track")
+  .command("track").helpGroup("Steering the search:")
   .description("approve a proposed track, or retire any track")
   .argument("<action>", "approve | retire")
   .argument("<id>")
@@ -449,7 +449,7 @@ program
   );
 
 program
-  .command("review")
+  .command("review").helpGroup("Steering the search:")
   .description("run the strategy review now instead of waiting for the weekly one")
   .action(async () =>
     withCtx(async (ctx) => {
@@ -459,7 +459,7 @@ program
   );
 
 program
-  .command("outcome")
+  .command("outcome").helpGroup("Every day:")
   .description("record what an employer did, when it didn't come by email (submitted | acknowledged | rejected | interview | offer)")
   .argument("<id>")
   .argument("<outcome>")
@@ -475,7 +475,7 @@ program
     });
   });
 
-const mail = program.command("email").description("employer replies and email applications");
+const mail = program.command("email").helpGroup("Getting started:").description("employer replies and email applications");
 mail
   .command("test")
   .description("check the IMAP and SMTP login without sending anything")
@@ -519,7 +519,7 @@ mail
   });
 
 program
-  .command("journal")
+  .command("journal").helpGroup("Looking inside:")
   .description("the campaign's memory: what each run did and why the planner changed course")
   .option("-n <count>", "entries", "30")
   .action((o) =>
@@ -529,7 +529,7 @@ program
   );
 
 program
-  .command("prune")
+  .command("prune").helpGroup("Looking inside:")
   .description("apply the retention policy now (also runs after every run)")
   .action(() => {
     const w = ws();
@@ -541,7 +541,7 @@ program
   });
 
 program
-  .command("queue")
+  .command("queue").helpGroup("Every day:")
   .description("what needs you, what went out, and what is coming up")
   .option("--json", "every open question in full with its options, and the applications waiting, as JSON")
   .action((o: { json?: boolean }) => {
@@ -552,7 +552,7 @@ program
       if (!o.json) warnOfFailure(ledger);
       if (o.json) {
         const brief = (r: JobRow) => ({ id: r.id.slice(0, 8), company: r.company, title: r.title, fit: r.fit, reason: r.reason, url: r.url });
-        return log(JSON.stringify({ lastRunFailed: ledger.meta("lastFailure") || undefined, questions: openQuestions(ledger), ready: ledger.byStatus("ready").map(brief), stopped: ledger.byStatus("needs_human").map(brief) }, null, 2));
+        return log(JSON.stringify({ lastRunFailed: ledger.meta("lastFailure") || undefined, questions: openQuestions(ledger), ready: ledger.byStatus("ready").map(brief), stopped: ledger.byStatus("needs_human").map(brief), droppedByAnswers: ledger.byStatus("skipped").filter((r) => r.reason?.startsWith(RULED_OUT)).map(brief) }, null, 2));
       }
       const line = (r: { id: string; company: string; title: string; fit: number | null }) => `  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}${r.fit != null ? `  (fit ${r.fit})` : ""}`;
       const section = (title: string, lines: string[], max = 10) => {
@@ -573,6 +573,10 @@ program
         "Stopped on something else (resumetron apply <id> --handoff opens it, filled in)",
         ledger.byStatus("needs_human").filter((r) => !asked.has(r.id)).flatMap((r) => [line(r), `            ${(r.reason ?? "").slice(0, 160)}`]),
       );
+      section(
+        "Dropped because of your answers (resumetron apply <id> applies anyway)",
+        ledger.byStatus("skipped").filter((r) => r.reason?.startsWith(RULED_OUT)).flatMap((r) => [line(r), `            ${r.reason!.slice(0, 200)}`]),
+      );
       section("Sent, latest first", ledger.sentApplications().map((a) => `  ${a.id.slice(0, 8)}  ${a.submitted_at.slice(0, 10)}  ${a.company} | ${a.title}${a.outcome && a.outcome !== "none" ? `  (${a.outcome})` : ""}`));
       section(`Next to go out (${queued.length})`, queued.map(line), 5);
       section("Good matches on sites Resumetron can't use (open the link, or resumetron apply <id> --handoff)", yours.flatMap((r) => [line(r), `            ${r.url}`]));
@@ -580,7 +584,7 @@ program
   });
 
 program
-  .command("show")
+  .command("show").helpGroup("Every day:")
   .argument("<id>")
   .description("details and filled-in answers for one application")
   .action((id: string) =>
@@ -622,7 +626,7 @@ program
   );
 
 program
-  .command("apply")
+  .command("apply").helpGroup("Every day:")
   .argument("<id>")
   .description("submit an application you've reviewed")
   .option("--handoff", "open a visible browser with everything filled in; you finish and click submit")
@@ -636,6 +640,7 @@ program
         throw new Error(`${row.company} | ${row.title} is ${row.status} (${row.reason ?? ""}); check ${join(row.packet_dir ?? "", "after-submit.png")} before using --force`);
       }
       const job = ctx.ledger.job(row);
+      if (!job.description) job.description = (await readPosting(job.url)).description; // dropped when it was skipped
       if (ctx.cfg.matching.checkLiveness) {
         const live = await checkLiveness(job);
         if (live.state === "closed") {
@@ -660,14 +665,14 @@ program
         log(done ? "Recorded as submitted." : "Left in your queue.");
         return;
       }
-      const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount });
+      const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount, insist: true });
       ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, packet_dir: packet.dir });
       log(`${result.status}: ${result.detail}`);
     })),
   );
 
 program
-  .command("answer")
+  .command("answer").helpGroup("Every day:")
   .argument("[question]", "a question's id from `resumetron queue`")
   .argument("[answer]")
   .option("--only <job>", "use the answer for this one application instead of every form that asks")
@@ -702,7 +707,7 @@ program
   });
 
 program
-  .command("repack")
+  .command("repack").helpGroup("Looking inside:")
   .argument("[ids...]", "jobs to rebuild (default: every application waiting on you)")
   .description("rebuild the resume and cover letter for waiting applications after the pool, goal or answers change, and re-check the form (never submits)")
   .action(async (ids: string[]) =>
@@ -731,7 +736,7 @@ program
   );
 
 program
-  .command("skip")
+  .command("skip").helpGroup("Every day:")
   .argument("<id>")
   .description("pass on an application")
   .action((id: string) =>
@@ -743,7 +748,7 @@ program
   );
 
 program
-  .command("connections")
+  .command("connections").helpGroup("Steering the search:")
   .description("import your LinkedIn connections export, or list companies where you know people")
   .argument("[csv]", "Connections.csv from LinkedIn's data export")
   .action((csv?: string) =>
@@ -757,7 +762,7 @@ program
   );
 
 program
-  .command("followups")
+  .command("followups").helpGroup("Every day:")
   .description("applications that have gone quiet: drafts a polite follow-up for each now (runs send the ones with an email thread themselves)")
   .option("--send <id>", "send the drafted follow-up in the email thread(s) for this application")
   .action(async (o) =>
@@ -782,7 +787,7 @@ program
   );
 
 program
-  .command("thanks")
+  .command("thanks").helpGroup("Interviews:")
   .argument("<id>")
   .description("draft a thank-you note after an interview")
   .requiredOption("--who <name>", "who you met")
@@ -797,7 +802,7 @@ program
   );
 
 program
-  .command("stories")
+  .command("stories").helpGroup("Interviews:")
   .description("draft your STAR interview stories from your pool into stories.yaml (then edit them: they're yours)")
   .option("--redo", "draft again even if stories.yaml exists")
   .action(async (o) =>
@@ -817,7 +822,7 @@ program
   );
 
 program
-  .command("prep")
+  .command("prep").helpGroup("Interviews:")
   .argument("<id>")
   .description("an interview prep pack: likely questions, your best story for each, gaps to expect, questions to ask")
   .option("--stage <stage>", "phone screen | hiring manager | panel | final", "hiring manager")
@@ -831,7 +836,7 @@ program
   );
 
 program
-  .command("stats")
+  .command("stats").helpGroup("Looking inside:")
   .description("what the numbers say: funnel, interview rates by fit, source and channel, why jobs were turned down, recurring gaps")
   .option("--days <n>", "look back this many days", "365")
   .action((o) =>
@@ -855,7 +860,7 @@ program
   );
 
 program
-  .command("status")
+  .command("status").helpGroup("Looking inside:")
   .description("pipeline counts, today's quota, and token spend")
   .action(() => {
     const w = ws();
@@ -876,7 +881,7 @@ program
     }, w);
   });
 
-const sched = program.command("schedule").description("run automatically with cron or Windows Task Scheduler");
+const sched = program.command("schedule").helpGroup("Getting started:").description("run automatically with cron or Windows Task Scheduler");
 sched
   .command("install")
   .option("--every <hours>", "run every N hours")
@@ -895,7 +900,7 @@ sched.command("remove").action(() => {
 });
 
 program
-  .command("dashboard")
+  .command("dashboard").helpGroup("Looking inside:")
   .description("a password-protected, read-only web view of the campaign: applications, documents, screening and activity")
   .option("--port <port>", "port to listen on", "4590")
   .option("--host <host>", "address to bind (keep 127.0.0.1 and put a tunnel in front to share it)", "127.0.0.1")
@@ -910,7 +915,7 @@ program
   });
 
 program
-  .command("doctor")
+  .command("doctor").helpGroup("Getting started:")
   .description("check the workspace, provider credentials, and browser")
   .action(async () => {
     const w = ws();
@@ -957,6 +962,10 @@ program
       log(`\nPool summary:\n${docToText(pool).split("\n").slice(0, 6).join("\n")}...`);
     }
   });
+
+// Help lists the groups in this order.
+const GROUPS = ["Getting started:", "Every day:", "Interviews:", "Steering the search:", "Looking inside:"];
+(program.commands as Command[]).sort((a, b) => GROUPS.indexOf(a.helpGroup()) - GROUPS.indexOf(b.helpGroup()));
 
 program.parseAsync().catch((e) => {
   console.error(process.env.RESUMETRON_DEBUG && e instanceof Error ? e.stack : `error: ${errorMessage(e)}`);

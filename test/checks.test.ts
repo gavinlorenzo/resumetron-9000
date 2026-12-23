@@ -201,7 +201,7 @@ test("form answers pick the right option and the right part of an address", asyn
   pool.contact.state = "IL";
   const levels = ["High School", "Some College", "College Degree"];
   const more = await resolveFields(
-    [f("What is your highest level of education?", "radio", undefined, levels), f("What degree have you earned?", "select", undefined, levels), f("Which US state are you located in?", "select", undefined, ["Indiana", "Illinois"])],
+    [f("What is your highest level of education?", "radio", undefined, levels), f("What degree have you earned?", "select", undefined, levels), f("State", "select", undefined, ["Indiana", "Illinois"])],
     formInputs(pool, []),
   );
   assert.deepEqual(more.map(valueOf), ["College Degree", "College Degree", "Illinois"]);
@@ -434,4 +434,19 @@ test("a job that came back without its posting text works, and gets the text whe
   ledger.addJobs([j], "q:1");
   assert.equal(ledger.job(ledger.must("a1")).description, "Answer phones.");
   ledger.close();
+});
+
+test("a detail of the applicant's never answers a question about someone or something else", async () => {
+  const { resolveFields } = await import("../src/forms/resolve.ts");
+  const { examplePool, formInputs } = await import("./helpers.ts");
+  const pool = examplePool();
+  Object.assign(pool.contact, { phone: "555-0100", address: "12 Elm St, Apt 2", state: "IL" });
+  const f = (label: string) => ({ rtId: label, kind: "text", label, required: true, options: [] }) as any;
+  const res = await resolveFields(
+    ["Name of your current manager", "Reference email", "Email address of your supervisor", "Emergency contact phone", "Name three tools you use", "Address any gaps in your employment", "State any certifications you hold", "What is the highest level of education you have completed, and from which institution?"].map(f),
+    formInputs(pool),
+  );
+  assert.deepEqual(res.filter((r) => r.status === "fill"), []);
+  const own = await resolveFields(["What is your full legal name?", "Please enter your email address *", "Phone Number (mobile preferred)", "Mobile phone", "Street Address", "City"].map(f), formInputs(pool));
+  assert.ok(own.every((r) => r.status === "fill" && r.source === "identity"), JSON.stringify(own.map((r) => [r.field.label, r.status])));
 });
