@@ -78,6 +78,9 @@ export function canonicalUrl(raw: string): string {
     const req = u.pathname.match(/_([A-Z]*-?\d[\w-]*)(?:\/|$)/i);
     if (req) return `workday:${wd[1]}:${req[1].toLowerCase()}`;
   }
+  // One Greenhouse job is linked from two of its own hosts, an embed address and the employer's site.
+  const gh = u.searchParams.get("gh_jid") ?? (host.endsWith("greenhouse.io") ? u.pathname.match(/\/jobs\/(\d+)/)?.[1] ?? u.searchParams.get("token") : null);
+  if (gh) return `greenhouse:${gh}`;
   const sr = host === "jobs.smartrecruiters.com" ? u.pathname.match(/\/(\d{6,})/) : null;
   if (sr) return `smartrecruiters:${sr[1]}`;
   for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);

@@ -146,7 +146,8 @@ const COVER_DECLINED = /\b(no|not|without|optional|isn'?t|aren'?t|don'?t|do not|
 
 /** Whether the posting asks for a cover letter. Any request counts ("please include", "encouraged"); "optional" doesn't. */
 export function coverRequested(job: Pick<Job, "description">): boolean {
-  return job.description
+  // A finished job's stored posting may have been slimmed away; then nothing asks for one.
+  return (job.description ?? "")
     .split(/(?<=[.!?])\s+|\n+/)
     .some((s) => COVER_MENTION.test(s) && !COVER_DECLINED.test(s));
 }

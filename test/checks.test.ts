@@ -171,7 +171,8 @@ test("the cover letter reviewer's edits land, and standing lessons reach every p
 });
 
 test("form answers pick the right option and the right part of an address", async () => {
-  const { matchOption, streetParts, fullState, resolveFields, SENSITIVE } = await import("../src/forms/resolve.ts");
+  const { matchOption, streetParts, resolveFields, SENSITIVE } = await import("../src/forms/resolve.ts");
+  const { fullState } = await import("../src/places.ts");
   const states = ["Georgia", "Michigan", "Maine", "Washington"];
   assert.equal(matchOption("GA", states), "Georgia", "a state code is its state");
   assert.equal(matchOption("ga", ["Michigan", "Virginia"]), undefined, "never a substring");
@@ -321,6 +322,7 @@ test("a cover letter is requested only when the posting asks for one", () => {
   assert.equal(asks("Please submit a resume and cover letter."), true);
   assert.equal(asks("A letter of interest is encouraged."), true);
   assert.equal(asks("We review every resume within a week."), false);
+  assert.equal(coverRequested({} as any), false, "a finished job's slimmed posting asks for nothing");
   assert.equal(asks("Cover letter optional."), false);
   assert.equal(asks("No cover letter needed. Apply with your resume."), false);
   assert.equal(asks("A cover letter is not required."), false);

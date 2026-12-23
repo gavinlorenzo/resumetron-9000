@@ -1,0 +1,88 @@
+import type { Goal, Job } from "./schema.ts";
+import { normalize } from "./util.ts";
+
+// Where a job can be done from, read from its location line. A remote job is often open only to
+// some countries or states, and saying so costs nothing here, where a model call would.
+
+export const STATES: Record<string, string> = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware",
+  DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa",
+  KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota",
+  MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey",
+  NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon",
+  PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah",
+  VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming", PR: "Puerto Rico",
+};
+/** US state codes as dropdowns spell them: "GA" -> "Georgia". */
+export const fullState = (s?: string) => (s ? (STATES[s.trim().toUpperCase()] ?? s) : undefined);
+
+const ABROAD =
+  /\b(canada|mexico|brazil|argentina|colombia|chile|peru|costa rica|latam|latin america|united kingdom|uk|england|scotland|ireland|france|germany|spain|portugal|italy|netherlands|belgium|switzerland|austria|sweden|norway|denmark|finland|poland|romania|ukraine|greece|turkey|czech(ia| republic)|hungary|bulgaria|serbia|croatia|estonia|latvia|lithuania|israel|egypt|nigeria|kenya|south africa|morocco|uae|united arab emirates|dubai|saudi arabia|qatar|india|pakistan|bangladesh|sri lanka|nepal|china|hong kong|taiwan|japan|korea|singapore|malaysia|indonesia|thailand|vietnam|philippines|australia|new zealand|europe|eu|emea|apac|asia|africa|ontario|quebec|british columbia|alberta|toronto|vancouver|london|berlin|paris|bangalore|bengaluru|hyderabad|mumbai|pune|chennai|manila|sydney|melbourne)\b/i;
+const HERE = /\b(united states|usa|us|u\.s\.?(a\.?)?|america|americas|north america|nationwide|anywhere|worldwide|global(ly)?)\b/i;
+const isUs = (country?: string) => /^(united states( of america)?|usa|us|u\.?s\.?a?\.?|america)$/i.test(country?.trim() ?? "United States");
+
+/** US states named in a location: full names anywhere, codes only in capitals ("Atlanta, GA", "Remote - TX"). */
+export function statesIn(text: string): string[] {
+  const out = new Set<string>();
+  let rest = text;
+  // Longest names first, so "West Virginia" isn't also read as "Virginia".
+  for (const name of Object.values(STATES).sort((a, b) => b.length - a.length)) {
+    const re = new RegExp(`\\b${name}\\b`, "gi");
+    if (re.test(rest)) {
+      out.add(name);
+      rest = rest.replace(re, " ");
+    }
+  }
+  for (const m of rest.matchAll(/(?:^|[\s,(/-])([A-Z]{2})(?=$|[\s,)/;-])/g)) if (STATES[m[1]]) out.add(STATES[m[1]]);
+  return [...out];
+}
+
+/** Whether a location names states and nothing smaller: "Remote - Texas, Ohio", but not "Remote (Austin, TX)". */
+function onlyStates(text: string): boolean {
+  let rest = ` ${text} `;
+  for (const [code, name] of Object.entries(STATES)) rest = rest.replace(new RegExp(`\\b${name}\\b`, "gi"), " ").replace(new RegExp(`\\b${code}\\b`, "g"), " ");
+  return !normalize(rest).split(" ").some((w) => w && !/^(remote|remotely|us|usa|u|s|united|states|of|america|only|or|and|in|home|based|office|virtual|work|from|residents?|the)$/.test(w));
+}
+
+type Place = Pick<Goal, "locations" | "remoteOk" | "remoteOnly">;
+export interface Home {
+  country?: string;
+  state?: string;
+}
+
+/** Why this job can't be done from where the seeker is or wants to be, or null. */
+export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "remoteRegions">, goal: Place, home: Home): string | null {
+  const us = isUs(home.country);
+  const loc = job.location;
+  if (job.remote && goal.remoteOk) {
+    if (job.remoteRegions?.length && home.country) {
+      const c = normalize(home.country);
+      const has = (hay: string, needle: string) => ` ${hay} `.includes(` ${needle} `); // whole words only
+      const ok = job.remoteRegions.some((r) => has(normalize(r), c) || has(c, normalize(r)) || (us && HERE.test(r)));
+      if (!ok) return `remote only from ${job.remoteRegions.slice(0, 4).join(", ")}`;
+    }
+    if (!us) return null;
+    // Large employers list one remote job per state: "Work at Home Agent (NM)".
+    const inTitle = job.title.match(/\(?\b([A-Z]{2})\)\s*$/)?.[1];
+    const states = inTitle && STATES[inTitle] ? [STATES[inTitle]] : statesIn(loc);
+    const mine = fullState(home.state);
+    if (mine && states.length && !states.includes(mine) && (inTitle || onlyStates(loc))) return `remote only from ${states.slice(0, 4).join(", ")}`;
+    const abroad = loc.match(ABROAD);
+    if (abroad && !states.length && !HERE.test(loc)) return `remote only from ${abroad[0]}`;
+    return null;
+  }
+  if (goal.remoteOnly) return "not remote";
+  if (!goal.locations.length) return null;
+  const text = normalize(loc);
+  const states = statesIn(loc);
+  const near = goal.locations.some((l) => {
+    // A town given without a state is in the seeker's own.
+    const named = statesIn(l);
+    const wanted = named.length || !us || !home.state ? named : [fullState(home.state)!];
+    // "Cleveland, GA" is the Cleveland in Georgia; a goal that is only a state takes all of it.
+    if (wanted.length && (named.length || states.length) && !states.includes(wanted[0])) return false;
+    const city = normalize(l.replace(/,.*$/, ""));
+    return ` ${text} `.includes(` ${city} `) || Boolean(named.length && onlyStates(l));
+  });
+  return near ? null : `location "${loc}" not in your list`;
+}

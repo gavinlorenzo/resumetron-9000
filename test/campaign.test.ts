@@ -43,12 +43,14 @@ function fakeSources(): SourceSet & { requests: string[] } {
   };
 }
 
+const formless = (ledger: Ledger) => ledger.byStatus("matched").map((r) => ledger.job(r)).filter((j) => !j.autoApplicable);
+
 function setup(over: Partial<Config["campaign"]> = {}) {
   const root = mkdtempSync(join(tmpdir(), "rt-camp-"));
   dirs.push(root);
   const ledger = new Ledger(join(root, "ledger.db"));
   ledgers.push(ledger);
-  const cfg = Config.parse({ provider: { type: "openai", model: "x" }, campaign: { maxPagesPerQuery: 2, ...over } });
+  const cfg = Config.parse({ provider: { type: "openai", model: "x" }, campaign: { maxPagesPerQuery: 2, searchHours: 0, ...over } });
   const sources = fakeSources();
   const ctx: CampaignCtx = {
     cfg, ledger, sources, pool: examplePool(), llm: { complete: async () => { throw new Error("no model in this test"); } }, log: () => {},
@@ -109,7 +111,7 @@ test("exclusions: agent rules need evidence and can't block target roles", () =>
 
 test("planner additions are deduped and capped; board discovery is cached", async () => {
   const { ledger, ctx } = setup({ maxNewQueriesPerRun: 2 });
-  for (const s of ["himalayas", "remotive"]) ledger.addQuery(s, "policy analyst", "", "goal", "");
+  for (const s of ["himalayas", "directory"]) ledger.addQuery(s, "policy analyst", "", "goal", "");
   applyPlan(ctx, {
     addQueries: [{ query: "Policy  Analyst", why: "" }, { query: "program coordinator", why: "" }, { query: "legislative aide", why: "" }, { query: "grants associate", why: "" }],
     retire: [], addExclusions: [], note: "", addCompanies: [{ name: "Org 3", why: "" }, { name: "Org 7", why: "" }],
@@ -159,28 +161,27 @@ test("a board's own listing claims an aggregator job under a looser title", () =
   assert.equal(ledger.job(row).autoApplicable, true);
 });
 
-test("a web lookup moves a handed-off job onto the employer's Workday form", async () => {
+test("a web lookup moves an aggregator match onto the employer's Workday form", async () => {
   const { ledger, ctx, sources } = setup();
   const wd = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Cyber-Intern_R1";
   ledger.addJobs([mk(1, { company: "Acme", title: "Cyber Intern" }), mk(2, { company: "Beta", title: "Fraud Associate" })], "q:1");
   for (const id of ["j1", "j2"]) {
     ledger.setStatus(id, "matched", { fit: 80, reason: "screened: good fit" });
-    ledger.setStatus(id, "needs_human", { reason: "finish on himalayas.app (resumetron apply ...)" });
   }
   const asked: string[] = [];
   sources.lookup = async (company) => (asked.push(company), company === "Acme" ? ["https://example.test/elsewhere", wd] : [wd]);
   sources.posting = async (url, company) => mk(9, { source: "workday", company, title: company === "Acme" ? "Cyber Intern" : "Payroll Clerk", url, applyUrl: `${url}/apply` });
 
-  const found = await discoverBoards(ctx, []);
+  const found = await discoverBoards(ctx, [], formless(ledger));
   assert.deepEqual(found, ["Acme (workday posting)"]);
   const acme = ledger.get("j1")!;
   assert.equal(acme.status, "matched");
-  assert.ok(acme.reason?.startsWith("screened: employer form found"));
   assert.equal(acme.apply_url, `${wd}/apply`);
-  assert.equal(ledger.get("j2")!.status, "needs_human", "a posting with a different title is not linked");
+  assert.equal(ledger.get("j2")!.status, "matched");
+  assert.equal(ledger.job(ledger.get("j2")!).autoApplicable, false, "a posting with a different title is not linked");
   assert.equal(ledger.get("j9"), undefined);
 
-  await discoverBoards(ctx, []);
+  await discoverBoards(ctx, [], formless(ledger));
   assert.deepEqual(asked.sort(), ["Acme", "Beta"], "each job is looked up once");
 });
 
@@ -190,7 +191,6 @@ test("lookups follow a careers page to its form, name the system they miss, and 
   ledger.addJobs(["Acme", "Beta", "Gamma"].map((company, i) => mk(i + 1, { company, title: titles[i] })), "q:1");
   for (const id of ["j1", "j2", "j3"]) {
     ledger.setStatus(id, "matched", { fit: 80, reason: "screened: good fit" });
-    ledger.setStatus(id, "needs_human", { reason: "finish on himalayas.app (resumetron apply ...)" });
   }
   const wd = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Cyber-Intern_R1";
   sources.lookup = async (company) =>
@@ -198,9 +198,9 @@ test("lookups follow a careers page to its form, name the system they miss, and 
   sources.page = async (url) => (url.includes("acme.example") ? `<a href="${wd}">Apply now</a>` : "");
   sources.posting = async (url, company) => mk(9, { source: "workday", company, title: "Cyber Intern", url, applyUrl: `${url}/apply` });
 
-  assert.deepEqual(await discoverBoards(ctx, []), ["Acme (workday posting)"]);
+  assert.deepEqual(await discoverBoards(ctx, [], formless(ledger)), ["Acme (workday posting)"]);
   assert.equal(ledger.get("j1")!.status, "matched", "followed the careers page to Workday");
-  assert.equal(ledger.get("j2")!.status, "needs_human", "an iCIMS form still needs you");
+  assert.equal(ledger.get("j2")!.status, "matched", "an iCIMS form is kept as a match you can use yourself");
   assert.equal(ledger.get("j3")!.status, "skipped", "nothing online but the aggregator listing");
   assert.match(ledger.get("j3")!.reason!, /no employer posting or careers page/);
   assert.deepEqual(ledger.lookupOutcomes().map((o) => o.outcome).sort(), ["linked to a fillable form", "nothing found online (skipped)", "on icims"]);
@@ -221,18 +221,17 @@ test("a self-service page counts only when the employer's own site links to it, 
   const { ledger, ctx, sources } = setup();
   ledger.addJobs([mk(1, { company: "Acme", title: "Data Entry Clerk" })], "q:1");
   ledger.setStatus("j1", "matched", { fit: 80, reason: "screened: good fit" });
-  ledger.setStatus("j1", "needs_human", { reason: "finish on himalayas.app (resumetron apply ...)" });
   const others = ["sales-lead", "account-exec", "field-tech", "engineer", "designer"].map((s, i) => `<a href="https://acme.breezy.hr/p/${i}0-${s}">x</a>`).join("");
   sources.page = async () => `${others}<a href="https://acme.breezy.hr/p/99-data-entry-clerk">Data Entry Clerk</a>`;
   const read: string[] = [];
   sources.posting = async (url, company) => (read.push(url), mk(9, { source: "breezy", company, title: url.includes("data-entry") ? "Data Entry Clerk" : "Other", url, applyUrl: `${url}/apply`, autoApplicable: true }));
   // Found by search alone, or linked from the self-service site itself: anyone could have made it.
   sources.lookup = async () => ["https://acme.breezy.hr/p/99-data-entry-clerk", "https://acme.breezy.hr/"];
-  assert.deepEqual(await discoverBoards(ctx, []), []);
+  assert.deepEqual(await discoverBoards(ctx, [], formless(ledger)), []);
   assert.deepEqual(read, []);
   ledger.db.exec("DELETE FROM probes");
   sources.lookup = async () => ["https://www.acme.com/careers"];
-  assert.deepEqual(await discoverBoards(ctx, []), ["Acme (breezy posting)"]);
+  assert.deepEqual(await discoverBoards(ctx, [], formless(ledger)), ["Acme (breezy posting)"]);
   assert.deepEqual(read, ["https://acme.breezy.hr/p/99-data-entry-clerk"]);
   assert.equal(ledger.get("j1")!.status, "matched");
 });

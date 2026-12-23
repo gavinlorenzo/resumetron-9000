@@ -3,7 +3,9 @@ import { z } from "zod";
 export const ProviderConfig = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("anthropic"),
-    model: z.string().default("claude-opus-5-5"),
+    model: z.string().default("claude-opus-5-6"),
+    /** Screens postings and sorts mail. */
+    fastModel: z.string().default("claude-haiku-5-5"),
     apiKeyEnv: z.string().default("ANTHROPIC_API_KEY"),
     effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
   }),
@@ -11,6 +13,7 @@ export const ProviderConfig = z.discriminatedUnion("type", [
     // OpenAI itself, OpenRouter, Groq, Together, Ollama, LM Studio, llama.cpp, vLLM...
     type: z.literal("openai"),
     model: z.string(),
+    fastModel: z.string().optional(),
     baseUrl: z.string().default("https://api.openai.com/v1"),
     apiKeyEnv: z.string().optional(),
   }),
@@ -18,6 +21,8 @@ export const ProviderConfig = z.discriminatedUnion("type", [
     // Any local agent CLI. The prompt arrives on stdin; the reply is read from stdout.
     type: z.literal("command"),
     command: z.string(),
+    /** The same agent on a smaller model, for screening postings and sorting mail. */
+    fastCommand: z.string().optional(),
     timeoutSeconds: z.number().default(600),
   }),
 ]);
@@ -31,11 +36,8 @@ export const Config = z.object({
   submit: z.enum(["review", "auto"]).default("review"),
   quota: z
     .object({
-      maxPerDay: z.number().default(10),
+      maxPerDay: z.number().default(15),
       maxPerRun: z.number().default(5),
-      /** Jobs prepared for you to finish by hand. Separate from the applications above: a handoff never takes a slot a submission could use. */
-      maxHandoffsPerDay: z.number().default(10),
-      maxHandoffsPerRun: z.number().default(5),
       maxPerCompanyPer30Days: z.number().default(2),
       minDelaySeconds: z.number().default(90),
       maxTokensPerRun: z.number().default(400_000),
@@ -48,7 +50,7 @@ export const Config = z.object({
       minFit: z.number().default(70),
       /** Bar when goal.breadth is "broad": roles you're roughly half-qualified for. */
       minFitBroad: z.number().default(50),
-      maxScreenPerRun: z.number().default(20),
+      maxScreenPerRun: z.number().default(60),
       /** How screening's five factor ratings combine into the fit score. Normalized, so they needn't sum to 1. */
       weights: z
         .object({
@@ -70,11 +72,12 @@ export const Config = z.object({
       /** Pages per search per run: page 1 for new postings, then deeper from where the last run stopped. */
       maxPagesPerQuery: z.number().default(3),
       boardSweepHours: z.number().default(20),
+      /** Hours before the same search is run again. */
+      searchHours: z.number().default(12),
       /** A search is retired after this many runs in a row that surface nothing new. */
       exhaustAfterEmptyRuns: z.number().default(3),
-      /** Planner (one model call) every N runs; 0 turns it off. */
-      plannerEveryRuns: z.number().default(1),
-      plannerInEfficiencyMode: z.boolean().default(false),
+      /** Lets the planner (one model call) add searches when the supply of good jobs runs low. */
+      planner: z.boolean().default(true),
       maxNewQueriesPerRun: z.number().default(6),
       discoverBoards: z.boolean().default(true),
       maxProbesPerRun: z.number().default(6),
@@ -120,9 +123,10 @@ export const Config = z.object({
     .prefault({}),
   sources: z
     .object({
-      // Free, keyless keyword search. Remote roles only, so used when goal.remoteOk is true.
+      /** A public daily index of openings on employers' own Greenhouse, Lever, Ashby and Workday boards. Free, no key. */
+      directory: z.boolean().default(true),
+      /** Free, keyless keyword search. Remote roles only, so used when goal.remoteOk is true. */
       himalayas: z.boolean().default(true),
-      remotive: z.boolean().default(true),
       usajobs: z.object({ apiKeyEnv: z.string(), contactEmailEnv: z.string() }).optional(),
       adzuna: z
         .object({ appIdEnv: z.string(), appKeyEnv: z.string(), country: z.string().default("us") })
@@ -157,6 +161,20 @@ export const Config = z.object({
       maxPerSync: z.number().default(200),
     })
     .optional(),
+  /**
+   * After a promising application goes out: finds who is hiring, writes to people whose address the
+   * employer publishes, and emails you a summary to forward. Needs `email` and `sources.lookup`.
+   */
+  outreach: z
+    .object({
+      enabled: z.boolean().default(true),
+      minFit: z.number().default(70),
+      maxPerJob: z.number().default(2),
+      maxPerDay: z.number().default(10),
+      /** Where summaries and employers' replies are sent; defaults to the campaign's own inbox. */
+      summaryTo: z.string().optional(),
+    })
+    .prefault({}),
   /** Follow-ups on quiet applications: drafted for you to send (email applications can send in-thread). */
   followup: z
     .object({

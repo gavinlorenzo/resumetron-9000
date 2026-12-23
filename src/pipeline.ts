@@ -4,22 +4,25 @@ import type { BrowserHost } from "./browser.ts";
 import type { Config } from "./config.ts";
 import { extractFields } from "./forms/extract.ts";
 import type { Page } from "playwright";
-import { fillForm, readOutcome, submitForm } from "./forms/fill.ts";
+import { TRY_AGAIN, fillForm, readOutcome, submitForm } from "./forms/fill.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
-import { type AnswerSource, type Resolution, type ResolveInputs, isCoverField, resolveFields } from "./forms/resolve.ts";
+import { type Resolution, type ResolveInputs, isCoverField, resolveFields } from "./forms/resolve.ts";
+import { type Packet, packetDir, packetIn, readFields, resumePathIn, writeFieldsFile } from "./packets.ts";
 import { coverRequested } from "./posting.ts";
-import { type Ledger, type JobRow, employerForm, screenOf } from "./ledger.ts";
+import { releaseAnswered } from "./questions.ts";
+import { type Researcher, followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
+import { type Ledger, type JobRow, screenOf } from "./ledger.ts";
 import { checkGates } from "./gates.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
-import { goalKeywords, goalTargets, hardFilter, pickStandard, relevance, screenJob } from "./match.ts";
+import { goalKeywords, goalTargets, hardFilter, pickStandard, relevance, SCREEN_BATCH, screenJobs } from "./match.ts";
 import { compose, docToText } from "./resume/compose.ts";
-import { type CampaignCtx, applyPlan, discoverBoards, gather, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
+import { type CampaignCtx, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
 import { type AnswerBank, type Goal, type Job, type Pool, type ResumeDoc, type Standard, TailorPlan, bullets } from "./schema.ts";
 import { checkReadability, keywordCoverage, pdfText } from "./resume/verify.ts";
 import { type SourceSet, isBreezyUrl, liveSources } from "./sources.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
-import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, syncInbox } from "./email.ts";
+import { type Mailbox, applicationEmail, applyByEmailAddress, canSend, hasSendInstructions, syncInbox } from "./email.ts";
 import { allocate, maybeReview, slots, trackStats } from "./strategy.ts";
 import { tailorPlan, templateCoverLetter, writeCoverLetter } from "./tailor.ts";
 import { errorMessage, safeFileName, sleep } from "./util.ts";
@@ -38,6 +41,7 @@ export interface Ctx {
   log: (s: string) => void;
   sources?: SourceSet;
   mailbox?: Mailbox;
+  researcher?: Researcher;
 }
 
 interface RunOptions {
@@ -45,21 +49,15 @@ interface RunOptions {
   mode?: Config["mode"];
 }
 
-interface Packet {
-  dir: string;
-  resumePath: string;
-  resumeText: string;
-  coverPath?: string;
-  coverText?: string;
-}
-
 /** One scheduled pass: plan, search, filter, screen, prepare, (in auto mode) submit, and prune. */
 export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<string, number>> {
   const { cfg, goal, ledger, log } = ctx;
   const mode = opts.mode ?? cfg.mode;
+  const home = { country: ctx.pool.contact.country, state: ctx.pool.contact.state };
+  const sending = cfg.submit === "auto" && !opts.dryRun;
   const tally: Record<string, number> = {};
   const bump = (k: string) => (tally[k] = (tally[k] ?? 0) + 1);
-  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: ctx.sources ?? liveSources(cfg), log };
+  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: ctx.sources ?? liveSources(cfg, { goal, home, cacheDir: join(ctx.ws.root, "cache"), log }), log };
   const runNo = Number(ledger.meta("runs") ?? 0) + 1;
   ledger.setMeta("runs", String(runNo));
   // When the model provider itself stops answering (an outage, a used-up subscription), the run
@@ -76,6 +74,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
       const inbox = await syncInbox(ctx.mailbox, ledger, { llm: ctx.llm, limit: cfg.email?.maxPerSync ?? 200, log });
       if (inbox.outcomes.length) log(`Inbox: ${inbox.outcomes.join("; ")}`);
       for (const o of inbox.outcomes) ledger.note("outcome", o);
+      await passOn(ctx, inbox.replies);
     } catch (e) {
       log(`  inbox check skipped: ${errorMessage(e)}`);
     }
@@ -89,13 +88,28 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     log(`  strategy review skipped: ${errorMessage(e)}`);
   }
 
-  // 0c. Plan: widen or narrow the search from what earlier runs found.
+  // 0c. Applications that can move again: their questions are answered now, or their form was never sent.
+  const released = await releaseAnswered(ledger, ctx.pool, ctx.bank);
+  if (released) log(`${released} application(s) released: their questions are answered now.`);
+  for (const row of ledger.byStatus("failed")) {
+    const known = screenOf(row);
+    if (known.retried || !row.reason?.endsWith(TRY_AGAIN)) continue;
+    ledger.setScreen(row.id, { ...known, retried: true });
+    ledger.setStatus(row.id, "matched", { reason: "screened: trying again, the form was never sent" });
+  }
+
+  // 0d. Plan: widen the search when the supply of jobs to send runs low.
+  const broad = goal.breadth === "broad";
+  const minFit = broad ? cfg.matching.minFitBroad : cfg.matching.minFit;
+  const sendable = () => ledger.screened(minFit).filter((r) => canSend(ledger.job(r), cfg.email));
+  const enough = cfg.quota.maxPerDay * STOCK_DAYS;
   syncGoal(camp);
-  const every = cfg.campaign.plannerEveryRuns;
-  const planHere = every > 0 && runNo % every === 0 && (mode === "tailored" || cfg.campaign.plannerInEfficiencyMode);
-  if (planHere) {
+  const untried = ledger.queries("active").filter((q) => q.runs === 0).length;
+  const plannedLately = Date.now() - Date.parse(ledger.meta("plannedAt") ?? "1970-01-01") < 20 * 3_600_000;
+  if (cfg.campaign.planner && mode === "tailored" && !plannedLately && untried < 10 && sendable().length < enough) {
     try {
       const plan = await planCampaign(camp);
+      ledger.setMeta("plannedAt", new Date().toISOString());
       const changes = applyPlan(camp, plan);
       ledger.note("plan", [plan.note, ...changes].filter(Boolean).join(" | "));
       if (changes.length) log(`Planner: ${changes.join("; ")}`);
@@ -113,8 +127,6 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   log(`  ${got.requests} request(s), ${got.seen} postings, ${got.fresh} new.`);
 
   // 2. Free filters on everything not yet judged. Broad campaigns rank instead of rejecting on keywords.
-  const broad = goal.breadth === "broad";
-  const minFit = broad ? cfg.matching.minFitBroad : cfg.matching.minFit;
   /** Rejects a job whose posting has closed; returns why, or undefined while it's open. */
   const rejectIfClosed = async (job: Job): Promise<string | undefined> => {
     if (!cfg.matching.checkLiveness || !camp.sources.alive) return undefined;
@@ -144,7 +156,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     const job = ledger.job(row);
     const ex = exclusions.find((e) => matchesExclusion(e, job));
     if (ex) hits.set(ex.id, (hits.get(ex.id) ?? 0) + 1);
-    let why = ex ? `excluded (${ex.kind}: ${ex.pattern})` : hardFilter(job, goal, cfg, ctx.pool.contact.country);
+    let why = ex ? `excluded (${ex.kind}: ${ex.pattern})` : hardFilter(job, goal, cfg, home);
     if (!why) {
       // Requirements and warning signs that code can read for itself, each with the sentence it came from.
       const gates = checkGates(job, goal.eligibility);
@@ -167,23 +179,12 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   for (const [id, n] of hits) ledger.hitExclusion(id, n);
   });
 
-  // Submissions and handoffs have separate quotas; the run stops early only when both are spent.
-  let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday());
-  let handoffRoom = Math.min(cfg.quota.maxHandoffsPerRun, cfg.quota.maxHandoffsPerDay - ledger.handoffsToday());
-  if (room <= 0 && handoffRoom <= 0) {
-    log("Daily quota reached; nothing more to prepare today.");
-    return tally;
-  }
-  const matchedCompanies: string[] = [];
-  const matchedJobs: Job[] = [];
-
-  // 2. Rank what's left. Tailored mode asks the model; efficiency mode matches standards.
+  // 3. Judge what's left. Tailored mode asks the model; efficiency mode matches standards.
   type Pick = { row: JobRow; job: Job; standard?: Standard };
   const picks: Pick[] = [];
-  const pending = ledger.byStatus("matched");
   if (mode === "efficiency") {
     if (!ctx.standards.length) throw new Error("efficiency mode needs at least one standard resume: run `resumetron standard build`");
-    for (const row of pending) {
+    for (const row of ledger.byStatus("matched")) {
       const job = ledger.job(row);
       const best = pickStandard(job, ctx.standards, cfg.efficiency.minStandardScore);
       if (!best) continue;
@@ -194,93 +195,28 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
       picks.push({ row, job, standard: best.standard });
     }
   } else {
-    const candidate = docToText(ctx.pool);
-    const liveTracks = ledger.tracks("proposed", "active", "cemented");
-    let screened = 0;
-    for (const row of pending) {
-      if (row.reason?.startsWith("screened")) {
-        if ((row.fit ?? 0) >= minFit) picks.push({ row, job: ledger.job(row) });
-        continue;
-      }
-      if (screened >= cfg.matching.maxScreenPerRun) continue;
-      const job = ledger.job(row);
-      if (job.postedAt && Date.now() - Date.parse(job.postedAt) > cfg.matching.maxAgeDays * 86_400_000) {
-        ledger.setStatus(row.id, "rejected", { reason: "expired while waiting" });
-        continue;
-      }
-      if (await rejectIfClosed(job)) continue;
-      try {
-        const known = screenOf(row);
-        const notes = [
-          ...(known.gates ?? []).map((g) => `hard requirement the seeker hasn't said whether they meet: ${g}`),
-          ...(known.warnings ?? []).map((w) => `warning sign: ${w}`),
-        ];
-        const s = await screenJob(ctx.llm, job, goal, candidate, liveTracks, { weights: cfg.matching.weights, notes });
-        screened++;
-        ledger.setScreen(row.id, { ...known, factors: s.factors, gaps: s.gaps, strengths: s.strengths });
-        const trackId = liveTracks.some((t) => t.id === s.track) ? s.track! : originTrack(ledger, row.origin);
-        ledger.setTrack(row.id, trackId);
-        row.track_id = trackId;
-        if (s.dealbreaker || s.fit < minFit) {
-          ledger.setStatus(row.id, "rejected", { fit: s.fit, reason: `screened: ${s.reason}` });
-          ledger.credit(row.origin, false);
-          bump("rejected");
-        } else {
-          ledger.setStatus(row.id, "matched", { fit: s.fit, reason: `screened: ${s.reason}` });
-          ledger.credit(row.origin, true);
-          if (!job.autoApplicable) {
-            matchedCompanies.push(job.company);
-            matchedJobs.push(job);
-          }
-          picks.push({ row: { ...row, fit: s.fit }, job });
-        }
-      } catch (e) {
-        if (e instanceof BudgetExceededError) break;
-        if (await providerDown(ctx.llm)) return stopForOutage(e);
-        log(`  screening ${job.company} / ${job.title} failed: ${errorMessage(e)}`);
-      }
+    const down = await screen(ctx, minFit, () => enough - sendable().length, rejectIfClosed, bump);
+    if (down) return stopForOutage(down);
+    // A good match from an aggregator can go out once the employer's own form is found.
+    const formless = ledger.screened(minFit).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg.email));
+    const found = await discoverBoards(camp, formless.map((j) => j.company), formless);
+    if (found.length) {
+      log(`Found employers' own postings: ${found.join(", ")}`);
+      const more = await sweepNewBoards(camp);
+      if (more) log(`  read their boards: ${more} more new postings, screened on the next run`);
     }
+    for (const row of ledger.screened(minFit)) picks.push({ row, job: ledger.job(row) });
   }
+  // Forms prepared while every application needed your approval go out once submitting is automatic.
+  if (sending) for (const row of ledger.byStatus("ready")) picks.unshift({ row, job: ledger.job(row) });
 
-  // A good match from an aggregator means the employer may have a board worth reading in full,
-  // and that board's form can usually be filled automatically.
-  const found = await discoverBoards(camp, matchedCompanies, matchedJobs);
-  if (found.length) {
-    log(`Found job boards: ${found.join(", ")}`);
-    const more = await sweepNewBoards(camp);
-    log(`  read them: ${more} more new postings, screened on the next run`);
-    // Matches seen on an aggregator may now point at the employer's own form.
-    for (const p of picks) {
-      const row = ledger.get(p.job.id);
-      if (row) p.job = ledger.job(row);
-    }
-    // Handed-off jobs whose employer form was just found go out in this run, not the next one.
-    if (mode === "tailored") {
-      const have = new Set(picks.map((p) => p.job.id));
-      for (const row of ledger.byStatus("matched")) {
-        if (have.has(row.id) || !row.reason?.startsWith("screened") || (row.fit ?? 0) < minFit) continue;
-        const job = ledger.job(row);
-        if (employerForm(job)) picks.push({ row, job });
-      }
-    }
-  }
-  if (mode === "tailored") picks.sort((a, b) => (b.row.fit ?? 0) - (a.row.fit ?? 0));
-
-  // 3. Prepare and apply within quota: each strategy track gets its share of today's slots,
+  // 4. Prepare and apply within quota: each strategy track gets its share of today's slots,
   // best fit first within a track; slots a track can't use go to the best remaining jobs.
-  // Jobs this run can send go before handoffs, and each draws on its own quota, so a backlog of
-  // aggregator matches never holds back an application that could go out.
-  const canSend = (j: Job) => employerForm(j) || Boolean(cfg.email?.send && applyByEmailAddress(j));
-  const ranked = orderByStrategy(ctx, picks, room, mode);
-  const order = [...ranked.filter((p) => canSend(p.job)), ...ranked.filter((p) => !canSend(p.job))];
-  for (const p of order) {
-    const handoff = !canSend(p.job);
-    if (handoff ? handoffRoom <= 0 : room <= 0) {
-      if (handoff) break;
-      continue;
-    }
-    if (ledger.get(p.job.id)?.status !== "matched") continue; // a lookup may have skipped it
-    if (ledger.companyCount30d(p.job.company) >= cfg.quota.maxPerCompanyPer30Days) continue;
+  let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday());
+  if (room <= 0) log("Today's quota is used; the rest wait for the next run.");
+  for (const p of orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg.email)), room, mode)) {
+    if (room <= 0) break;
+    if (p.row.status !== "ready" && ledger.companyCount30d(p.job.company) >= cfg.quota.maxPerCompanyPer30Days) continue;
     log(`\n> ${p.job.company} | ${p.job.title}  (fit ${p.row.fit ?? "?"})`);
     const closed = await rejectIfClosed(p.job);
     if (closed) {
@@ -288,15 +224,16 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
       continue;
     }
     try {
-      const packet = await preparePacket(ctx, p.job, mode, p.standard);
-      if (handoff) handoffRoom--;
-      else room--;
-      const autoSubmit = cfg.submit === "auto" && !opts.dryRun;
-      const result = await processForm(ctx, p.job, packet, { submit: autoSubmit, mode });
-      ledger.setStatus(p.job.id, result.status, { reason: result.detail, packet_dir: packet.dir });
+      const dir = packetDir(ctx.ws.applications, p.job);
+      const ready = p.row.packet_dir ? packetIn(p.row.packet_dir, ctx.pool.contact.name) : undefined;
+      // Read the form before writing anything for it: one only you can answer costs no tokens.
+      const blocked = ready ? undefined : await checkForm(ctx, p.job, dir);
+      const result = blocked ?? (await processForm(ctx, p.job, ready ?? (await preparePacket(ctx, p.job, mode, p.standard)), { submit: sending, mode }));
+      ledger.setStatus(p.job.id, result.status, { reason: result.detail, packet_dir: ready?.dir ?? dir });
       bump(result.status);
       log(`  ${result.status}: ${result.detail}`);
-      if (autoSubmit && result.status === "submitted") await sleep(cfg.quota.minDelaySeconds * 1000);
+      if (["ready", "submitted", "unconfirmed"].includes(result.status)) room--;
+      if (sending && result.status === "submitted") await sleep(cfg.quota.minDelaySeconds * 1000);
     } catch (e) {
       if (e instanceof BudgetExceededError) {
         log(`Token budget reached: ${e.message}. Stopping this run.`);
@@ -308,8 +245,95 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
       bump("needs_human");
     }
   }
+
+  // 5. Around each application: people to write to, follow-ups that are due, and a summary for you.
+  if (sending && ctx.mailbox) {
+    const lookup = cfg.sources.lookup;
+    const researcher = ctx.researcher ?? (lookup?.type === "command" ? webResearcher(lookup) : undefined);
+    const formless: JobRow[] = [];
+    for (const row of ledger.screened(minFit)) {
+      if (formless.length >= cfg.quota.maxPerRun) break;
+      if (row.outreach_at || (row.fit ?? 0) < cfg.outreach.minFit || canSend(ledger.job(row), cfg.email)) continue;
+      if (!(await rejectIfClosed(ledger.job(row)))) formless.push(row);
+    }
+    const sent = await reachOut(
+      {
+        ...ctx,
+        researcher,
+        applications: ctx.ws.applications,
+        prepare: (job) => preparePacket(ctx, job, mode),
+        linkForm: async (job, urls) => {
+          await linkForm(camp, job, urls, []);
+          await sweepNewBoards(camp);
+          return canSend(ledger.job(ledger.must(job.id)), cfg.email);
+        },
+      },
+      formless,
+    );
+    const followups = await followUp(ctx);
+    if (sent.applied) tally.submitted = (tally.submitted ?? 0) + sent.applied;
+    if (sent.notes) tally.emails = sent.notes;
+    if (followups) tally.followups = followups;
+  }
+  log(`${sendable().length} more job(s) ready to apply to on the next runs.`);
   ledger.note("run", `run ${runNo}: ${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(", ") || "nothing new"}`);
   return tally;
+}
+
+/** Days of applications to keep screened and waiting. Screening stops there, so no tokens go to jobs that would expire unsent. */
+const STOCK_DAYS = 3;
+/** Model calls screening makes at once. */
+const SCREENERS = 3;
+
+/**
+ * Screens waiting postings until `short()` says the stock is full or the run's limit is reached.
+ * Jobs with a form Resumetron can fill go first, then best keyword match. Returns the error when
+ * the model provider has stopped answering.
+ */
+async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClosed: (j: Job) => Promise<string | undefined>, bump: (k: string) => void): Promise<unknown> {
+  const { cfg, goal, ledger, log } = ctx;
+  const waiting = ledger.byStatus("matched").filter((r) => r.reason === "keyword match").map((row) => ({ row, job: ledger.job(row) }));
+  const fillable = waiting.filter((w) => canSend(w.job, cfg.email));
+  const others = waiting.filter((w) => !canSend(w.job, cfg.email));
+  // Without a form, most matches only ever become a suggestion, so they get a small share.
+  const reserved = Math.min(others.length, Math.ceil(cfg.matching.maxScreenPerRun / 6));
+  const queue = [...fillable.slice(0, cfg.matching.maxScreenPerRun - reserved), ...others.slice(0, reserved)];
+  const candidate = docToText(ctx.pool);
+  const tracks = ledger.tracks("proposed", "active", "cemented");
+  while (queue.length && short() > 0) {
+    const round = queue.splice(0, SCREEN_BATCH * SCREENERS);
+    const open = (await Promise.all(round.map(async (w) => ((await rejectIfClosed(w.job)) ? null : w)))).filter((w) => w !== null);
+    const batches = Array.from({ length: Math.ceil(open.length / SCREEN_BATCH) }, (_, i) => open.slice(i * SCREEN_BATCH, (i + 1) * SCREEN_BATCH));
+    const results = await Promise.allSettled(
+      batches.map((b) => {
+        const items = b.map(({ row, job }) => {
+          const known = screenOf(row);
+          return { job, notes: [...(known.gates ?? []).map((g) => `hard requirement the seeker hasn't said whether they meet: ${g}`), ...(known.warnings ?? []).map((w) => `warning sign: ${w}`)] };
+        });
+        return screenJobs(ctx.llm, items, goal, candidate, tracks, cfg.matching.weights);
+      }),
+    );
+    for (const [i, r] of results.entries()) {
+      if (r.status === "rejected") continue;
+      for (const [k, s] of r.value.entries()) {
+        if (!s) continue;
+        const { row } = batches[i][k];
+        const passed = !s.dealbreaker && s.fit >= minFit;
+        ledger.setScreen(row.id, { ...screenOf(row), factors: s.factors, gaps: s.gaps, strengths: s.strengths });
+        ledger.setTrack(row.id, tracks.some((t) => t.id === s.track) ? s.track! : originTrack(ledger, row.origin));
+        ledger.setStatus(row.id, passed ? "matched" : "rejected", { fit: s.fit, reason: `screened: ${s.reason}` });
+        ledger.credit(row.origin, passed);
+        if (!passed) bump("rejected");
+      }
+    }
+    const failure = results.find((r) => r.status === "rejected")?.reason;
+    if (failure instanceof BudgetExceededError) return undefined;
+    if (failure) {
+      if (await providerDown(ctx.llm)) return failure;
+      log(`  screening a batch failed: ${errorMessage(failure)}`);
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -359,13 +383,12 @@ function poolTags(pool: Pool): string[] {
 /** Builds the resume, cover letter, and notes for one job in its own folder. */
 export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], standard?: Standard): Promise<Packet> {
   const { pool, cfg } = ctx;
-  const dir = join(ctx.ws.applications, `${safeFileName(job.company)}-${job.id}`);
+  const dir = packetDir(ctx.ws.applications, job);
   mkdirSync(dir, { recursive: true });
-  const base = safeFileName(pool.contact.name);
 
   const plan = standard ? standard.plan : await tailorPlan(ctx.llm, pool, ctx.goal, job);
   const { doc, issues } = compose(pool, plan);
-  const resumePath = join(dir, `${base}_Resume.pdf`);
+  const resumePath = resumePathIn(dir, pool.contact.name);
   const rendered = await ctx.browser.renderResume(
     doc,
     resumePath,
@@ -457,37 +480,6 @@ function bulletProvenance(doc: ResumeDoc, pool: Pool, reverted: string[]): { id:
   }));
 }
 
-/** One form field as saved in a packet's fields.json. */
-export type FieldRecord = { label: string; kind: string; required: boolean; options?: string[] } & (
-  | { status: "fill"; source: AnswerSource; value: string | string[] }
-  | { status: "skip" | "needs_human"; reason: string }
-);
-
-/** A packet's fields.json: the documents' text as sent and every field's answer. */
-export interface FieldsFile {
-  resumeText: string;
-  coverText?: string;
-  fields: FieldRecord[];
-}
-
-export function readFields(dir: string): FieldsFile | undefined {
-  const path = join(dir, "fields.json");
-  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as FieldsFile) : undefined;
-}
-
-export function packetFor(dir: string, contactName: string): Packet {
-  const base = safeFileName(contactName);
-  const coverPath = join(dir, `${base}_Cover_Letter.pdf`);
-  const saved = readFields(dir);
-  return {
-    dir,
-    resumePath: join(dir, `${base}_Resume.pdf`),
-    resumeText: saved?.resumeText ?? "",
-    coverPath: existsSync(coverPath) ? coverPath : undefined,
-    coverText: saved?.coverText,
-  };
-}
-
 /** Values chosen on a previous pass, so approval never re-asks the model. */
 function savedAnswers(dir: string): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
@@ -536,6 +528,35 @@ async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: bool
   return { status: "submitted", detail: `emailed to ${msg.to}` };
 }
 
+/** Opens a hosted form and reads its fields; null when the page has no application form. */
+async function openForm(ctx: Ctx, page: Page, job: Job) {
+  await page.goto(job.applyUrl, { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs });
+  await page.waitForSelector("input, textarea, select", { timeout: 20_000 }).catch(() => {});
+  await page.waitForTimeout(1000);
+  const fields = await extractFields(page);
+  return fields.length >= 2 && fields.some((f) => /e-?mail|name/i.test(f.label)) ? fields : null;
+}
+
+/** Reads a form with nothing prepared yet. Returns what stops it, or undefined when it can be completed. */
+async function checkForm(ctx: Ctx, job: Job, dir: string): Promise<FormResult | undefined> {
+  if (isWorkdayUrl(job.applyUrl) || !job.autoApplicable) return undefined;
+  const page = await ctx.browser.newPage();
+  try {
+    const fields = await openForm(ctx, page, job);
+    if (!fields) return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}` };
+    mkdirSync(dir, { recursive: true });
+    const later = resumePathIn(dir, ctx.pool.contact.name);
+    const packet: Packet = { dir, resumePath: later, resumeText: "", coverPath: later, coverText: "-" };
+    const resolutions = await resolveFields(fields, { ...resolveInputs(ctx, job, packet, "tailored"), llm: undefined, draftLater: true });
+    const unresolved = resolutions.filter(needsHuman);
+    if (!unresolved.length) return undefined;
+    writeFields({ ...packet, coverText: undefined }, resolutions);
+    return { status: "needs_human", detail: needYou(unresolved, []) };
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 /** Opens the application form, fills it, and submits only when told to. */
 export async function processForm(
   ctx: Ctx,
@@ -549,7 +570,7 @@ export async function processForm(
     const page = await ctx.browser.newPage(opts.headless);
     try {
       await page.goto(job.applyUrl.replace(/\/apply\/?$/, ""), { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs });
-      return await processWorkday(ctx, page, job, packet, opts.submit ? "submit" : assisted ? "walk" : "check", Boolean(opts.createAccount));
+      return await processWorkday(ctx, page, job, packet, opts.submit ? "submit" : assisted ? "walk" : "check", opts.mode, Boolean(opts.createAccount));
     } finally {
       if (!opts.keepOpen) await page.close().catch(() => {});
     }
@@ -560,12 +581,8 @@ export async function processForm(
   }
   const page = await ctx.browser.newPage(opts.headless);
   try {
-    await page.goto(job.applyUrl, { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs });
-    await page.waitForSelector("input, textarea, select", { timeout: 20_000 }).catch(() => {});
-    await page.waitForTimeout(1000);
-    const fields = await extractFields(page);
-    const hasIdentity = fields.some((f) => /e-?mail|name/i.test(f.label));
-    if (fields.length < 2 || !hasIdentity) {
+    const fields = await openForm(ctx, page, job);
+    if (!fields) {
       return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}; documents in ${packet.dir}` };
     }
     if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode);
@@ -603,7 +620,7 @@ export async function processForm(
  * leaves it to you; "submit" walks, checks the Review page says back what you answered, and
  * submits. Any question it can't answer stops it on that page.
  */
-async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, how: "check" | "walk" | "submit", createAccount: boolean): Promise<FormResult> {
+async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, how: "check" | "walk" | "submit", mode: Config["mode"], createAccount: boolean): Promise<FormResult> {
   const w = ctx.cfg.workday;
   const password = process.env[w.passwordEnv];
   const email = w.email ?? ctx.pool.contact.email;
@@ -647,7 +664,7 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
     if (/\breview\b/i.test(name)) break;
     if (how !== "check" && !resumeAttached && (await page.locator(SEL.resumeInput).count())) resumeAttached = await attachResume(page, packet.resumePath);
     const fields = (await extractFields(page)).filter((f) => f.kind !== "file");
-    const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, ctx.cfg.mode));
+    const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, mode));
     all.push(...resolutions.filter((r) => !all.some((a) => a.field.label === r.field.label)));
     const unresolved = resolutions.filter(needsHuman);
     if (how === "check") {
@@ -715,15 +732,14 @@ async function keepProof(page: Page, packet: Packet, sent: { outcome: string; de
 }
 
 function writeFields(packet: Packet, resolutions: Resolution[]): void {
-  const file: FieldsFile = {
+  writeFieldsFile(packet.dir, {
     resumeText: packet.resumeText,
     coverText: packet.coverText,
     fields: resolutions.map((r) => {
       const base = { label: r.field.label, kind: r.field.kind, required: r.field.required, options: r.field.options.length ? r.field.options : undefined };
       return r.status === "fill" ? { ...base, status: r.status, source: r.source, value: r.value } : { ...base, status: r.status, reason: r.reason };
     }),
-  };
-  writeFileSync(join(packet.dir, "fields.json"), JSON.stringify(file, null, 2));
+  });
 }
 
 /** Tailors a plan for a role family instead of a single posting, for efficiency mode. */

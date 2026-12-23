@@ -21,9 +21,13 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
         case "select":
           await loc.selectOption({ label: String(r.value) });
           break;
-        case "radio":
-          await el(page, f.optionIds![String(r.value)]).check({ force: true });
+        case "radio": {
+          const option = el(page, f.optionIds![String(r.value)]);
+          // Ashby's Yes/No questions are a pair of buttons, not radio inputs.
+          if (await option.evaluate((e) => e.tagName === "BUTTON")) await option.click();
+          else await option.check({ force: true });
           break;
+        }
         case "checkbox-group":
           for (const v of r.value as string[]) await el(page, f.optionIds![v]).check({ force: true });
           break;
@@ -116,6 +120,9 @@ async function submitButton(page: Page) {
   return i < 0 ? null : buttons.nth(i);
 }
 
+/** Ends the reason of an application that certainly never went out. */
+export const TRY_AGAIN = "it is safe to try again";
+
 /** Clicks submit once and reports what the page did. Never retries, never works around a CAPTCHA. */
 export async function submitForm(page: Page): Promise<{ outcome: SubmitOutcome; detail: string }> {
   const button = await submitButton(page);
@@ -132,7 +139,7 @@ export async function submitForm(page: Page): Promise<{ outcome: SubmitOutcome; 
     const result = await readOutcome(page, before);
     // Still on the form and nothing went to the site: it was never sent, so trying again is safe.
     if (result.outcome === "unconfirmed" && !sent && page.url() === before && (await submitButton(page))) {
-      return { outcome: "failed", detail: "the form never sent anything after Submit was pressed; it is safe to try again" };
+      return { outcome: "failed", detail: `the form never sent anything after Submit was pressed; ${TRY_AGAIN}` };
     }
     return result;
   } finally {

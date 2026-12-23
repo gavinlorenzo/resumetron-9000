@@ -11,6 +11,8 @@ export interface LlmRequest {
   stable?: string;
   messages: { role: "user" | "assistant"; content: string }[];
   maxTokens?: number;
+  /** Bulk reading that a smaller, cheaper model does well: screening and sorting mail. */
+  fast?: boolean;
 }
 
 export interface LlmUsage {
@@ -56,7 +58,7 @@ function createOpenAi(cfg: Extract<ProviderConfig, { type: "openai" }>): Llm {
   return {
     async complete(req) {
       const body = {
-        model: cfg.model,
+        model: (req.fast && cfg.fastModel) || cfg.model,
         [tokenParam]: req.maxTokens ?? 16_000,
         messages: [
           { role: "system", content: [req.system, req.stable].filter(Boolean).join("\n\n") },
@@ -102,7 +104,7 @@ function createCommand(cfg: Extract<ProviderConfig, { type: "command" }>): Llm {
       return new Promise((resolve, reject) => {
         // The command string comes from the user's own config. The prompt, which
         // contains untrusted job text, only ever travels over stdin.
-        const child = spawn(cfg.command, { shell: true, stdio: ["pipe", "pipe", "pipe"] });
+        const child = spawn((req.fast && cfg.fastCommand) || cfg.command, { shell: true, stdio: ["pipe", "pipe", "pipe"] });
         let out = "";
         let err = "";
         const timer = setTimeout(() => {

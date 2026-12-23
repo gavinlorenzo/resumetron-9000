@@ -1,11 +1,12 @@
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey, employerForm, sameJob } from "./ledger.ts";
+import { NEARBY } from "./directory.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import type { Goal, Job, Pool } from "./schema.ts";
 import { fillableUrls, hiringSystem, pageLinks } from "./lookup.ts";
-import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, isSinglePostingUrl, searchSources } from "./sources.ts";
+import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, isSinglePostingUrl, searchSources, searchesByPlace } from "./sources.ts";
 import { errorMessage, escapeRegex, normalize, sleep } from "./util.ts";
 
 // The search side of a job hunt. Every board and query is a row with a cursor and yield
@@ -29,8 +30,19 @@ const POLITE_DELAY_MS = 300;
 export function syncGoal(ctx: CampaignCtx): void {
   const { ledger, goal, cfg } = ctx;
   for (const c of goal.companies) ledger.addBoard(c.ats, c.token, c.name ?? c.token, "goal");
-  for (const s of goal.searches)
-    for (const source of searchSources(cfg, goal.remoteOk)) ledger.addQuery(source, s.query, s.location ?? "", "goal", "from goal.yaml");
+  for (const s of goal.searches) addSearch(ctx, s.query, s.location, "goal", "from goal.yaml");
+  if (!cfg.sources.directory) return;
+  // Searching the job index costs nothing, so it gets every role and every search in use.
+  if (goal.locations.length && !goal.remoteOnly) ledger.addQuery("directory", NEARBY, "", "goal", "every local opening");
+  for (const role of goal.targetRoles) ledger.addQuery("directory", role, "", "goal", "a target role");
+  for (const q of ledger.queries("active")) if (q.source !== "directory") ledger.addQuery("directory", q.query, "", q.origin, q.why ?? "", q.track_id);
+}
+
+/** Adds a search to every source that can run it. Returns whether any of them was new. */
+export function addSearch(ctx: Pick<CampaignCtx, "cfg" | "goal" | "ledger">, query: string, location: string | undefined, origin: string, why: string, trackId: number | null = null): boolean {
+  let any = false;
+  for (const s of searchSources(ctx.cfg, ctx.goal.remoteOk)) any = ctx.ledger.addQuery(s, query, searchesByPlace(s) ? (location ?? "") : "", origin, why, trackId) || any;
+  return any;
 }
 
 /** Pulls new postings from boards and searches within the per-run request budget. */
@@ -54,20 +66,28 @@ export async function gather(ctx: CampaignCtx): Promise<{ requests: number; fres
   const queries = ledger
     .queries("active")
     .filter((q) => usable.has(q.source as SearchSource))
-    // Untried searches first, then the ones whose results most often pass screening.
-    .sort((a, b) => (a.runs === 0 ? -1 : 0) - (b.runs === 0 ? -1 : 0) || (b.matched + 1) / (b.fresh + 3) - (a.matched + 1) / (a.fresh + 3));
+    .filter((q) => !q.last_run_at || Date.now() - Date.parse(q.last_run_at) >= c.searchHours * 3_600_000)
+    // Local openings, then untried searches, then the ones whose results most often pass screening.
+    .sort((a, b) => Number(b.query === NEARBY) - Number(a.query === NEARBY) || (a.runs === 0 ? -1 : 0) - (b.runs === 0 ? -1 : 0) || (b.matched + 1) / (b.fresh + 3) - (a.matched + 1) / (a.fresh + 3));
 
+  // The job index is on this machine, and only the openings it finds are fetched, so its searches
+  // run whatever the boards used up. They stop once there is plenty to screen.
+  const plenty = cfg.matching.maxScreenPerRun * 2;
+  let indexed = 0;
   for (const q of queries) {
-    if (budget <= 0) break;
+    const local = q.source === "directory";
+    if (local ? indexed >= plenty : budget <= 0) continue;
     const pages = [1];
     for (let p = Math.max(q.next_page, 2); q.next_page > 0 && pages.length < c.maxPagesPerQuery; p++) pages.push(p);
     let next = q.next_page;
     let fresh = 0;
     let seen = 0;
     for (const page of pages) {
-      if (budget <= 0) break;
-      budget--;
-      out.requests++;
+      if (!local) {
+        if (budget <= 0) break;
+        budget--;
+        out.requests++;
+      }
       try {
         const r = await sources.search(q.source as SearchSource, q.query, q.location, page);
         const added = ledger.addJobs(r.jobs, `q:${q.id}`);
@@ -82,12 +102,13 @@ export async function gather(ctx: CampaignCtx): Promise<{ requests: number; fres
         log(`  search "${q.query}" on ${q.source} failed: ${errorMessage(e)}`);
         break;
       }
-      await sleep(POLITE_DELAY_MS);
+      if (!local) await sleep(POLITE_DELAY_MS);
     }
     const status = ledger.queryRan(q.id, { seen, fresh, next, exhaustAfter: c.exhaustAfterEmptyRuns });
     if (status === "exhausted") ledger.note("search", `retired "${q.query}" on ${q.source}: covered (${q.fresh + fresh} new jobs over ${q.runs + 1} runs)`);
     out.fresh += fresh;
     out.seen += seen;
+    if (local) indexed += fresh;
   }
   return out;
 }
@@ -237,7 +258,6 @@ const backlogHold = (cfg: Config) => cfg.matching.maxScreenPerRun * 3;
 export function applyPlan(ctx: CampaignCtx, plan: Plan): string[] {
   const { ledger, goal, cfg } = ctx;
   const done: string[] = [];
-  const sources = searchSources(cfg, goal.remoteOk);
   let added = 0;
   // New searches only add to a backlog nobody can screen yet; hold them until screening catches up.
   const waiting = ledger.unscreened();
@@ -245,9 +265,7 @@ export function applyPlan(ctx: CampaignCtx, plan: Plan): string[] {
   if (hold) done.push(`held ${plan.addQueries.length} new search(es): ${waiting} postings are still waiting to be screened`);
   for (const q of hold ? [] : plan.addQueries) {
     if (added >= cfg.campaign.maxNewQueriesPerRun || !q.query.trim()) break;
-    let any = false;
-    for (const s of sources) any = ledger.addQuery(s, q.query, q.location ?? "", "agent", q.why) || any;
-    if (any) {
+    if (addSearch(ctx, q.query, q.location, "agent", q.why)) {
       added++;
       done.push(`+search "${q.query}"${q.location ? ` in ${q.location}` : ""}`);
     }
@@ -322,8 +340,8 @@ export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fr
 }
 
 /**
- * Good matches an aggregator found but can't take an application for (this run's, and ones
- * already handed to you): a web search proposes the employer's posting, and it counts only when
+ * Good matches an aggregator found but can't take an application for: the job index is checked
+ * first, which is free. Then a web search proposes the employer's posting, and it counts only when
  * that board lists the same job. A careers page is followed one hop, since sites like Phenom front
  * a Workday or Greenhouse form. Each job is looked up once; a failed search is retried next run.
  * What each lookup found is kept as a probe (`form:`, `miss:<system>`, `none`), so `resumetron
@@ -331,18 +349,19 @@ export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fr
  */
 async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[]): Promise<string[]> {
   const { ledger, sources, cfg, log } = ctx;
-  if (!sources.lookup || cfg.campaign.maxLookupsPerRun <= 0) return [];
-  const handedOff = ledger
-    .byStatus("needs_human")
-    .filter((r) => /^finish on /.test(r.reason ?? ""))
-    .map((r) => ledger.job(r));
   const found: string[] = [];
   const tally: Record<string, number> = {};
   let left = cfg.campaign.maxLookupsPerRun;
-  for (const j of [...fromJobs, ...handedOff]) {
-    if (left <= 0) break;
+  for (const j of fromJobs) {
     const key = lookupKey(j);
-    if (employerForm(j) || ledger.probe(key) !== undefined) continue;
+    if (employerForm(j)) continue;
+    const listed = await sources.employerPosting?.(j.company, j.title);
+    if (listed) {
+      ledger.addJobs([listed], `b:${listed.source}`);
+      found.push(`${j.company} (${listed.source} posting)`);
+      continue;
+    }
+    if (!sources.lookup || left <= 0 || ledger.probe(key) !== undefined) continue;
     left--;
     let outcome: string;
     try {
@@ -358,9 +377,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
     if (outcome === "none") {
       // Nothing online but the aggregator listing: no employer site, no careers page, no posting.
       const row = ledger.get(j.id);
-      if (row && ["matched", "needs_human"].includes(row.status)) {
-        ledger.setStatus(j.id, "skipped", { reason: `no employer posting or careers page found online; likely an aggregator-only listing (\`resumetron apply ${j.id.slice(0, 8)} --handoff\` to apply anyway)` });
-      }
+      if (row?.status === "matched") ledger.setStatus(j.id, "skipped", { reason: "no employer posting or careers page found online; likely an aggregator-only listing" });
     }
   }
   if (Object.keys(tally).length) {
@@ -379,7 +396,7 @@ export function ownSite(url: string, company: string): boolean {
 }
 
 /** Links a job to the first proposed URL that leads to its posting on a fillable board; otherwise names the system it's on. */
-async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, urls: string[], found: string[]): Promise<string> {
+export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, urls: string[], found: string[]): Promise<string> {
   const { ledger, sources } = ctx;
   const tryUrl = async (url: string, linkedByEmployer: boolean): Promise<string | null> => {
     // Anyone can open a Manatal or Breezy page under any company's name, and fake employers do.

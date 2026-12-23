@@ -8,9 +8,11 @@ import { Config } from "../src/config.ts";
 import { Ledger } from "../src/ledger.ts";
 import { metered } from "../src/llm/index.ts";
 import { type Ctx, run } from "../src/pipeline.ts";
-import type { InboundMessage, OutboundMessage } from "../src/email.ts";
+import { type InboundMessage, type OutboundMessage, matchesWaiting } from "../src/email.ts";
+import { verified } from "../src/outreach.ts";
+import { answerQuestion, openQuestions } from "../src/questions.ts";
 import { Goal, type Job } from "../src/schema.ts";
-import { workspaceAt } from "../src/workspace.ts";
+import { loadAnswers, workspaceAt, writeYaml } from "../src/workspace.ts";
 import { type FakeBoard, examplePool, fakeBoard, mockLlm } from "./helpers.ts";
 
 let board: FakeBoard;
@@ -94,7 +96,7 @@ function makeCtx(over: { submit: "review" | "auto"; maxPerRun?: number; answers?
     },
   };
   ctx.goal.companies = [{ ats: "greenhouse", token: "civic" }];
-  ctx.cfg.campaign.plannerEveryRuns = 0;
+  ctx.cfg.campaign.planner = false;
   ctx.cfg.campaign.boardSweepHours = 0;
   return { ctx, llm, ledger };
 }
@@ -189,7 +191,7 @@ test("missing standing answers park the application for a human", async () => {
   const before = board.submissions.length;
   const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 1, answers: [] });
   const tally = await run(ctx);
-  assert.equal(tally.needs_human, 1);
+  assert.equal(tally.needs_human, 2, "a form that can't be finished doesn't use up the run's one application");
   assert.equal(board.submissions.length, before);
   const row = ledger.byStatus("needs_human")[0];
   assert.match(row.reason!, /authorized to work/);
@@ -239,27 +241,121 @@ test("a failure with one job still parks that job when the provider is answering
   ledger.close();
 });
 
-test("handoffs and submissions draw on separate quotas, and sendable forms go first", async () => {
+test("matches without an employer form never use the day's applications; they are kept for you", async () => {
   const before = board.submissions.length;
   const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 1 });
-  Object.assign(ctx.cfg.quota, { maxPerDay: 1, maxHandoffsPerDay: 2, maxHandoffsPerRun: 1 });
-  // Earlier today: an aggregator match handed to the user.
-  ledger.addJobs([job(7, "Policy Analyst", { company: "Earlier Org", autoApplicable: false, applyUrl: "https://aggregator.example/7" })], "test");
-  ledger.setStatus("job7", "matched");
-  ledger.setStatus("job7", "needs_human", { reason: "finish on aggregator.example" });
-  // This run: two aggregator matches listed ahead of a fillable form.
   ctx.sources!.sweep = async () => [
     job(6, "Policy Analyst", { company: "Listing Org", autoApplicable: false, applyUrl: "https://aggregator.example/6" }),
-    job(8, "Policy Analyst", { company: "Other Listing Org", autoApplicable: false, applyUrl: "https://aggregator.example/8" }),
     job(2, "Program Coordinator, Community Engagement"),
   ];
   const tally = await run(ctx);
-  assert.equal(tally.submitted, 1, "the earlier handoff didn't use the day's one application");
+  assert.equal(tally.submitted, 1);
   assert.equal(board.submissions.length - before, 1);
   assert.equal(ledger.get("job2")?.status, "submitted");
-  assert.equal(tally.needs_human, 1, "one handoff, on its own per-run slot");
-  assert.equal([ledger.get("job6")?.status, ledger.get("job8")?.status].sort().join(), "matched,needs_human");
+  const { yours } = matchesWaiting(ledger, ctx.cfg, ctx.goal.breadth);
+  assert.deepEqual(yours.map((r) => r.id), ["job6"]);
+  assert.equal(yours[0].packet_dir, null, "nothing was written for a job that can't be sent");
   ledger.close();
+});
+
+test("one answer releases every application that was waiting on the question", async () => {
+  const before = board.submissions.length;
+  const { ctx, llm, ledger } = makeCtx({ submit: "auto", answers: [{ match: "authorized to work", answer: "Yes" }, { match: "privacy policy", answer: "Yes" }] });
+  await run(ctx);
+  assert.equal(board.submissions.length, before);
+  assert.equal(llm.calls.filter((c) => c.purpose === "tailor").length, 0, "no resume is written for a form that can't be finished");
+  const [q, ...rest] = openQuestions(ledger);
+  assert.equal(rest.length, 0);
+  assert.match(q.label, /sponsorship/);
+  assert.equal(q.jobs.length, 2);
+  writeYaml(ctx.ws.answers, ctx.bank);
+  answerQuestion(ctx.ws, ledger, q, "No");
+  ctx.bank = loadAnswers(ctx.ws);
+  const tally = await run(ctx);
+  assert.equal(tally.submitted, 2);
+  ledger.close();
+});
+
+test("after a promising application: a note to a published address, a summary to forward, and follow-ups that stop on a reply", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 1 });
+  const sent: OutboundMessage[] = [];
+  const inbox: InboundMessage[] = [];
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.mailbox = {
+    fetchHeaders: async (after) => inbox.filter((m) => m.uid > after),
+    fetchText: async (uids) => new Map(inbox.filter((m) => uids.includes(m.uid)).map((m) => [m.uid, m.text])),
+    send: async (m) => (sent.push(m), `<m${sent.length}@example.com>`),
+    verify: async () => {},
+  };
+  ctx.researcher = async () => ({
+    contacts: [{ name: "Ada Park", title: "Policy Director", email: "ada@civic.example.org", linkedin: "https://www.linkedin.com/in/adapark" }, { name: "Lee Moss", title: "Recruiter", phone: "555-010-2222" }],
+    channels: [{ label: "City job board", url: "https://jobs.example.org/1" }],
+  });
+  await run(ctx);
+  assert.deepEqual(sent.map((m) => m.to), ["ada@civic.example.org", "jordan@example.com"]);
+  assert.match(sent[0].attachments[0], /Resume\.pdf$/);
+  assert.doesNotMatch(sent[0].text, /Nobel/, "an unsupported claim is cut");
+  assert.match(sent[1].text, /Other channels:\n- City job board: https:\/\/jobs\.example\.org\/1/);
+  assert.match(sent[1].text, /Policy Director: Ada Park; Email: ada@civic\.example\.org \(we wrote to them\); LinkedIn: /);
+  assert.match(sent[1].text, /Recruiter: Lee Moss; Phone: 555-010-2222/);
+
+  ctx.sources!.sweep = async () => [];
+  ctx.cfg.quota.maxPerDay = 0;
+  await run(ctx);
+  assert.equal(sent.length, 2, "nothing is sent twice");
+
+  const sentDaysAgo = (d: number) => ledger.db.prepare("UPDATE jobs SET submitted_at = ? WHERE status = 'submitted'").run(new Date(Date.now() - d * 86_400_000).toISOString());
+  sentDaysAgo(8);
+  await run(ctx);
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].to, "ada@civic.example.org");
+  assert.equal(sent[2].inReplyTo, "<m1@example.com>");
+  assert.match(sent[2].subject, /^Re: /);
+
+  sentDaysAgo(15);
+  inbox.push({ uid: 1, messageId: "<r1>", inReplyTo: ["<m1@example.com>"], from: "ada@civic.example.org", subject: "Re: hello", date: "", text: "Thanks, I passed this on." });
+  await run(ctx);
+  assert.equal(sent.length, 3, "a reply ends the follow-ups");
+  ledger.close();
+});
+
+test("a promising match with no usable form is applied for by email when the employer publishes an address", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto" });
+  const sent: OutboundMessage[] = [];
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async (m) => (sent.push(m), `<m${sent.length}@example.com>`), verify: async () => {} };
+  ctx.researcher = async (j) => ({ contacts: j.id === "job6" ? [{ name: "Careers team", title: "", email: "careers@listing.example.org" }] : [], channels: [] });
+  ctx.sources!.sweep = async () => [6, 7].map((n) => job(n, "Policy Analyst", { company: `Listing Org ${n}`, autoApplicable: false, applyUrl: `https://aggregator.example/${n}` }));
+  const tally = await run(ctx);
+  assert.equal(tally.submitted, 1);
+  assert.equal(ledger.get("job6")!.status, "submitted");
+  assert.equal(ledger.get("job6")!.reason, "emailed to Careers team at careers@listing.example.org");
+  assert.equal(ledger.get("job7")!.status, "matched", "still there for you to apply to");
+  assert.deepEqual(sent.map((m) => m.subject.split(":")[0]).sort(), ["Applied", "Policy Analyst application - Jordan Rivera", "Worth applying"]);
+  await run(ctx);
+  assert.equal(sent.length, 3, "nothing is sent twice");
+  ledger.close();
+});
+
+test("a contact's address counts only when the page it was found on shows it", async () => {
+  const j = job(1, "Policy Analyst", { company: "Civic Org" });
+  const page = "Civic Org team. Ada Park, Policy Director. ada@civic.example.org, (555) 010-2222";
+  const c = (over: object) => ({ name: "Ada Park", title: "Policy Director", source: "https://civic.example.org/team", ...over });
+  const r = await verified(
+    {
+      contacts: [
+        c({ email: "ada@civic.example.org", phone: "+1 555-010-2222" }),
+        c({ name: "Guess", email: "guess@civic.example.org" }),
+        c({ name: "Broker", email: "ada@civic.example.org", source: "https://rocketreach.co/ada" }),
+        c({ name: "Privacy", email: "privacy@civic.example.org" }),
+      ],
+      channels: [{ label: "bad", url: "javascript:alert(1)" }],
+    },
+    j,
+    async () => `${page} privacy@civic.example.org`,
+  );
+  assert.deepEqual(r.contacts.map((x) => [x.name, x.email, x.phone]), [["Ada Park", "ada@civic.example.org", "+1 555-010-2222"]]);
+  assert.deepEqual(r.channels, []);
 });
 
 test("the rendered resume reads cleanly as text, with ASCII date ranges", async () => {

@@ -4,14 +4,14 @@ import { z } from "zod";
 import { checkProse } from "./guard.ts";
 import type { Ledger, JobRow } from "./ledger.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
-import { readFields } from "./pipeline.ts";
+import { readFields } from "./packets.ts";
 import { docToText } from "./resume/compose.ts";
 import { type Goal, type Job, type Pool, Story } from "./schema.ts";
 
 // What happens after an application goes out: follow-ups on a polite cadence, thank-you
 // notes after interviews, a bank of true STAR stories, and prep packs for interviews.
-// Everything here is a draft for you to read and send yourself (email applications can send
-// a follow-up in the same thread when you say so). Every draft goes through the same
+// Everything here is a draft; outreach.ts sends the follow-ups that have an email thread to go in.
+// Every draft goes through the same
 // fabrication check as cover letters: it may only cite what you've told Resumetron.
 
 interface FollowupPolicy {

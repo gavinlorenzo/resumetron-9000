@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { placeProblem } from "../src/places.ts";
+
+const goal = { locations: ["Springfield", "Cleveland, GA"], remoteOk: true, remoteOnly: false };
+const home = { country: "United States", state: "IL" };
+const why = (location: string, extra: { remote?: boolean; title?: string; remoteRegions?: string[] } = {}) => placeProblem({ location, title: "Clerk", remote: false, ...extra }, goal, home);
+
+test("a town is matched in its own state", () => {
+  assert.equal(why("Springfield, IL"), null);
+  assert.equal(why("Springfield"), null);
+  assert.ok(why("Springfield, Missouri"), "a town given without a state is in the seeker's own");
+  assert.equal(why("US GA, Cleveland"), null);
+  assert.ok(why("Cleveland, OH"));
+  assert.ok(why("Chicago, IL"));
+});
+
+test("a remote job is out only when its listing limits it to somewhere else", () => {
+  const remote = (location: string, extra = {}) => why(location, { remote: true, ...extra });
+  assert.equal(remote("Remote - United States"), null);
+  assert.equal(remote("Remote"), null);
+  assert.equal(remote("Remote (Austin, TX)"), null, "an office city isn't a limit");
+  assert.equal(remote("Remote - Illinois, Texas"), null);
+  assert.match(remote("Texas, Remote; Ohio, Remote")!, /remote only from Texas, Ohio/);
+  assert.match(remote("Remote", { title: "Work at Home Agent (NM)" })!, /New Mexico/);
+  assert.match(remote("Remote - London, UK")!, /remote only from/);
+  assert.equal(remote("Remote - US or Canada"), null);
+  assert.match(remote("Remote", { remoteRegions: ["Canada"] })!, /Canada/);
+});

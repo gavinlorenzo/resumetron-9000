@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
@@ -7,26 +7,30 @@ import { BrowserHost } from "./browser.ts";
 import { type ExclusionKind, Ledger, type Outcome, SENT, screenOf } from "./ledger.ts";
 import { quantities } from "./guard.ts";
 import { importConnections, knownAt, networkCompanies } from "./network.ts";
-import { draftFollowup, draftStories, draftThanks, dueFollowups, emailTarget, followupsFor, markSent, prepPack } from "./aftercare.ts";
+import { draftFollowup, draftStories, draftThanks, dueFollowups, followupsFor, prepPack } from "./aftercare.ts";
 import { buildReport, formatRates } from "./report.ts";
 import { SOURCES } from "./benchmarks.ts";
-import { liveMailbox, syncInbox } from "./email.ts";
+import { liveMailbox, matchesWaiting, syncInbox } from "./email.ts";
+import { passOn, readResearch, sendFollowup, threadsOf } from "./outreach.ts";
+import { packetIn, readFields } from "./packets.ts";
+import { answerQuestion, openQuestions, releaseAnswered } from "./questions.ts";
 import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
 import { createLlm, metered } from "./llm/index.ts";
 import { importPool, interview, readSource } from "./onboard.ts";
-import { type Ctx, type FieldsFile, buildStandardPlan, packetFor, preparePacket, processForm, readFields, run } from "./pipeline.ts";
+import { type Ctx, buildStandardPlan, preparePacket, processForm, run } from "./pipeline.ts";
 import { compose, docToText, identityPlan } from "./resume/compose.ts";
 import { removeSchedule, describeSchedule, installSchedule } from "./schedule.ts";
 import type { Job } from "./schema.ts";
 import { ATS_NAMES, type Ats, FILLABLE, boardFromUrl, checkBoard, searchSources } from "./sources.ts";
+import { addSearch } from "./campaign.ts";
 import { checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
 import { errorMessage, safeFileName, shortHash } from "./util.ts";
 import {
   type Workspace, initWorkspace, loadAnswers, loadConfig, loadGoal, loadPool, loadStandards, loadStories, workspaceAt, writeYaml,
 } from "./workspace.ts";
-import { AnswerBank, Goal, bullets } from "./schema.ts";
+import { Goal, bullets } from "./schema.ts";
 
 const log = (s: string) => console.log(s);
 const program = new Command()
@@ -288,8 +292,7 @@ program
         try {
           const tally = await run(ctx, { dryRun: o.dryRun, mode: o.mode });
           runLog(`\nDone. ${Object.entries(tally).map(([k, v]) => `${k}: ${v}`).join(", ") || "nothing to do"}.`);
-          const waiting = ctx.ledger.byStatus("ready", "needs_human").length;
-          if (waiting) runLog(`${waiting} application(s) waiting on you: resumetron queue`);
+          if (ctx.ledger.byStatus("ready", "needs_human").length) runLog("Some applications need something from you: resumetron queue");
         } finally {
           const p = prune(ctx.ws, ctx.ledger, ctx.cfg.retention);
           const cleaned = Object.entries(p).filter(([, v]) => v > 0);
@@ -340,10 +343,8 @@ program
       if (o.retire) return log(ledger.retireQuery(Number(o.retire)) ? "Retired." : "No active search with that id.");
       if (!query) throw new Error("give a query, or --retire <id>");
       const goal = existsSync(w.goal) ? loadGoal(w) : Goal.parse({});
-      const sources = searchSources(cfg, goal.remoteOk);
-      if (!sources.length) throw new Error("no keyword search sources are enabled in config.yaml");
-      for (const s of sources) ledger.addQuery(s, query, o.location, "user", "added by you");
-      log(`Added "${query}" on ${sources.join(", ")}.`);
+      if (!searchSources(cfg, goal.remoteOk).length) throw new Error("no search sources are enabled in config.yaml");
+      log(addSearch({ cfg, goal, ledger }, query, o.location, "user", "added by you") ? `Added "${query}".` : `"${query}" is already being searched.`);
     }, w);
   });
 
@@ -477,7 +478,9 @@ mail
     const email = cfg.email;
     if (!email) throw new Error("no email section in config.yaml");
     return withLedger(async (ledger) => {
-      const r = await syncInbox(liveMailbox(email, w.root), ledger, { llm: llmFor(w, ledger), limit: email.maxPerSync, log });
+      const mailbox = liveMailbox(email, w.root);
+      const r = await syncInbox(mailbox, ledger, { llm: llmFor(w, ledger), limit: email.maxPerSync, log });
+      await passOn({ cfg, ledger, mailbox }, r.replies);
       log(`Read ${r.read} new message(s); ${r.matched} about your applications.${r.outcomes.length ? `\n${r.outcomes.join("\n")}` : ""}`);
       for (const e of ledger.recentEmails(10)) log(`  ${e.at.slice(0, 10)} ${e.kind.padEnd(12)} ${e.from_domain.padEnd(24)} ${e.subject.slice(0, 60)}`);
     }, w);
@@ -505,27 +508,37 @@ program
     }, w);
   });
 
-const STATUS_ORDER = ["ready", "needs_human", "unconfirmed", "submitted", "failed", "matched"] as const;
-
 program
   .command("queue")
-  .description("applications waiting on you, and recent results")
-  .option("--all", "include matched and rejected jobs")
-  .action((o) =>
-    withLedger((ledger) => {
-      const statuses = o.all ? [...STATUS_ORDER, "rejected" as const] : STATUS_ORDER.slice(0, 5);
-      for (const status of statuses) {
-        const rows = ledger.byStatus(status);
-        if (!rows.length) continue;
-        log(`\n${status.toUpperCase()} (${rows.length})`);
-        for (const r of rows.slice(0, 40)) {
-          log(`  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}${r.fit != null ? `  [${r.fit}]` : ""}`);
-          if (r.reason && status !== "matched") log(`            ${r.reason.slice(0, 160)}`);
-        }
-      }
-      log("\nresumetron show <id> | apply <id> | skip <id>");
-    }),
-  );
+  .description("what needs you, what went out, and what is coming up")
+  .action(() => {
+    const w = ws();
+    const cfg = loadConfig(w);
+    return withLedger((ledger) => {
+      const line = (r: { id: string; company: string; title: string; fit: number | null }) => `  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}${r.fit != null ? `  (fit ${r.fit})` : ""}`;
+      const section = (title: string, lines: string[], max = 10) => {
+        if (!lines.length) return;
+        log(`\n${title}`);
+        for (const l of lines.slice(0, max)) log(l);
+        if (lines.length > max) log(`  ...and ${lines.length - max} more`);
+      };
+      const questions = openQuestions(ledger);
+      const asked = new Set(questions.flatMap((q) => q.jobs.map((j) => j.id)));
+      const { queued, yours } = matchesWaiting(ledger, cfg, loadGoal(w).breadth);
+      section(
+        `Questions only you can answer (resumetron answer)`,
+        questions.map((q) => `  ${q.id}  ${q.label.slice(0, 110)}${q.options.length ? `  [${q.options.slice(0, 6).join(" / ")}]` : ""}  (${q.jobs.length} application${q.jobs.length > 1 ? "s" : ""})`),
+      );
+      section("Ready for your approval (resumetron apply <id>)", ledger.byStatus("ready").map(line));
+      section(
+        "Stopped on something else (resumetron apply <id> --handoff opens it, filled in)",
+        ledger.byStatus("needs_human").filter((r) => !asked.has(r.id)).flatMap((r) => [line(r), `            ${(r.reason ?? "").slice(0, 160)}`]),
+      );
+      section("Sent, latest first", ledger.sentApplications().map((a) => `  ${a.id.slice(0, 8)}  ${a.submitted_at.slice(0, 10)}  ${a.company} | ${a.title}${a.outcome && a.outcome !== "none" ? `  (${a.outcome})` : ""}`));
+      section(`Next to go out (${queued.length})`, queued.map(line), 5);
+      section("Good matches on sites Resumetron can't use (open the link, or resumetron apply <id> --handoff)", yours.flatMap((r) => [line(r), `            ${r.url}`]));
+    }, w);
+  });
 
 program
   .command("show")
@@ -544,6 +557,10 @@ program
       if (row.reposts) log(`reposted ${row.reposts} time(s)`);
       const known = knownAt(ledger, row.company);
       if (known.length) log(`people you know there: ${known.map((c) => `${c.name}${c.position ? ` (${c.position})` : ""}`).join("; ")}`);
+      const research = row.packet_dir ? readResearch(row.packet_dir) : undefined;
+      for (const c of research?.contacts ?? []) log(`contact: ${[c.name, c.title, c.email, c.phone, c.linkedin].filter(Boolean).join(", ")}`);
+      for (const o of ledger.outreachFor(row.id)) log(`wrote to: ${o.name} <${o.email}> on ${o.sent_at.slice(0, 10)}`);
+      for (const c of research?.channels ?? []) log(`also at: ${c.label}: ${c.url}`);
       if (!row.packet_dir) return;
       log(`packet: ${row.packet_dir}`);
       const pj = join(row.packet_dir, "packet.json");
@@ -574,11 +591,10 @@ program
   .option("--create-account", "on a Workday site, register an account for you if signing in fails (uses the password in RESUMETRON_WORKDAY_PASSWORD)")
   .action(async (id: string, o) =>
     withCtx(async (ctx) => {
-      const row = ctx.ledger.get(id);
-      if (!row?.packet_dir) throw new Error(`no prepared application ${id}`);
+      const row = ctx.ledger.must(id);
       // An unconfirmed submission may well have arrived: sending again risks a duplicate application.
       if (SENT.has(row.status) && !o.force) {
-        throw new Error(`${row.company} | ${row.title} is ${row.status} (${row.reason ?? ""}); check ${join(row.packet_dir, "after-submit.png")} before using --force`);
+        throw new Error(`${row.company} | ${row.title} is ${row.status} (${row.reason ?? ""}); check ${join(row.packet_dir ?? "", "after-submit.png")} before using --force`);
       }
       const job = ctx.ledger.job(row);
       if (ctx.cfg.matching.checkLiveness) {
@@ -588,54 +604,55 @@ program
           return log(`Not applying: ${live.detail}.`);
         }
       }
-      const packet = packetFor(row.packet_dir, ctx.pool.contact.name);
+      const packet = (row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name)) || (await preparePacket(ctx, job, ctx.cfg.mode));
       if (o.handoff) {
         await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode, headless: false, keepOpen: true, createAccount: o.createAccount });
         const rl = createInterface({ input: process.stdin, output: process.stdout });
         const answer = await rl.question("Finish in the browser window. Did you submit it? (y/n) ");
         rl.close();
         const done = /^y/i.test(answer.trim());
-        ctx.ledger.setStatus(row.id, done ? "submitted" : "needs_human", { reason: done ? "submitted by you" : "handoff not completed" });
+        ctx.ledger.setStatus(row.id, done ? "submitted" : "needs_human", { reason: done ? "submitted by you" : "handoff not completed", packet_dir: packet.dir });
         log(done ? "Recorded as submitted." : "Left in your queue.");
         return;
       }
       const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount });
-      ctx.ledger.setStatus(row.id, result.status, { reason: result.detail });
+      ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, packet_dir: packet.dir });
       log(`${result.status}: ${result.detail}`);
     }),
   );
 
 program
   .command("answer")
-  .argument("<id>")
-  .description("answer the questions an application is stuck on; saved to answers.yaml for next time")
-  .action(async (id: string) => {
+  .argument("[question]", "a question's id from `resumetron queue`")
+  .argument("[answer]")
+  .option("--only <job>", "use the answer for this one application instead of every form that asks")
+  .description("answer the questions forms are waiting on: one answer releases every application that needs it")
+  .action((id: string | undefined, answer: string | undefined, o) => {
     const w = ws();
-    const ledger = new Ledger(w.ledger);
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    try {
-      const row = ledger.get(id);
-      if (!row?.packet_dir) throw new Error(`no prepared application ${id}`);
-      const path = join(row.packet_dir, "fields.json");
-      const data = JSON.parse(readFileSync(path, "utf8")) as FieldsFile;
-      const bank = loadAnswers(w);
-      for (const [i, f] of data.fields.entries()) {
-        if (f.status !== "needs_human") continue;
-        const opts = f.options ? `  [${f.options.join(" / ")}]` : "";
-        const a = (await rl.question(`${f.label}${opts}\n> `)).trim();
-        if (!a) continue;
-        data.fields[i] = { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill", source: "saved", value: a };
-        const keep = (await rl.question("  Use this answer on future applications too? (y/n) ")).trim();
-        if (/^y/i.test(keep)) bank.answers.push({ match: f.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").slice(0, 120), answer: a });
+    return withLedger(async (ledger) => {
+      const questions = openQuestions(ledger);
+      if (!questions.length) return log("No questions are waiting.");
+      if (id) {
+        const q = questions.find((x) => x.id === id);
+        if (!q) throw new Error(`no waiting question ${id}; see resumetron queue`);
+        if (!answer) throw new Error("give the answer in quotes after the question's id");
+        answerQuestion(w, ledger, q, answer, o.only);
+      } else {
+        const rl = createInterface({ input: process.stdin, output: process.stdout });
+        log("Answers are saved for every form that asks the same thing. Enter skips one, q stops.\n");
+        try {
+          for (const q of questions) {
+            const a = (await rl.question(`${q.label}${q.options.length ? `\n  [${q.options.join(" / ")}]` : ""}\n  (${q.jobs.slice(0, 3).map((j) => j.company).join(", ")}${q.jobs.length > 3 ? ` and ${q.jobs.length - 3} more` : ""})\n> `)).trim();
+            if (/^q(uit)?$/i.test(a)) break;
+            if (a) answerQuestion(w, ledger, q, a);
+          }
+        } finally {
+          rl.close();
+        }
       }
-      writeFileSync(path, JSON.stringify(data, null, 2));
-      writeYaml(w.answers, AnswerBank.parse(bank));
-      ledger.setStatus(row.id, "ready", { reason: "answers added; ready for approval" });
-      log(`Saved. Submit with: resumetron apply ${row.id.slice(0, 8)}`);
-    } finally {
-      rl.close();
-      ledger.close();
-    }
+      const n = await releaseAnswered(ledger, loadPool(w), loadAnswers(w));
+      log(n ? `Saved. ${n} application(s) can go out on the next run.` : "Saved.");
+    }, w);
   });
 
 program
@@ -695,27 +712,25 @@ program
 
 program
   .command("followups")
-  .description("applications that have gone quiet: drafts a polite follow-up for each (nothing is sent unless you say so)")
-  .option("--send <id>", "send the drafted follow-up for an email application, in the same thread")
+  .description("applications that have gone quiet: drafts a polite follow-up for each now (runs send the ones with an email thread themselves)")
+  .option("--send <id>", "send the drafted follow-up in the email thread(s) for this application")
   .action(async (o) =>
     withCtx(async (ctx) => {
       const { ledger, cfg } = ctx;
       if (o.send) {
         const row = ledger.must(o.send);
-        const target = emailTarget(row);
+        const threads = threadsOf(ledger, row);
         const last = followupsFor(ledger, row.id).filter((f) => !f.sent_at).pop();
-        if (!target || !last) throw new Error("only email applications with an unsent follow-up draft can be sent from here; send others yourself");
+        if (!threads.length || !last) throw new Error("only applications with an email thread and an unsent draft can be followed up from here; send others yourself");
         if (!ctx.mailbox) throw new Error("email isn't configured");
-        const body = readFileSync(last.path, "utf8").replace(/^(To|Subject):.*\n/gm, "").replace(/^#.*$/gm, "").trim();
-        await ctx.mailbox.send({ to: target.to, subject: `Re: ${target.subject}`, text: body, attachments: [] });
-        markSent(ledger, row.id, last.n);
-        return log(`Sent follow-up ${last.n} to ${target.to}.`);
+        await sendFollowup(ctx.mailbox, ledger, row, last.path, threads);
+        return log(`Sent follow-up ${last.n} to ${threads.map((t) => t.to).join(", ")}.`);
       }
       const due = dueFollowups(ledger, cfg.followup);
       if (!due.length) return log(`Nothing due. Follow-ups come ${cfg.followup.afterDays} days after applying, then every ${cfg.followup.everyDays}, at most ${cfg.followup.max}.`);
       for (const d of due) {
         const path = await draftFollowup(ctx.llm, ledger, ctx.pool, d.row, d.n, d.days);
-        log(`${d.row.id.slice(0, 8)}  ${d.row.company} | ${d.row.title}: ${d.days} days quiet. Draft ${d.n}: ${path}${emailTarget(d.row) ? `  (send: resumetron followups --send ${d.row.id.slice(0, 8)})` : ""}`);
+        log(`${d.row.id.slice(0, 8)}  ${d.row.company} | ${d.row.title}: ${d.days} days quiet. Draft ${d.n}: ${path}${threadsOf(ledger, d.row).length ? `  (send: resumetron followups --send ${d.row.id.slice(0, 8)})` : ""}`);
       }
     }, { needGoal: false }),
   );
@@ -801,7 +816,8 @@ program
     const cfg = loadConfig(w);
     return withLedger((ledger) => {
       log(`Workspace ${w.root}\nmode: ${cfg.mode}, submit: ${cfg.submit}, provider: ${cfg.provider.type}${"model" in cfg.provider ? ` (${cfg.provider.model})` : ""}`);
-      log(`Quota today: ${ledger.usedToday()}/${cfg.quota.maxPerDay} applications, ${ledger.handoffsToday()}/${cfg.quota.maxHandoffsPerDay} handoffs`);
+      log(`Quota today: ${ledger.usedToday()}/${cfg.quota.maxPerDay} applications`);
+      if (existsSync(w.goal)) log(`Ready to go out on the next runs: ${matchesWaiting(ledger, cfg, loadGoal(w).breadth).queued.length}`);
       log(`Jobs: ${Object.entries(ledger.counts()).map(([k, v]) => `${k} ${v}`).join(", ") || "none yet"}`);
       log(`Campaign: ${ledger.queries("active").length} active searches, ${ledger.boards("active").length} company boards, ${ledger.exclusions().length} exclusions`);
       log(`Disk: ledger ${formatBytes(dirSize(w.ledger) + dirSize(`${w.ledger}-wal`))}, packets ${formatBytes(dirSize(w.applications))}, logs ${formatBytes(dirSize(join(w.root, "logs")))}`);
@@ -883,6 +899,6 @@ program
   });
 
 program.parseAsync().catch((e) => {
-  console.error(`error: ${errorMessage(e)}`);
+  console.error(process.env.RESUMETRON_DEBUG && e instanceof Error ? e.stack : `error: ${errorMessage(e)}`);
   process.exitCode = 1;
 });

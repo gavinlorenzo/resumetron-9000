@@ -19,7 +19,7 @@ export function mockLlm(pool: Pool): Llm & { calls: LlmRequest[] } {
       const reply = (() => {
         switch (req.purpose) {
           case "screen":
-            return { factors: { requirements: 0.9, experience: 0.8, education: 0.9, domain: 0.9, goals: 0.9 }, dealbreaker: false, reason: "policy research role matching the internship", gaps: ["GIS mapping"], strengths: ["briefing memos"], track: 1 };
+            return { postings: [...req.messages[0].content.matchAll(/<posting n="(\d+)">/g)].map((m) => ({ n: Number(m[1]), factors: { requirements: 0.9, experience: 0.8, education: 0.9, domain: 0.9, goals: 0.9 }, dealbreaker: false, reason: "policy research role matching the internship", gaps: ["GIS mapping"], strengths: ["briefing memos"], track: 1 })) };
           case "strategy":
             return {
               memo: "Two bets to start.",
@@ -55,6 +55,10 @@ export function mockLlm(pool: Pool): Llm & { calls: LlmRequest[] } {
             const qs = JSON.parse(req.messages[0].content.split("<questions>\n")[1].split("\n</questions>")[0]);
             return { answers: qs.map((q: any) => ({ id: q.id, answer: /interested/i.test(q.question) ? "I want to turn research into policy that serves residents." : null })) };
           }
+          case "outreach":
+            return { subject: "Hello", body: "Hello Ada,\n\nI just applied for this role. My resume is attached.\n\nI won the Nobel Prize in 2020.\n\nJordan Rivera" };
+          case "followup":
+            return { subject: "Following up", body: "Hello,\n\nI applied recently and remain interested.\n\nJordan Rivera" };
           case "probe":
             return "OK";
           default:

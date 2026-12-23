@@ -42,16 +42,20 @@ export interface JobRow {
   prepared_at: string | null;
   submitted_at: string | null;
   updated_at: string | null;
+  /** When the employer's other channels and contacts were worked through. */
+  outreach_at: string | null;
 }
 
 /** What screening and the code-side checks found about one job. */
-interface ScreenDetail {
+export interface ScreenDetail {
   factors?: Record<string, number>;
   gaps?: string[];
   strengths?: string[];
   /** Hard requirements the seeker's eligibility doesn't settle. */
   gates?: string[];
   warnings?: string[];
+  /** The form never went out once already, so it was tried again. */
+  retried?: boolean;
 }
 
 export const screenOf = (row: Pick<JobRow, "screen">): ScreenDetail => (row.screen ? JSON.parse(row.screen) : {});
@@ -115,7 +119,8 @@ export interface SentApplication {
   track_id: number | null;
   outcome: Outcome | null;
   submitted_at: string;
-  email_msg_id: string | null;
+  /** Message ids of the emails sent about it: the application itself, and notes to people there. */
+  threads: string[];
   url: string;
 }
 
@@ -135,9 +140,10 @@ const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
   matched: ["rejected", "ready", "needs_human", "submitted", "unconfirmed", "failed", "skipped"],
   ready: ["needs_human", "submitted", "unconfirmed", "failed", "skipped", "rejected"],
   // needs_human -> matched: a handed-off job whose employer form turned up goes back into the run.
+  // failed -> matched: the form never sent anything, so trying again can't apply twice.
   needs_human: ["ready", "matched", "submitted", "unconfirmed", "failed", "skipped", "rejected"],
   unconfirmed: ["submitted", "needs_human", "failed"],
-  failed: ["ready", "needs_human", "submitted", "unconfirmed", "skipped"],
+  failed: ["matched", "ready", "needs_human", "submitted", "unconfirmed", "skipped"],
   submitted: [],
   skipped: ["ready", "needs_human"],
   rejected: [],
@@ -146,7 +152,7 @@ const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
 /** Statuses of an application that went out. */
 export const SENT: ReadonlySet<JobStatus> = new Set(["submitted", "unconfirmed"]);
 /** Statuses that count as an application against quotas. */
-const ATTEMPTED = `('ready','needs_human','submitted','unconfirmed','failed')`;
+const ATTEMPTED = `('ready','submitted','unconfirmed')`;
 /** Statuses that will never change on their own. Their stored postings can be slimmed. */
 export const FINISHED = `('rejected','skipped','submitted','unconfirmed','failed')`;
 
@@ -161,8 +167,11 @@ const titleCore = (title: string) => [...new Set(normalize(title).split(" ").fil
 /** The same job under a board's slightly different title: "Data Entry Specialist" and "Data Entry Specialist (Remote)". */
 export const sameJob = (a: string, b: string) => titleCore(a) !== "" && titleCore(a) === titleCore(b);
 
-/** One posting, whichever board listed it: the same title at the same company. */
-const fingerprint = (j: Pick<Job, "company" | "title">) => `${companyKey(j.company)}|${normalize(j.title)}`;
+/** One job, however it is listed: the same title at the same company, without the state a remote job is repeated for ("Agent (GA)"). */
+const fingerprint = (j: Pick<Job, "company" | "title">) => {
+  const title = j.title.replace(/\s*\(?\b[A-Z]{2}\)\s*$/, "");
+  return `${companyKey(j.company)}|${titleCore(title) || normalize(title)}`;
+};
 
 const now = () => new Date().toISOString();
 const whereIn = (statuses: string[]) => (statuses.length ? `WHERE status IN (${statuses.map(() => "?").join(",")})` : "");
@@ -228,6 +237,9 @@ export class Ledger {
         url TEXT, name TEXT NOT NULL, company TEXT NOT NULL, company_key TEXT NOT NULL, position TEXT, connected_on TEXT,
         PRIMARY KEY (name, company_key)
       );
+      CREATE TABLE IF NOT EXISTS outreach (
+        email TEXT PRIMARY KEY, job_id TEXT NOT NULL, name TEXT, sent_at TEXT NOT NULL, message_id TEXT
+      );
       CREATE INDEX IF NOT EXISTS contacts_company ON contacts(company_key);
     `);
     for (const [table, col] of [
@@ -243,11 +255,30 @@ export class Ledger {
         if (!/duplicate column/i.test(String(e))) throw e; // already present
       }
     }
+    try {
+      this.db.exec("ALTER TABLE jobs ADD COLUMN outreach_at TEXT");
+      // Applications from before outreach existed are left as they are.
+      this.db.exec("UPDATE jobs SET outreach_at = submitted_at");
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e))) throw e;
+    }
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status);
       CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint);
       CREATE INDEX IF NOT EXISTS jobs_canon ON jobs(canon);
     `);
+    // Bump when canonicalUrl or fingerprint changes, so jobs already seen are still recognized.
+    const KEYS = "2";
+    if (this.meta("jobKeys") !== KEYS) {
+      const update = this.db.prepare("UPDATE jobs SET canon = ?, fingerprint = ? WHERE id = ?");
+      this.batch(() => {
+        for (const r of this.db.prepare("SELECT id, url, company, title FROM jobs").all() as any[]) update.run(canonicalUrl(r.url), fingerprint(r), r.id);
+        this.setMeta("jobKeys", KEYS);
+      });
+    }
+    // Matches found only on an aggregator used to wait in the queue; they are kept with the other matches now.
+    this.db.exec("UPDATE jobs SET status = 'matched', reason = 'screened: a good match' WHERE status = 'needs_human' AND reason LIKE 'finish on %'");
+    this.db.exec("DELETE FROM queries WHERE source = 'remotive'"); // no longer searched: it ignored the query
     // Older workspaces logged one row per model call; fold them into daily totals.
     if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'usage'").get()) {
       this.db.exec(`
@@ -266,7 +297,7 @@ export class Ledger {
    */
   addJobs(jobs: Job[], origin: string): { fresh: number; seen: number } {
     const find = this.db.prepare(
-      "SELECT id, status, job_json, discovered_at, aliases, reason FROM jobs WHERE id = ? OR fingerprint = ? OR canon = ? OR canon = ? LIMIT 1",
+      "SELECT id, status, job_json, discovered_at, aliases FROM jobs WHERE id = ? OR fingerprint = ? OR canon = ? OR canon = ? LIMIT 1",
     );
     const insert = this.db.prepare(
       `INSERT INTO jobs (id, source, company, title, location, url, apply_url, fingerprint, canon, status, job_json, origin, discovered_at, updated_at)
@@ -274,10 +305,10 @@ export class Ledger {
     );
     const upgrade = this.db.prepare("UPDATE jobs SET url = ?, apply_url = ?, job_json = ?, updated_at = ? WHERE id = ?");
     // Jobs waiting without an employer form, by company: a board's own listing can claim one under a looser title.
-    type Known = Pick<JobRow, "id" | "status" | "job_json" | "discovered_at" | "reason"> & { aliases: string | null };
+    type Known = Pick<JobRow, "id" | "status" | "job_json" | "discovered_at"> & { aliases: string | null };
     const formless = new Map<string, (Known & { title: string })[]>();
     if (jobs.some(employerForm)) {
-      const rows = this.db.prepare("SELECT id, status, job_json, discovered_at, aliases, title, company, reason FROM jobs WHERE status IN ('discovered','matched','needs_human')").all() as (Known & { title: string; company: string })[];
+      const rows = this.db.prepare("SELECT id, status, job_json, discovered_at, aliases, title, company FROM jobs WHERE status IN ('discovered','matched')").all() as (Known & { title: string; company: string })[];
       for (const r of rows) {
         if (employerForm(JSON.parse(r.job_json))) continue;
         const k = companyKey(r.company);
@@ -293,12 +324,9 @@ export class Ledger {
         if (existing) {
           this.noteRepost(existing, j);
           const old: Job = JSON.parse(existing.job_json);
-          const handedOff = existing.status === "needs_human" && /^finish on /.test(existing.reason ?? "");
-          if ((["discovered", "matched"].includes(existing.status) || handedOff) && employerForm(j) && !employerForm(old)) {
+          if (["discovered", "matched"].includes(existing.status) && employerForm(j) && !employerForm(old)) {
             const merged = { ...old, url: j.url, applyUrl: j.applyUrl, autoApplicable: j.autoApplicable, description: j.description.length > old.description.length ? j.description : old.description };
             upgrade.run(j.url, j.applyUrl, JSON.stringify(merged), now(), existing.id);
-            // Screened before the handoff, so it goes straight back to the run's picks.
-            if (handedOff) this.setStatus(existing.id, "matched", { reason: `screened: employer form found at ${new URL(j.applyUrl).host}` });
             for (const list of formless.values()) {
               const i = list.findIndex((r) => r === existing);
               if (i >= 0) list.splice(i, 1);
@@ -385,24 +413,17 @@ export class Ledger {
       .run(status, fields.fit ?? null, fields.reason ?? null, fields.packet_dir ?? null, t, status, t, status, t, id);
   }
 
-  /**
-   * Applications sent, or prepared for you to send, in the last 24 hours: the daily quota. A
-   * handoff (needs_human) hasn't gone anywhere, so it counts against `handoffsToday` instead.
-   */
+  /** Applications sent, or prepared for you to approve, in the last 24 hours: the daily quota. */
   usedToday(): number {
-    return this.preparedSince(`('ready','submitted','unconfirmed','failed')`);
-  }
-
-  /** Jobs handed to you in the last 24 hours. */
-  handoffsToday(): number {
-    return this.preparedSince(`('needs_human')`);
-  }
-
-  private preparedSince(statuses: string): number {
     const row = this.db
-      .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ${statuses} AND COALESCE(submitted_at, prepared_at) >= ?`)
+      .prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('ready','submitted','unconfirmed') AND COALESCE(submitted_at, prepared_at) >= ?")
       .get(daysAgo(1)) as { n: number };
     return row.n;
+  }
+
+  /** Jobs that passed screening and wait their turn, best fit first. */
+  screened(minFit: number): JobRow[] {
+    return this.byStatus("matched").filter((r) => r.reason?.startsWith("screened") && (r.fit ?? 0) >= minFit);
   }
 
   companyCount30d(company: string): number {
@@ -425,7 +446,7 @@ export class Ledger {
   /** Rows for exclusion evidence: title and company survive slimming, so old decisions still count. */
   decided(): { title: string; company: string; status: JobStatus; reason: string | null }[] {
     return this.db
-      .prepare(`SELECT title, company, status, reason FROM jobs WHERE reason LIKE 'screened:%' OR status IN ${ATTEMPTED}`)
+      .prepare(`SELECT title, company, status, reason FROM jobs WHERE reason LIKE 'screened:%' OR status IN ('needs_human','failed') OR status IN ${ATTEMPTED}`)
       .all() as any[];
   }
 
@@ -469,12 +490,42 @@ export class Ledger {
 
   /** Applications that went out, for outcome statistics and for matching replies. */
   sentApplications(sinceDays = 365): SentApplication[] {
-    return this.db
+    const notes = this.db.prepare("SELECT message_id FROM outreach WHERE job_id = ? AND message_id IS NOT NULL");
+    const rows = this.db
       .prepare(
         `SELECT id, company, title, track_id, outcome, submitted_at, email_msg_id, url FROM jobs
          WHERE status IN ('submitted','unconfirmed') AND submitted_at >= ? ORDER BY submitted_at DESC`,
       )
       .all(daysAgo(sinceDays)) as any[];
+    return rows.map(({ email_msg_id, ...r }) => ({ ...r, threads: [email_msg_id, ...notes.all(r.id).map((n: any) => n.message_id)].filter(Boolean) }));
+  }
+
+  // ---------------- outreach ----------------
+
+  outreachDone(jobId: string): void {
+    this.db.prepare("UPDATE jobs SET outreach_at = ? WHERE id = ?").run(now(), jobId);
+  }
+
+  /** Whether this person was ever written to, about any job: nobody gets a second cold email. */
+  wroteTo(email: string): boolean {
+    return Boolean(this.db.prepare("SELECT 1 FROM outreach WHERE email = ?").get(email.toLowerCase()));
+  }
+
+  recordOutreach(o: { jobId: string; email: string; name: string; messageId: string }): void {
+    this.db.prepare("INSERT INTO outreach (email, job_id, name, sent_at, message_id) VALUES (?, ?, ?, ?, ?)").run(o.email.toLowerCase(), o.jobId, o.name, now(), o.messageId);
+  }
+
+  outreachFor(jobId: string): { email: string; name: string; sent_at: string; message_id: string | null }[] {
+    return this.db.prepare("SELECT email, name, sent_at, message_id FROM outreach WHERE job_id = ? ORDER BY sent_at").all(jobId) as any[];
+  }
+
+  /** Whether anyone (or a bounce notice) has answered in a thread about this job. */
+  hasReplyInThread(jobId: string): boolean {
+    return Boolean(this.db.prepare("SELECT 1 FROM emails WHERE job_id = ? AND matched_by = 'thread'").get(jobId));
+  }
+
+  outreachToday(): number {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM outreach WHERE sent_at >= ?").get(daysAgo(1)) as any).n;
   }
 
   // ---------------- tracks ----------------
@@ -531,10 +582,11 @@ export class Ledger {
   }
 
   queryRan(id: number, r: { seen: number; fresh: number; next: number; exhaustAfter: number }): QueryRow["status"] {
-    const q = this.db.prepare("SELECT empty_runs FROM queries WHERE id = ?").get(id) as any;
+    const q = this.db.prepare("SELECT empty_runs, source FROM queries WHERE id = ?").get(id) as any;
     const empty = r.fresh === 0 ? q.empty_runs + 1 : 0;
     // A list read to its end that keeps turning up nothing new has been covered.
-    const exhausted = (r.next === 0 && empty >= r.exhaustAfter) || empty >= r.exhaustAfter * 2;
+    // The job index is searched on this machine and refreshed daily, so its searches never wear out.
+    const exhausted = q.source !== "directory" && ((r.next === 0 && empty >= r.exhaustAfter) || empty >= r.exhaustAfter * 2);
     const status = exhausted ? "exhausted" : "active";
     this.db
       .prepare(

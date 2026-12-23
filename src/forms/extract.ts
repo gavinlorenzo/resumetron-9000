@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 
-type FieldKind =
+export type FieldKind =
   | "text" | "email" | "tel" | "url" | "number" | "date" | "textarea"
   | "select" | "radio" | "checkbox" | "checkbox-group" | "file" | "combobox"
   /** A search-and-pick input (Workday's prompts): type, then choose from what the site offers. */
@@ -46,7 +46,22 @@ export async function extractFields(page: Page): Promise<FormField[]> {
     };
     const container = (el: Element) =>
       el.closest("[data-automation-id^='formField-'],.application-question,.field,.form-group,.form-field,[class*='question'],[class*='Field'],[class*='field'],fieldset,li");
+    // Ashby and Lever wrap each question in an entry whose title is not tied to the control.
+    const entryOf = (el: Element) => el.closest(".ashby-application-form-field-entry,fieldset[class*='ashby-application-form'],.application-question");
+    const entryTitle = (el: Element) => entryOf(el)?.querySelector(".ashby-application-form-question-title,.application-label .text,.application-label") ?? null;
+    /** Text of the nearest wrapper that says something and holds no other question. */
+    const nearbyText = (el: Element): string => {
+      const name = (el as HTMLInputElement).name;
+      for (let p = el.parentElement, d = 0; p && d < 6; p = p.parentElement, d++) {
+        if ([...p.querySelectorAll<HTMLInputElement>("input:not([type=hidden]),select,textarea")].some((x) => x !== el && x.name !== name)) return "";
+        const t = textOf(p);
+        if (t) return t.slice(0, 300);
+      }
+      return "";
+    };
     const questionLabel = (el: Element): string => {
+      const titled = textOf(entryTitle(el));
+      if (titled) return titled;
       // Workday wraps each question in formField-*, whose <label> is the question; its controls'
       // own aria-labels add the current value ("Country United States of America Required").
       const wd = el.closest('[data-automation-id^="formField-"]');
@@ -78,9 +93,11 @@ export async function extractFields(page: Page): Promise<FormField[]> {
         const t = textOf(prev);
         if (t && t.length <= 120) return t;
       }
-      return input.placeholder || input.name || "";
+      return nearbyText(el) || input.placeholder || input.name || "";
     };
     const groupLabel = (el: Element): string => {
+      const titled = textOf(entryTitle(el));
+      if (titled) return titled;
       const wd = el.closest('[data-automation-id^="formField-"]');
       if (wd) {
         const t = textOf(wd.querySelector("legend,label"));
@@ -111,11 +128,12 @@ export async function extractFields(page: Page): Promise<FormField[]> {
       return (
         (el as HTMLInputElement).required ||
         el.getAttribute("aria-required") === "true" ||
-        /[*✱]/.test(rawLabel) ||
+        /[*✱]|\(required\)/i.test(rawLabel) ||
+        Boolean(entryTitle(el)?.matches("[class*='_required_']")) ||
         Boolean(c?.querySelector(".required,[aria-required='true']"))
       );
     };
-    const clean = (s: string) => s.replace(/[*✱]/g, " ").replace(/\s+/g, " ").trim();
+    const clean = (s: string) => s.replace(/[*✱]|\((required|optional)\)/gi, " ").replace(/\s+/g, " ").trim();
 
     // Choose the form holding the application: prefer one with a file input, then the largest.
     const forms = [...document.querySelectorAll("form")];
@@ -134,6 +152,8 @@ export async function extractFields(page: Page): Promise<FormField[]> {
       if (el.tagName === "INPUT" && ["hidden", "submit", "button", "reset", "image", "search"].includes(type)) continue;
       if (input.disabled) continue;
 
+      if (el.closest("[class*='autofill']")) continue; // "upload a resume to fill this form": values must come from you
+
       if (type === "file") {
         // Upload buttons say "Attach"; the field's own heading says what to attach.
         const c = container(el);
@@ -141,10 +161,20 @@ export async function extractFields(page: Page): Promise<FormField[]> {
         out.push({ rtId: tag(el), kind: "file", label: clean(raw), required: requiredOf(el, raw), options: [] });
         continue;
       }
+      // Ashby's Yes/No questions are two buttons over a hidden checkbox.
+      const pair = type === "checkbox" ? [...(el.parentElement?.querySelectorAll("button[data-option]") ?? [])] : [];
+      if (pair.length) {
+        const raw = questionLabel(el);
+        const optionIds = Object.fromEntries(pair.map((b) => [textOf(b), tag(b)]));
+        out.push({ rtId: tag(el), kind: "radio", label: clean(raw), required: requiredOf(el, raw), options: Object.keys(optionIds), optionIds });
+        continue;
+      }
       if (type === "radio" || type === "checkbox") {
         const host = el.closest("label") ?? el.parentElement ?? el;
         if (!visible(el) && !visible(host)) continue;
-        const name = input.name || tag(el);
+        // Ashby names each box in a group separately; the question they share is the group.
+        const group = type === "checkbox" && el.closest("fieldset[class*='ashby-application-form']");
+        const name = group ? tag(group) : input.name || tag(el);
         const key = `${type}:${name}`;
         let g = groups.get(key);
         if (!g) {

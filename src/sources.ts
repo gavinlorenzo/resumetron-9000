@@ -1,15 +1,17 @@
 import type { Config } from "./config.ts";
-import type { Job } from "./schema.ts";
+import { Directory } from "./directory.ts";
+import type { Home } from "./places.ts";
+import type { Goal, Job } from "./schema.ts";
 import { type Liveness, checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
 import { createLookup } from "./lookup.ts";
-import { decodeEntities, fetchJson, htmlToText, shortHash } from "./util.ts";
+import { canonicalUrl, decodeEntities, fetchJson, htmlToText, shortHash } from "./util.ts";
 
 // Job sources are official public APIs only. LinkedIn and Indeed are deliberately absent:
 // their terms forbid automated applying and accounts that do it get banned.
 
 export type Ats = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable" | "recruitee" | "workday";
-export type SearchSource = "usajobs" | "adzuna" | "himalayas" | "remotive";
+export type SearchSource = "directory" | "usajobs" | "adzuna" | "himalayas";
 
 /** Everything the campaign needs from the outside world. Swappable in tests. */
 export interface SourceSet {
@@ -23,13 +25,15 @@ export interface SourceSet {
   lookup?(company: string, title: string): Promise<string[]>;
   /** One page of keyword results. `more` is false once the result list has been read to its end. */
   search(source: SearchSource, query: string, location: string, page: number): Promise<{ jobs: Job[]; more: boolean }>;
+  /** The employer's own posting for a job an aggregator listed, from the job index. */
+  employerPosting?(company: string, title: string): Promise<Job | null>;
   /** Finds a company's job board by guessing its token on each ATS that can be probed. */
   findBoard(company: string): Promise<{ ats: Ats; token: string } | null>;
   /** Whether a posting is still open. Optional: without it, every job is assumed open. */
   alive?(job: Job): Promise<Liveness>;
 }
 
-const isRemote = (...xs: (string | undefined)[]) => xs.some((x) => x && /remote|anywhere|distributed/i.test(x));
+const isRemote = (...xs: (string | undefined)[]) => xs.some((x) => x && /remote|anywhere|distributed|worldwide/i.test(x));
 
 /** Builds a job with its id, and cleans the description before anything reads it. */
 const job = (j: Omit<Job, "id" | "description"> & { description?: string; html?: string }): Job => {
@@ -40,45 +44,47 @@ const job = (j: Omit<Job, "id" | "description"> & { description?: string; html?:
 
 // ---------------- company boards ----------------
 
+const greenhouseJob = (token: string, j: any, name?: string): Job =>
+  job({
+    source: "greenhouse",
+    company: name ?? j.company_name ?? token,
+    title: j.title,
+    location: j.location?.name ?? "",
+    remote: isRemote(j.location?.name, j.title),
+    url: j.absolute_url,
+    // The hosted form works for every board, even when absolute_url is a company site.
+    applyUrl: `https://job-boards.greenhouse.io/embed/job_app?for=${encodeURIComponent(token)}&token=${j.id}`,
+    html: j.content ?? "",
+    postedAt: j.first_published ?? j.updated_at,
+    autoApplicable: true,
+  });
+
 async function greenhouse(token: string, name?: string): Promise<Job[]> {
   const data = await fetchJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs?content=true`);
-  return (data.jobs ?? []).map((j: any) =>
-    job({
-      source: "greenhouse",
-      company: name ?? j.company_name ?? token,
-      title: j.title,
-      location: j.location?.name ?? "",
-      remote: isRemote(j.location?.name, j.title),
-      url: j.absolute_url,
-      // The hosted form works for every board, even when absolute_url is a company site.
-      applyUrl: `https://job-boards.greenhouse.io/embed/job_app?for=${encodeURIComponent(token)}&token=${j.id}`,
-      html: j.content ?? "",
-      postedAt: j.first_published ?? j.updated_at,
-      autoApplicable: true,
-    }),
-  );
+  return (data.jobs ?? []).map((j: any) => greenhouseJob(token, j, name));
 }
+
+const leverJob = (site: string, j: any, name?: string): Job =>
+  job({
+    source: "lever",
+    company: name ?? site,
+    title: j.text,
+    location: j.categories?.location ?? "",
+    remote: j.workplaceType === "remote" || isRemote(j.categories?.location),
+    url: j.hostedUrl,
+    applyUrl: j.applyUrl ?? `${j.hostedUrl}/apply`,
+    html: [j.description ?? j.descriptionPlain, ...(j.lists ?? []).map((l: any) => `<h3>${l.text}</h3>${l.content ?? ""}`), j.additional ?? j.additionalPlain]
+      .filter(Boolean)
+      .join("<br>"),
+    postedAt: j.createdAt ? new Date(j.createdAt).toISOString() : undefined,
+    salaryMin: j.salaryRange?.min,
+    salaryMax: j.salaryRange?.max,
+    autoApplicable: true,
+  });
 
 async function lever(site: string, name?: string): Promise<Job[]> {
   const data = await fetchJson(`https://api.lever.co/v0/postings/${encodeURIComponent(site)}?mode=json`);
-  return (data ?? []).map((j: any) =>
-    job({
-      source: "lever",
-      company: name ?? site,
-      title: j.text,
-      location: j.categories?.location ?? "",
-      remote: j.workplaceType === "remote" || isRemote(j.categories?.location),
-      url: j.hostedUrl,
-      applyUrl: j.applyUrl ?? `${j.hostedUrl}/apply`,
-      html: [j.description ?? j.descriptionPlain, ...(j.lists ?? []).map((l: any) => `<h3>${l.text}</h3>${l.content ?? ""}`), j.additional ?? j.additionalPlain]
-        .filter(Boolean)
-        .join("<br>"),
-      postedAt: j.createdAt ? new Date(j.createdAt).toISOString() : undefined,
-      salaryMin: j.salaryRange?.min,
-      salaryMax: j.salaryRange?.max,
-      autoApplicable: true,
-    }),
-  );
+  return (data ?? []).map((j: any) => leverJob(site, j, name));
 }
 
 async function ashby(board: string, name?: string): Promise<Job[]> {
@@ -100,6 +106,35 @@ async function ashby(board: string, name?: string): Promise<Job[]> {
         autoApplicable: true,
       }),
     );
+}
+
+/**
+ * The employer's name as its own posting page titles it, since the job index and these systems'
+ * APIs give only a short code: Lever writes "Acme - Analyst", Ashby "Analyst @ Acme", Workday "Acme Careers".
+ */
+async function employerName(url: string, title: string, code: string): Promise<string> {
+  const html = await fetch(url, { headers: { "User-Agent": "resumetron-9000" }, signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.text() : ""), () => "");
+  const page = decodeEntities(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? "").trim();
+  const name = page.includes(" @ ") ? page.split(" @ ").pop()! : page.endsWith(title) ? page.slice(0, -title.length).replace(/\s*-\s*$/, "") : "";
+  return name.trim() || code;
+}
+
+/** One opening from the job index, read from the employer's hiring system. Null once it's gone. */
+async function readOpening(url: string, code: string, title: string): Promise<Job | null> {
+  const u = new URL(url);
+  const board = boardFromUrl(url);
+  const id = u.searchParams.get("gh_jid") ?? u.pathname.match(/\/jobs\/(\d+)/)?.[1];
+  if (id && (!board || board.ats === "greenhouse")) {
+    const token = board?.token ?? code;
+    return greenhouseJob(token, await fetchJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs/${id}`));
+  }
+  if (board?.ats === "lever") {
+    const posting = u.pathname.split("/").filter(Boolean)[1];
+    return leverJob(board.token, await fetchJson(`https://api.lever.co/v0/postings/${encodeURIComponent(board.token)}/${posting}`), await employerName(url, title, code));
+  }
+  if (board?.ats === "ashby") return (await ashby(board.token, await employerName(url, title, code))).find((j) => canonicalUrl(j.url) === canonicalUrl(url)) ?? null;
+  if (board?.ats === "workday") return workdayPosting(url, code);
+  return null;
 }
 
 /** "$207K - $285K" or "$95,000 – $120,000" -> annual USD bounds. Anything else is left unknown. */
@@ -441,30 +476,18 @@ async function himalayas(query: string, page: number): Promise<Page> {
   return { jobs, more: (data.offset ?? 0) + jobs.length < (data.totalCount ?? 0) };
 }
 
-async function remotive(query: string): Promise<Page> {
-  const data = await fetchJson(`https://remotive.com/api/remote-jobs?${new URLSearchParams({ search: query, limit: "100" })}`);
-  const jobs = (data.jobs ?? []).map((j: any) => {
-    const where: string = j.candidate_required_location ?? "";
-    const anywhere = !where || /worldwide|anywhere/i.test(where);
-    return job({
-      source: "remotive",
-      company: j.company_name,
-      title: j.title,
-      location: where ? `Remote (${where})` : "Remote",
-      remote: true,
-      remoteRegions: anywhere ? [] : where.split(/,\s*/),
-      url: j.url,
-      applyUrl: j.url,
-      html: j.description ?? "",
-      postedAt: j.publication_date,
-      autoApplicable: false,
-    });
-  });
-  return { jobs, more: false }; // one result list, no paging
-}
+const OPENINGS_PER_PAGE = 10;
 
-export function liveSources(cfg: Config): SourceSet {
+/** Live sources for one campaign. `cacheDir` holds the day's copy of the job index. */
+export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDir: string; log: (s: string) => void }): SourceSet {
+  const directory = cfg.sources.directory
+    ? new Directory({ dir: camp.cacheDir, goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays, log: camp.log })
+    : undefined;
   return {
+    async employerPosting(company, title) {
+      const hit = await directory?.find(company, title);
+      return hit ? readOpening(hit[3], hit[0], hit[1]).catch(() => null) : null;
+    },
     alive: checkLiveness,
     sweep: (ats, token, company, keep) => BOARDS[ats](token, company, keep),
     posting: singlePosting,
@@ -474,16 +497,19 @@ export function liveSources(cfg: Config): SourceSet {
       return (await res.text()).slice(0, 2_000_000);
     },
     lookup: cfg.sources.lookup ? createLookup(cfg.sources.lookup) : undefined,
-    search(source, query, location, page) {
+    async search(source, query, location, page) {
       switch (source) {
+        case "directory": {
+          const found = await directory!.search(query, OPENINGS_PER_PAGE);
+          const jobs = await Promise.all(found.openings.map((o) => readOpening(o[3], o[0], o[1]).catch(() => null)));
+          return { jobs: jobs.filter((j) => j !== null), more: found.more };
+        }
         case "usajobs":
           return usajobs(cfg.sources.usajobs!, query, location, page);
         case "adzuna":
           return adzuna(cfg.sources.adzuna!, query, location, page);
         case "himalayas":
           return himalayas(query, page);
-        case "remotive":
-          return remotive(query);
       }
     },
     async findBoard(company) {
@@ -500,12 +526,15 @@ export function liveSources(cfg: Config): SourceSet {
   };
 }
 
+/** Sources that search by place. The others are already limited to places the seeker can work. */
+export const searchesByPlace = (source: SearchSource) => source === "usajobs" || source === "adzuna";
+
 /** The keyword sources usable with this config and goal. */
 export function searchSources(cfg: Config, remoteOk: boolean): SearchSource[] {
   const out: SearchSource[] = [];
+  if (cfg.sources.directory) out.push("directory");
   if (cfg.sources.usajobs) out.push("usajobs");
   if (cfg.sources.adzuna) out.push("adzuna");
   if (remoteOk && cfg.sources.himalayas) out.push("himalayas");
-  if (remoteOk && cfg.sources.remotive) out.push("remotive");
   return out;
 }

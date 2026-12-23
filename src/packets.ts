@@ -1,0 +1,49 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { FieldKind } from "./forms/extract.ts";
+import type { AnswerSource } from "./forms/resolve.ts";
+import type { Job } from "./schema.ts";
+import { safeFileName } from "./util.ts";
+
+// One folder per application: the documents, the posting, and every form answer with its source.
+
+export interface Packet {
+  dir: string;
+  resumePath: string;
+  resumeText: string;
+  coverPath?: string;
+  coverText?: string;
+}
+
+export const packetDir = (applications: string, job: Pick<Job, "company" | "id">) => join(applications, `${safeFileName(job.company)}-${job.id}`);
+
+/** One form field as saved in a packet's fields.json. */
+export type FieldRecord = { label: string; kind: FieldKind; required: boolean; options?: string[] } & (
+  | { status: "fill"; source: AnswerSource; value: string | string[] }
+  | { status: "skip" | "needs_human" | "draft"; reason: string }
+);
+
+/** A packet's fields.json: the documents' text as sent and every field's answer. */
+export interface FieldsFile {
+  resumeText: string;
+  coverText?: string;
+  fields: FieldRecord[];
+}
+
+export function readFields(dir: string): FieldsFile | undefined {
+  const path = join(dir, "fields.json");
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as FieldsFile) : undefined;
+}
+
+export const writeFieldsFile = (dir: string, file: FieldsFile) => writeFileSync(join(dir, "fields.json"), JSON.stringify(file, null, 2));
+
+export const resumePathIn = (dir: string, contactName: string) => join(dir, `${safeFileName(contactName)}_Resume.pdf`);
+
+/** The documents already prepared in a folder, or undefined when its resume hasn't been written yet. */
+export function packetIn(dir: string, contactName: string): Packet | undefined {
+  const resumePath = resumePathIn(dir, contactName);
+  if (!existsSync(resumePath)) return undefined;
+  const coverPath = join(dir, `${safeFileName(contactName)}_Cover_Letter.pdf`);
+  const saved = readFields(dir);
+  return { dir, resumePath, resumeText: saved?.resumeText ?? "", coverPath: existsSync(coverPath) ? coverPath : undefined, coverText: saved?.coverText };
+}
