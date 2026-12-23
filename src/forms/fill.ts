@@ -7,6 +7,7 @@ const el = (page: Page, id: string) => page.locator(`[data-rt-id="${id}"]`);
 /** Writes resolved values into the form. Returns labels that could not be filled. */
 export async function fillForm(page: Page, resolutions: Resolution[]): Promise<string[]> {
   const failed: string[] = [];
+  const uploads = watchUploads(page);
   for (const r of resolutions) {
     if (r.status !== "fill") continue;
     const f = r.field;
@@ -59,7 +60,29 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
       failed.push(f.label);
     }
   }
+  const file = resolutions.find((r) => r.status === "fill" && r.field.kind === "file");
+  if (!(await uploads.done(file ? 60_000 : 0)) && file) failed.push(`${file.field.label}: the upload didn't finish`);
   return failed;
+}
+
+/** Follows what the page sends while it is being filled: most sites upload a file as soon as it is chosen. */
+function watchUploads(page: Page) {
+  const open = new Set<Request>();
+  const start = (r: Request) => void (/^(POST|PUT)$/.test(r.method()) && ["fetch", "xhr"].includes(r.resourceType()) && open.add(r));
+  const end = (r: Request) => void open.delete(r);
+  page.on("request", start).on("requestfinished", end).on("requestfailed", end);
+  return {
+    /** Waits until nothing has been on its way for a second; false when that takes longer than `ms`. */
+    async done(ms: number): Promise<boolean> {
+      const until = Date.now() + ms;
+      for (let quiet = 0; ms && quiet < 4 && Date.now() < until; ) {
+        await page.waitForTimeout(250);
+        quiet = open.size ? 0 : quiet + 1;
+      }
+      page.off("request", start).off("requestfinished", end).off("requestfailed", end);
+      return open.size === 0;
+    },
+  };
 }
 
 /**

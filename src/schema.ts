@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { STATES, fullState } from "./places.ts";
+
+const STATE_NAMES = new Set(Object.values(STATES).map((s) => s.toLowerCase()));
 
 // ---- CV pool: everything you've ever done. Also the shape of a composed resume. ----
 
@@ -63,17 +66,23 @@ export const Section = z.discriminatedUnion("type", [
   z.object({ ...sectionBase, type: z.literal("inline"), entries: z.array(InlineEntry) }),
 ]);
 
-export const Contact = z.object({
-  name: z.string(),
-  phone: z.string().optional(),
-  email: z.string().optional(),
-  links: z.array(z.string()).default([]),
-  address: z.string().optional(),
-  city: z.string().optional(),
-  state: z.string().optional(),
-  zip: z.string().optional(),
-  country: z.string().optional(),
-});
+/** Text that may be missing. An empty string is missing too. */
+const maybe = z.string().nullish().transform((s) => s?.trim() || undefined);
+
+export const Contact = z
+  .object({
+    name: z.string(),
+    phone: maybe,
+    email: maybe,
+    links: z.array(z.string()).default([]).transform((l) => l.filter((x) => x.trim())),
+    address: maybe,
+    city: maybe,
+    state: maybe,
+    zip: maybe,
+    country: maybe,
+  })
+  // US resumes rarely name the country; a US state does.
+  .transform((c) => ({ ...c, country: c.country ?? (c.state && STATE_NAMES.has(fullState(c.state)!.toLowerCase()) ? "United States" : undefined) }));
 
 export const Pool = z.object({
   contact: Contact,

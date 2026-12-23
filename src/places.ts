@@ -19,7 +19,7 @@ export const fullState = (s?: string) => (s ? (STATES[s.trim().toUpperCase()] ??
 const ABROAD =
   /\b(canada|mexico|brazil|argentina|colombia|chile|peru|costa rica|latam|latin america|united kingdom|uk|england|scotland|ireland|france|germany|spain|portugal|italy|netherlands|belgium|switzerland|austria|sweden|norway|denmark|finland|poland|romania|ukraine|greece|turkey|czech(ia| republic)|hungary|bulgaria|serbia|croatia|estonia|latvia|lithuania|israel|egypt|nigeria|kenya|south africa|morocco|uae|united arab emirates|dubai|saudi arabia|qatar|india|pakistan|bangladesh|sri lanka|nepal|china|hong kong|taiwan|japan|korea|singapore|malaysia|indonesia|thailand|vietnam|philippines|australia|new zealand|europe|eu|emea|apac|asia|africa|ontario|quebec|british columbia|alberta|toronto|vancouver|london|berlin|paris|bangalore|bengaluru|hyderabad|mumbai|pune|chennai|manila|sydney|melbourne)\b/i;
 const HERE = /\b(united states|usa|us|u\.s\.?(a\.?)?|america|americas|north america|nationwide|anywhere|worldwide|global(ly)?)\b/i;
-const isUs = (country?: string) => /^(united states( of america)?|usa|us|u\.?s\.?a?\.?|america)$/i.test(country?.trim() ?? "United States");
+const isUs = (country?: string) => /^(united states( of america)?|usa|us|u\.?s\.?a?\.?|america)$/i.test(country?.trim() || "United States");
 
 /** Whether a question names other countries and not the one the applicant lives in. */
 export function onlyAbroad(question: string, home: string): boolean {

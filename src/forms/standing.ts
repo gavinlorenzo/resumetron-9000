@@ -1,5 +1,6 @@
 import { onlyAbroad } from "../places.ts";
 import type { AnswerBank } from "../schema.ts";
+import type { FormField } from "./extract.ts";
 
 // Your standing answers, applied to a form's wording. A pattern in answers.yaml says which
 // question it is about; it can't say which way round a form asks it ("Do you need sponsorship?"
@@ -45,9 +46,20 @@ const LEGAL = /\bsponsor|\b(work|employ)|\b(18|eighteen)\b|\blegal/i;
 const ASKS_CONSENT = /\bdo you (hereby )?(agree|consent|acknowledge|accept|understand)\b/i;
 const QUESTION = /^(do|does|did|have|has|are|is|can|could|would|will|what|which|when|where|who|how)\b/i;
 
+/** Whether a question wants a yes or no, from its options or, in a text box, from how it is asked. */
+function wantsYesNo(label: string, options: string[]): boolean {
+  if (options.length) return options.some((o) => /^\W*(yes|no|true|false|i (agree|accept|acknowledge|consent|understand|confirm)|agree|accept)\b/i.test(o));
+  const all = sentences(label);
+  const asked = all.filter((x) => /\?\W*$/.test(x)).pop() ?? all.join(" ");
+  return /(^\W*|[,:;] *|\b(whether|if) )(do|does|did|have|has|are|is|can|could|would|will)\b/i.test(asked) && !/\b(what|which|where|when|who|how|list|specify|describe|name)\b/i.test(asked);
+}
+
 function legalFact(label: string, bank: Entry[], home: string): Standing | undefined {
-  const q = sentences(label).filter((x) => LEGAL.test(x)).join(" ");
-  if (/\b(authori[sz]|eligible|entitled|legal|lawful|permit|sponsor)/i.test(q) && onlyAbroad(q, home)) return { unclear: "working in another country" };
+  const legal = sentences(label).filter((x) => LEGAL.test(x));
+  // The sentence that asks counts, not the introduction before it.
+  const asking = legal.filter((x) => /\?\W*$/.test(x));
+  const q = (asking.length ? asking : legal).join(" ");
+  if (/\b(authori[sz]|eligible|entitled|legal|lawful|permit|sponsor)/i.test(q) && onlyAbroad(label, home)) return { unclear: "working in another country" };
   const needs = () => factFrom(bank, "Will you now or in the future require sponsorship for employment visa status?");
   const allowed = () => factFrom(bank, "Are you legally authorized to work in the United States?");
   if (/\bsponsor/i.test(q)) {
@@ -72,7 +84,8 @@ function legalFact(label: string, bank: Entry[], home: string): Standing | undef
 }
 
 /** What your answers.yaml says to this question, or undefined when it says nothing about it. */
-export function standingAnswer(question: string, bank: Entry[], exact: string, home = "United States"): Standing | undefined {
+export function standingAnswer(field: Pick<FormField, "label" | "kind" | "options">, bank: Entry[], exact: string, home = "United States"): Standing | undefined {
+  const question = field.label;
   const own = bank.find((a) => a.match === exact);
   if (own) return own;
   const isConsent = (a: Entry) => patternIn(a.match, "I acknowledge and agree to the privacy policy and terms");
@@ -81,13 +94,15 @@ export function standingAnswer(question: string, bank: Entry[], exact: string, h
     const consent = bank.find((a) => patternIn(a.match, question) && isConsent(a));
     return consent && !ABOUT_ME.test(question) ? consent : undefined;
   }
-  const fact = legalFact(question, bank, home);
+  const yesNoAsked = field.kind === "checkbox" || wantsYesNo(question, field.options);
+  const fact = yesNoAsked ? legalFact(question, bank, home) : undefined;
   if (fact) return fact;
   if (NARRATIVE.test(question)) return undefined;
   // "Do you have any signed agreements?" isn't a request to agree to something.
   const entries = QUESTION.test(question) && !ASKS_CONSENT.test(question) ? bank.filter((a) => !isConsent(a)) : bank;
   // The question itself comes first; what follows it is explanation.
   const hit = [sentences(question)[0] ?? "", question].map((part) => entries.find((a) => patternIn(a.match, part))).find(Boolean);
+  if (hit && yesNo(hit.answer) !== undefined && !yesNoAsked) return undefined;
   if (hit && yesNo(hit.answer) !== undefined && NOT.test(question)) return { unclear: "the way this is asked" };
   // "Are you able to work weekends?" is not the work authorization question.
   if (hit && yesNo(hit.answer) !== undefined && patternIn(hit.match, "Are you legally authorized to work in the United States?")) return undefined;

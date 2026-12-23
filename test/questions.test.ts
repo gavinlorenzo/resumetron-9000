@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { BrowserHost } from "../src/browser.ts";
 import { extractFields } from "../src/forms/extract.ts";
 import { fillForm } from "../src/forms/fill.ts";
@@ -42,4 +43,20 @@ test("a multiple-choice answer from the model needs a quote that is really in yo
   const r = await resolveFields(fields, { ...inputs, bank: { answers: [] }, llm });
   assert.deepEqual(r.map((x) => x.status), ["fill", "needs_human", "needs_human", "needs_human"]);
   assert.doesNotMatch(asked.join(), /weekends|over 18/, "promises and personal questions never reach the model");
+});
+
+test("the form waits for the resume to finish uploading", async () => {
+  const page = await browser.newPage();
+  let uploaded = false;
+  await page.route("http://upload.test/**", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: `<label>Resume <input type="file" onchange="fetch('/up', { method: 'POST', body: 'x' })"></label>` });
+    await new Promise((done) => setTimeout(done, 1500));
+    uploaded = true;
+    await route.fulfill({ body: "ok" });
+  });
+  await page.goto("http://upload.test/");
+  const fields = await extractFields(page);
+  const file = fileURLToPath(new URL("./fixtures/questions.html", import.meta.url));
+  assert.deepEqual(await fillForm(page, [{ field: fields[0], status: "fill", value: file, source: "file" }]), []);
+  assert.ok(uploaded);
 });

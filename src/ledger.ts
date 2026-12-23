@@ -147,7 +147,7 @@ const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
   unconfirmed: ["submitted", "needs_human", "failed"],
   failed: ["matched", "ready", "needs_human", "submitted", "unconfirmed", "skipped"],
   submitted: [],
-  skipped: ["ready", "needs_human"],
+  skipped: ["ready", "needs_human", "submitted", "unconfirmed", "failed"],
   rejected: [],
 };
 
@@ -420,6 +420,11 @@ export class Ledger {
          WHERE id = ?`,
       )
       .run(status, fields.fit ?? null, fields.reason ?? null, fields.packet_dir ?? null, t, fields.screened ? t : null, status, t, status, t, id);
+  }
+
+  /** Recorded before anything is sent, so a crash right after can't lead to a second application. */
+  sending(id: string, packetDir: string): void {
+    this.setStatus(id, "unconfirmed", { reason: "it was being sent when Resumetron stopped, so it may have arrived", packet_dir: packetDir, force: true });
   }
 
   /** Applications sent, or prepared for you to approve, in the last 24 hours: the daily quota. */

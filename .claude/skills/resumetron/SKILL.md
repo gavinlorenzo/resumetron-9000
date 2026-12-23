@@ -28,7 +28,7 @@ npm install -g https://github.com/gavinlorenzo/resumetron-9000/releases/latest/d
 
 **2. Read their resume.** Ask for it, plus anything else they have: an old resume, a LinkedIn PDF, notes. PDF, Word and text files all work. Run `resumetron init <files>`. It creates the workspace in `~/.resumetron`, uses the AI subscription or API key it finds on the computer, and builds `pool.yaml`.
 
-Read `pool.yaml` and tell them in two or three sentences what you see in it and what you think they're a strong candidate for. Ask about the one or two biggest holes, such as a job with no detail or a missing degree date. Check that the contact section has their street address, city, state and ZIP code, because many forms require them. Improve the rest later.
+Read `pool.yaml` and tell them in two or three sentences what you see in it and what you think they're a strong candidate for. Ask about the one or two biggest holes, such as a job with no detail or a missing degree date. Check that the contact section has their street address, city, state, ZIP code and country, because many forms require them; `resumetron doctor` names what is missing. Improve the rest later.
 
 **3. Ask what they want.** One message is enough for most people:
 
@@ -87,7 +87,7 @@ answers:
 
 Set in `eligibility` only what they told you, and leave the rest null. For each employer they named, find the careers page and run `resumetron boards --add <url> --name "<employer>"`.
 
-**5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes, so use the time to talk about their experience and add what you learn to the pool. When it finishes, pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and read them the answers it filled in (`resumetron show <id>`). Ask: "Would you be happy if I sent this?" Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF.
+**5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes, so use the time to talk about their experience and add what you learn to the pool. When it finishes, pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and read them the answers it filled in (`resumetron show <id>`). Ask: "Would you be happy if I sent this?" If the run says the page is far from full, their pool is thin: ask about the jobs with the fewest bullets and add what they tell you. Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF.
 
 **6. Turn it on.** Recommend automatic sending and a schedule once they like what they see. Set `submit: auto` in `config.yaml` and run `resumetron schedule install --every 6`. If they'd rather approve each one, leave `submit: review` and go through the queue together.
 

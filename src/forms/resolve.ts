@@ -159,7 +159,9 @@ export function degreeLevel(degree?: string): string | undefined {
 
 /** "Bachelor of Science in Cybersecurity" -> "Cybersecurity". */
 export const fieldOfStudy = (degree?: string) =>
-  (degree?.match(/\bin ([^,(]+)/i) ?? degree?.match(/\bof (?!(?:arts|science|fine arts|applied science)\b)([^,(]+)/i))?.[1].trim();
+  (degree?.match(/\bin ([^,(]+)/i) ?? degree?.match(/\bof (?!(?:arts|science|fine arts|applied science)\b)([^,(]+)/i) ??
+    // "B.A. Communication"
+    degree?.match(/^(?:[BM]\.?\s?[AS]c?\.?|BBA|MBA|BFA|MFA|Ph\.?D\.?|(?:Bachelor|Master|Associate)(?:'s|s)?(?: degree)?),?\s+(?!of\b|in\b|degree\b)([^,(]+)/i))?.[1].trim();
 
 const MONTHS = "January February March April May June July August September October November December".split(" ");
 
@@ -240,7 +242,7 @@ const MEANINGS: [string, RegExp][] = [
   // Language levels. Anchored, so "Native Hawaiian" in a race list is never read as a level.
   ["native speaker", /^(native|bilingual|mother tongue|first language)\b(?! (hawaiian|american|alaska))/],
   ["advanced", /^(advanced|professional( working)?( proficiency)?|proficient)$/],
-  ["decline", /\bprefer not\b|\bdecline\b|\b(don t|do not) wish\b|\bchoose not\b|\brather not\b|\bnot to (say|answer|disclose|self identify)\b/],
+  ["decline", /\bprefer not\b|\bdecline\b|\b(don t|do not) (wish|want)\b|\bchoose not\b|\brather not\b|\bnot to (say|answer|disclose|self identify)\b/],
 ];
 const meaningOf = (s: string) => {
   const n = normalize(s);
@@ -396,7 +398,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
       out.push(settle(f, fact, "identity"));
       continue;
     }
-    const standing = standingAnswer(label, inp.bank.answers, exactMatch(label), inp.pool.contact.country);
+    const standing = standingAnswer(f, inp.bank.answers, exactMatch(label), inp.pool.contact.country);
     if (standing && "unclear" in standing) {
       out.push(missing(f, `not sure which way this asks about ${standing.unclear}`));
       continue;

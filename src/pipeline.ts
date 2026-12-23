@@ -102,7 +102,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const runNo = Number(ledger.meta("runs") ?? 0) + 1;
   ledger.setMeta("runs", String(runNo));
 
-  await readMail(ctx);
+  await readMail(ctx, r.dryRun);
   try {
     const memo = await maybeReview({ cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, root: ctx.ws.root, log });
     if (memo) log(`Strategy memo: ${memo}`);
@@ -128,9 +128,9 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
 }
 
 /** Reads employers' replies, so the strategy works from real results. */
-async function readMail(ctx: Ctx): Promise<void> {
+async function readMail(ctx: Ctx, dryRun: boolean): Promise<void> {
   const { cfg, ledger, log } = ctx;
-  if (!ctx.mailbox) return;
+  if (!ctx.mailbox || dryRun) return; // news of an interview is emailed on
   try {
     const inbox = await syncInbox(ctx.mailbox, ledger, { llm: ctx.llm, limit: cfg.email?.maxPerSync ?? 200, log });
     if (inbox.outcomes.length) log(`Inbox: ${inbox.outcomes.join("; ")}`);
@@ -296,6 +296,12 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
       if (e instanceof BudgetExceededError) {
         log(`Token budget reached: ${e.message}. Stopping this run.`);
         break;
+      }
+      if (ledger.must(p.job.id).status === "unconfirmed") {
+        log(`  unconfirmed: something went wrong while it was being sent (${errorMessage(e)})`);
+        bump("unconfirmed");
+        room--;
+        continue;
       }
       if (await providerDown(ctx.llm)) throw new Outage(e);
       log(`  failed to prepare: ${errorMessage(e)}`);
@@ -580,6 +586,7 @@ async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: bool
   }
   if (!submit) return { status: "ready", detail: `email application drafted to ${msg.to}` };
   if (!ctx.mailbox) return { status: "needs_human", detail: "email is not configured; the draft is in email.txt" };
+  ctx.ledger.sending(job.id, packet.dir);
   const id = await ctx.mailbox.send(msg);
   ctx.ledger.setChannel(job.id, "email", id);
   return { status: "submitted", detail: `emailed to ${msg.to}` };
@@ -664,6 +671,7 @@ export async function processForm(
     if (unresolved.length || failed.length) return { status: "needs_human", detail: needYou(unresolved, failed) };
     if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${resolutions.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review` };
 
+    ctx.ledger.sending(job.id, packet.dir);
     const sent = await submitForm(page);
     await keepProof(page, packet, sent);
     if (sent.outcome === "blocked") return { status: "needs_human", detail: sent.detail };
@@ -756,6 +764,7 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
   if (how === "walk") return { status: "ready", detail: `filled ${pages} Workday pages; it's at Review for you to submit` };
 
   const before = page.url();
+  ctx.ledger.sending(job.id, packet.dir);
   if (!(await pressSubmit(page))) return { status: "needs_human", detail: `reached Review but found no Submit button${handoff}` };
   const sent = await readOutcome(page, before);
   await keepProof(page, packet, sent);

@@ -50,7 +50,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
   writeFieldsFile(row.packet_dir, data);
 }
 
-/** Puts applications whose questions are all answered now back in line. Returns how many. */
+/** Uses the answers you have given since: applications with nothing left open go back in line, the rest keep only their open questions. Returns how many went back. */
 export async function releaseAnswered(ledger: Ledger, pool: Pool, bank: AnswerBank): Promise<number> {
   let n = 0;
   for (const row of ledger.byStatus("needs_human")) {
@@ -60,7 +60,14 @@ export async function releaseAnswered(ledger: Ledger, pool: Pool, bank: AnswerBa
     const fields = data.fields.map((f, i) => ({ rtId: String(i), kind: f.kind, label: f.label, required: f.required, options: f.options ?? [] }));
     const placeholder = join(row.packet_dir, "resume.pdf");
     const again = await resolveFields(fields, { pool, bank, job: ledger.job(row), resumePath: placeholder, coverPath: placeholder, coverText: "-", resumeText: "", saved, draftLater: true });
-    if (again.some((r) => r.status === "needs_human")) continue;
+    if (again.some((r) => r.status === "needs_human")) {
+      const settled = data.fields.map((f, i) => {
+        const r = again[i];
+        return f.status === "needs_human" && r.status === "fill" ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: r.status, source: r.source, value: r.value } : f;
+      });
+      if (settled.some((f, i) => f !== data.fields[i])) writeFieldsFile(row.packet_dir, { ...data, fields: settled });
+      continue;
+    }
     ledger.setStatus(row.id, "matched", { reason: "its questions are answered now" });
     n++;
   }

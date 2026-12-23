@@ -10,6 +10,7 @@ import { metered } from "../src/llm/index.ts";
 import { type Ctx, run } from "../src/pipeline.ts";
 import { type InboundMessage, type OutboundMessage, matchesWaiting } from "../src/email.ts";
 import { verified } from "../src/outreach.ts";
+import { Contact } from "../src/schema.ts";
 import { answerQuestion, openQuestions } from "../src/questions.ts";
 import { Goal, type Job } from "../src/schema.ts";
 import { loadAnswers, workspaceAt, writeYaml } from "../src/workspace.ts";
@@ -370,5 +371,5 @@ test("the rendered resume reads cleanly as text, with ASCII date ranges", async 
   const r = checkReadability(text, pool.contact);
   assert.deepEqual(r.problems, []);
   assert.doesNotMatch(text, /\d{4}\s?[–—]\s?\d{4}/);
-  assert.match(checkReadability("Jane Doe 2019 – 2021 ".repeat(20), { name: "Jane Doe", links: [] }).problems.join(), /typographic dash/);
+  assert.match(checkReadability("Jane Doe 2019 – 2021 ".repeat(20), Contact.parse({ name: "Jane Doe" })).problems.join(), /typographic dash/);
 });

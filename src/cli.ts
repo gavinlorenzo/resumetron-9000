@@ -56,6 +56,16 @@ async function withLedger<T>(fn: (ledger: Ledger) => T | Promise<T>, w = ws()): 
   }
 }
 
+/** Runs a command that opens forms while no scheduled run can touch the same applications. */
+async function alone<T>(fn: () => Promise<T>): Promise<T> {
+  const release = acquireRunLock(ws().root);
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
 /** Loads everything a pipeline command needs and tears it down afterwards. */
 async function withCtx<T>(fn: (ctx: Ctx) => Promise<T>, opts: { needGoal?: boolean } = {}): Promise<T> {
   const w = ws();
@@ -524,7 +534,8 @@ program
   .action((o: { json?: boolean }) => {
     const w = ws();
     const cfg = loadConfig(w);
-    return withLedger((ledger) => {
+    return withLedger(async (ledger) => {
+      if (existsSync(w.pool)) await releaseAnswered(ledger, loadPool(w), loadAnswers(w));
       if (o.json) {
         const brief = (r: JobRow) => ({ id: r.id.slice(0, 8), company: r.company, title: r.title, fit: r.fit, reason: r.reason, url: r.url });
         return log(JSON.stringify({ questions: openQuestions(ledger), ready: ledger.byStatus("ready").map(brief), stopped: ledger.byStatus("needs_human").map(brief) }, null, 2));
@@ -604,7 +615,7 @@ program
   .option("--force", "submit even though it may already have gone out (status submitted or unconfirmed)")
   .option("--create-account", "on a Workday site, register an account for you if signing in fails (uses the password in RESUMETRON_WORKDAY_PASSWORD)")
   .action(async (id: string, o) =>
-    withCtx(async (ctx) => {
+    (o.handoff ? (f: () => Promise<void>) => f() : alone)(() => withCtx(async (ctx) => {
       const row = ctx.ledger.must(id);
       // An unconfirmed submission may well have arrived: sending again risks a duplicate application.
       if (SENT.has(row.status) && !o.force) {
@@ -632,7 +643,7 @@ program
       const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount });
       ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, packet_dir: packet.dir });
       log(`${result.status}: ${result.detail}`);
-    }),
+    })),
   );
 
 program
@@ -644,6 +655,7 @@ program
   .action((id: string | undefined, answer: string | undefined, o) => {
     const w = ws();
     return withLedger(async (ledger) => {
+      await releaseAnswered(ledger, loadPool(w), loadAnswers(w));
       const questions = openQuestions(ledger);
       if (!questions.length) return log("No questions are waiting.");
       if (id) {
@@ -674,7 +686,7 @@ program
   .argument("[ids...]", "jobs to rebuild (default: every application waiting on you)")
   .description("rebuild the resume and cover letter for waiting applications after the pool, goal or answers change, and re-check the form (never submits)")
   .action(async (ids: string[]) =>
-    withCtx(async (ctx) => {
+    alone(() => withCtx(async (ctx) => {
       const rows = ids.length
         ? ids.map((id) => ctx.ledger.must(id))
         : ctx.ledger.byStatus("ready", "needs_human");
@@ -695,7 +707,7 @@ program
           log(`  failed to rebuild: ${errorMessage(e)}`);
         }
       }
-    }),
+    })),
   );
 
 program
@@ -907,7 +919,8 @@ program
     }
     if (existsSync(w.pool) && existsSync(w.goal)) {
       const pool = loadPool(w);
-      check(Boolean(pool.contact.email && pool.contact.phone), "contact email and phone present");
+      const missing = (["phone", "email", "address", "city", "state", "zip", "country"] as const).filter((k) => !pool.contact[k]);
+      check(!missing.length, missing.length ? `contact details forms ask for, missing from the pool: ${missing.join(", ")}` : "contact details");
       log(`\nPool summary:\n${docToText(pool).split("\n").slice(0, 6).join("\n")}...`);
     }
   });

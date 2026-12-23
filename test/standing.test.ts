@@ -42,6 +42,8 @@ test("legal questions are answered the way round they are asked", async () => {
     ["Do you now, or will you in the future, require sponsorship to work in the United States? (Not being a resident will not rule you out)", "No"],
     ["Do you have any signed agreements with a previous employer?", "needs_human"],
     ["Do you agree to our privacy policy?", "Yes"],
+    ["We can't sponsor visas for this role. Do you require sponsorship?", "No"],
+    ["This job is in Germany. Are you legally authorized to work there?", "needs_human"],
   ] as const) assert.equal(await ask(q, "select"), want, q);
 });
 
@@ -80,4 +82,23 @@ test("weekly hours pick the range that holds them, and marketing is declined", a
     { pool: student, bank: { answers }, job: { company: "Acme", title: "Clerk", description: "" } as any, resumePath: "r.pdf", resumeText: "", draftLater: true },
   );
   assert.deepEqual(r.map((x) => (x.status === "fill" ? x.value : x.status)), ["Between 20 and 30", "No", "Yes", "draft", "N/A"]);
+});
+
+test("yes or no goes only where a yes or no is asked for", async () => {
+  assert.equal(await ask("We welcome applicants who are legally authorized to work in these U.S. states: Ohio, Texas, Illinois. Which state are you located in?"), "Illinois");
+  for (const q of ["In which countries are you legally authorized to work?", "If you require sponsorship, please list your current visa type", "What type of visa sponsorship do you require?"]) assert.equal(await ask(q), "needs_human", q);
+  assert.equal(await ask("Do you now or will you ever require sponsorship?"), "No", "a text box that asks yes or no");
+});
+
+test("a resume with no country works, and answers given later leave the queue", async () => {
+  const { Contact } = await import("../src/schema.ts");
+  const c = Contact.parse({ name: "Ana Ruiz", phone: "", email: "a@example.com", links: [""], city: "Columbus", state: "OH", country: "" });
+  assert.equal(c.country, "United States");
+  assert.equal(c.phone, undefined);
+  assert.equal(Contact.parse({ name: "B", state: "Ontario", country: "" }).country, undefined);
+  const r = await resolveFields(
+    [["Country", "text"], ["Are you legally authorized to work in the United States?", "select"]].map(([label, kind]) => ({ rtId: label, kind, label, required: true, options: kind === "select" ? ["Yes", "No"] : [] }) as any),
+    { pool: { ...pool, contact: c }, bank, job: { company: "Acme", title: "Clerk", description: "" } as any, resumePath: "r.pdf", resumeText: "" },
+  );
+  assert.deepEqual(r.map((x) => x.status === "fill" && x.value), ["United States", "Yes"]);
 });
