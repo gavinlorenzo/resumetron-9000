@@ -25,12 +25,18 @@ export type Verdict =
 /** Changes when anything that could settle a question changes. */
 export const applicantKey = (a: Applicant) => shortHash(JSON.stringify([a.bank, a.pool.contact, a.pool.facts, a.goal?.eligibility, a.goal?.minSalary, docToText(a.pool)]));
 
-/** An answers.yaml pattern as words: "authori[sz]ed to work|eligible" -> "authorized to work / eligible". */
-const plain = (pattern: string) =>
-  pattern.replace(/\(\?[:!=<]+[^)]*\)/g, "").replace(/\[sz\]/g, "z").replace(/\\b|\^|\$|\(|\)|\\s[*+]?|\.[*+]/g, " ").replace(/\\(.)/g, "$1").replace(/\|/g, " / ").replace(/\s+/g, " ").trim();
+const EXCEPT = /\(\?!((?:[^()]|\([^()]*\))*)\)/g;
+const words = (pattern: string) =>
+  pattern.replace(/\(\?<?[:!=]/g, "(").replace(/\[sz\]/g, "z").replace(/\\b|\^|\$|\\s[*+?]?|\.[*+]/g, " ").replace(/\\(.)/g, "$1").replace(/[()?*+]/g, "").replace(/\|/g, " / ").replace(/\s+/g, " ").trim();
+
+/** An answers.yaml pattern as words: "^(?!.*drug).*(consent|agree)" is about "consent / agree" and never about "drug". */
+export function topic(pattern: string): { about: string; never?: string } {
+  const never = [...pattern.matchAll(EXCEPT)].map((m) => words(m[1])).filter(Boolean).join(" / ");
+  return { about: words(pattern.replace(EXCEPT, "")), never: never || undefined };
+}
 
 /** Whether an answers.yaml entry is about this question, going by its words alone. */
-export const mentions = (match: string, label: string) => plain(match).split(/ \/ |,/).some((part) => normalize(part) && ` ${normalize(label)}`.includes(` ${normalize(part)}`));
+export const mentions = (match: string, label: string) => topic(match).about.split(/ \/ |,/).some((part) => normalize(part) && ` ${normalize(label)}`.includes(` ${normalize(part)}`));
 
 /** What the applicant has said, one fact a line. */
 export function statements({ pool, bank, goal }: Applicant): string[] {
@@ -39,7 +45,10 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
   const orgs = pool.sections.flatMap((s) => (s.type === "experience" ? s.entries.map((x) => `${x.org} (${x.roles.map((r) => r.dates).join("; ")})`) : []));
   const schools = pool.sections.flatMap((s) => (s.type === "education" ? s.entries.map((x) => `${x.degree}, ${x.school}, ${x.date}`) : []));
   return [
-    ...bank.answers.map((a) => `When a form asks about "${plain(a.match)}", they answer: ${a.answer.trim() ? `"${a.answer}"` : "nothing, because they have none"}${a.note ? ` (note: ${a.note})` : ""}`),
+    ...bank.answers.map((a) => {
+      const { about, never } = topic(a.match);
+      return `When a form asks about "${about}", they answer: ${a.answer.trim() ? `"${a.answer}"` : "nothing, because they have none"}${never ? `. This never covers a question that also involves: ${never}` : ""}${a.note ? ` (note: ${a.note})` : ""}`;
+    }),
     ...(typeof e?.needsSponsorship === "boolean" ? [`They ${e.needsSponsorship ? "need" : "do not need, now or later,"} visa sponsorship to work in ${c.country ?? "their country"}.`] : []),
     ...(typeof e?.usCitizen === "boolean" ? [`They are ${e.usCitizen ? "" : "not "}a US citizen.`] : []),
     ...(e?.clearance === "active" ? ["They hold an active security clearance."] : e?.clearance ? ["They hold no security clearance."] : []),

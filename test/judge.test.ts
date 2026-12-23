@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applicantKey, statements } from "../src/forms/judge.ts";
+import { applicantKey, statements, topic } from "../src/forms/judge.ts";
 import { resolveFields } from "../src/forms/resolve.ts";
 import type { Llm } from "../src/llm/index.ts";
 import { Contact, Goal } from "../src/schema.ts";
@@ -54,4 +54,11 @@ test("contact details go in contact fields, and questions that mention one are l
     formInputs(p),
   );
   assert.deepEqual(r.map((x) => (x.status === "fill" ? x.value : x.status)), ["United States", "a@example.com", "614-555-0142", "Ohio", "draft", "draft"]);
+});
+
+test("what a saved answer leaves out is said along with what it covers", () => {
+  assert.deepEqual(topic("^(?!.*(background|drug|arbitrat|non-?compete)).*(privacy|\\bagree|terms (of|and))"), { about: "privacy / agree / terms of / and", never: "background / drug / arbitrat / non-compete" });
+  assert.deepEqual(topic("authori[sz]ed to work|(legally )?eligible"), { about: "authorized to work / legally eligible", never: undefined });
+  const said = statements({ pool, bank: { answers: [{ match: "^(?!.*drug).*consent", answer: "Yes" }] } })[0];
+  assert.match(said, /never covers .*drug/);
 });
