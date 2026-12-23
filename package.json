@@ -10,6 +10,7 @@
   "files": [
     "dist",
     "examples",
+    ".claude/skills",
     "README.md",
     "LICENSE"
   ],
@@ -19,6 +20,7 @@
   "scripts": {
     "dev": "node --disable-warning=ExperimentalWarning src/cli.ts",
     "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
     "browsers": "playwright install chromium"
@@ -28,6 +30,7 @@
     "commander": "^15.1.0",
     "imapflow": "^2.11.0",
     "mailparser": "^3.14.2",
+    "mammoth": "^1.13.1",
     "nodemailer": "^10.4.0",
     "playwright": "^1.65.0",
     "unpdf": "^2.1.0",

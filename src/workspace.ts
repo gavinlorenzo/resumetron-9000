@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -63,84 +64,56 @@ export function loadStandards(ws: Workspace): Standard[] {
     .map((f) => readYaml(join(ws.standards, f), Standard, ""));
 }
 
-const DEFAULT_CONFIG = `# The Resumetron 9000 configuration.
-# Pick ONE provider block. API keys are read from environment variables, never stored here.
+/** Claude Code with its tools off, as a model provider: postings are untrusted text. */
+const CLAUDE = "claude -p --strict-mcp-config --no-session-persistence --disable-slash-commands";
 
-provider:
-  type: anthropic
-  model: claude-opus-5-5
-  apiKeyEnv: ANTHROPIC_API_KEY
-  effort: medium
+export interface FoundProvider {
+  name: string;
+  yaml: string;
+  /** Set when the provider can also search the web, for finding employers' own postings and contacts. */
+  lookup?: string;
+}
 
-# provider:          # OpenAI, OpenRouter, Groq, Ollama, LM Studio: anything OpenAI-compatible
-#   type: openai
-#   model: gpt-5
-#   baseUrl: https://api.openai.com/v1
-#   apiKeyEnv: OPENAI_API_KEY
+/** The first model provider this computer is already set up for. */
+export function findProvider(): FoundProvider | undefined {
+  const onPath = (cmd: string) => spawnSync(process.platform === "win32" ? "where" : "which", [cmd], { stdio: "ignore" }).status === 0;
+  if (onPath("claude"))
+    return {
+      name: "your Claude subscription, through Claude Code",
+      yaml: `  type: command\n  command: ${CLAUDE} --tools ""\n  fastCommand: ${CLAUDE} --tools "" --model sonnet   # screens postings`,
+      lookup: `${CLAUDE} --tools "WebSearch" --allowedTools "WebSearch"`,
+    };
+  if (process.env.ANTHROPIC_API_KEY) return { name: "the Claude API, with ANTHROPIC_API_KEY", yaml: "  type: anthropic\n  model: claude-opus-5-6\n  fastModel: claude-haiku-5-5   # screens postings" };
+  if (process.env.OPENAI_API_KEY) return { name: "the OpenAI API, with OPENAI_API_KEY", yaml: "  type: openai\n  model: gpt-5\n  apiKeyEnv: OPENAI_API_KEY" };
+  return undefined;
+}
 
-# provider:          # Any local agent CLI, using your subscription. Prompt arrives on stdin.
-#   type: command    # Job postings are untrusted text, so turn the agent's tools OFF.
-#   command: claude -p --tools "" --strict-mcp-config --no-session-persistence
+const starterConfig = (p: FoundProvider | undefined) => `# The Resumetron 9000. Everything not listed here has a sensible default; the README lists every setting.
+# API keys and passwords are read from environment variables, never stored here.
 
-mode: tailored       # tailored | efficiency
-submit: review       # review = you approve each one | auto = submits unattended, within quota
+provider:            # Claude Code, the Claude API, or anything OpenAI-compatible (see the README)
+${p?.yaml ?? "  type: anthropic\n  model: claude-opus-5-6"}
+
+submit: review       # review = you approve each application | auto = sends them itself, within quota
 
 quota:
-  maxPerDay: 10
+  maxPerDay: 15
   maxPerRun: 5
-  maxPerCompanyPer30Days: 2
-  minDelaySeconds: 90
-  maxTokensPerRun: 400000
-
-matching:
-  maxAgeDays: 30
-  minKeywordScore: 0.15
-  minFit: 70
-  maxScreenPerRun: 20
-
-resume:
-  maxPages: 1
-  fill: true          # top up a short page with the tailor's ranked extras; false = core picks only
-
-coverLetter:
-  tailored: generated   # off | template | generated
-  efficiency: template
-
-efficiency:
-  minStandardScore: 0.3
-  answerQuestionsWithLlm: false
-
-# sources:
-#   usajobs:
-#     apiKeyEnv: USAJOBS_API_KEY
-#     contactEmailEnv: USAJOBS_EMAIL
-#   adzuna:
-#     appIdEnv: ADZUNA_APP_ID
-#     appKeyEnv: ADZUNA_APP_KEY
-#     country: us
-
-strategy:
-  reviewEveryDays: 7     # weekly hypothesis review
-  autoApprove: false     # new tracks the strategist proposes explore on a small slice until you approve them
-  maxTracks: 5
-
-# Email: reads employer replies to count outcomes, and applies by email when a
-# posting asks for that. Use an app password, never your main password.
+${
+  p?.lookup
+    ? `
+sources:
+  lookup:            # finds employers' own postings and hiring contacts; web search is its only tool
+    type: command
+    command: ${p.lookup}
+`
+    : ""
+}
+# Reads employers' replies, applies and follows up by email. Use an app password, not your main one.
 # email:
-#   provider: gmail            # gmail | outlook | custom (then set imap/smtp hosts)
+#   provider: gmail            # gmail | outlook | custom
 #   address: you@gmail.com
 #   passwordEnv: RESUMETRON_EMAIL_PASSWORD
-#   send: true                 # still follows submit: review | auto
-
-# Workday: most employers need an account on their own Workday site. Put a password
-# just for these accounts in an environment variable; it's never written anywhere.
-# workday:
-#   passwordEnv: RESUMETRON_WORKDAY_PASSWORD
-#   createAccounts: false      # true registers where signing in fails; otherwise apply --create-account
-#   verifyWaitSeconds: 180     # waits for the verification email (needs email: above)
-
-browser:
-  headless: true
 `;
 
 const DEFAULT_ANSWERS = `# Standing answers to application questions. The AI never answers questions
@@ -169,12 +142,12 @@ I am writing to apply for the {{title}} position at {{company}}. My enclosed res
 Thank you for your time and consideration.
 `;
 
-export function initWorkspace(ws: Workspace): string[] {
+export function initWorkspace(ws: Workspace, provider = findProvider()): string[] {
   mkdirSync(ws.standards, { recursive: true });
   mkdirSync(ws.applications, { recursive: true });
   const created: string[] = [];
   for (const [path, body] of [
-    [ws.config, DEFAULT_CONFIG],
+    [ws.config, starterConfig(provider)],
     [ws.answers, DEFAULT_ANSWERS],
     [ws.coverTemplate, DEFAULT_COVER],
   ] as const) {

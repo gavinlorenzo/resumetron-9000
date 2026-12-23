@@ -119,6 +119,7 @@ const STATUS = {
   failed: "Site rejected it",
   skipped: "Skipped",
   rejected: "Screened out",
+  matched: "Worth applying yourself",
 };
 const STATUS_HELP = {
   submitted: "The employer's site confirmed the application.",
@@ -127,6 +128,7 @@ const STATUS_HELP = {
   needs_human: "Prepared, but a question or step needs a person: use the documents and posting link below to finish it.",
   failed: "The site refused the submission.",
   skipped: "Passed on.",
+  matched: "A good match with no form or address Resumetron can use. Apply with the links below.",
 };
 const OUTCOME = { acknowledged: "Acknowledged", rejected: "Employer declined", interview: "Interview", offer: "Offer" };
 const FACTOR = { requirements: "Requirements", experience: "Experience", education: "Education", domain: "Field", goals: "Goals" };
@@ -172,7 +174,7 @@ function renderSummary(s) {
   document.getElementById("tiles").replaceChildren(...tiles.map(([v, l]) => h("div", { class: "tile" }, h("b", {}, v), h("span", {}, l))));
   const pct = Math.min(100, Math.round((100 * s.quota.today) / Math.max(1, s.quota.maxPerDay)));
   document.getElementById("quota").replaceChildren(
-    "Applications prepared in the last 24 hours: " + s.quota.today + " of " + s.quota.maxPerDay + " a day",
+    "Applications in the last 24 hours: " + s.quota.today + " of " + s.quota.maxPerDay + " a day",
     h("div", { class: "bar" }, h("i", { style: "width:" + pct + "%" })),
   );
 }
@@ -200,12 +202,13 @@ function appRow(r) {
 }
 
 function renderApplications(view) {
-  const groups = [["all", "All"], ["submitted", "Submitted"], ["waiting", "Need a person"], ["replies", "Replies"], ["skipped", "Skipped"]];
+  const groups = [["all", "All"], ["submitted", "Submitted"], ["waiting", "Need a person"], ["replies", "Replies"], ["yours", "Apply yourself"], ["skipped", "Skipped"]];
   const inGroup = (r) =>
     state.filter === "all" ||
     (state.filter === "submitted" && (r.status === "submitted" || r.status === "unconfirmed")) ||
     (state.filter === "waiting" && (r.status === "needs_human" || r.status === "ready")) ||
     (state.filter === "replies" && r.outcome) ||
+    (state.filter === "yours" && r.status === "matched") ||
     (state.filter === "skipped" && (r.status === "skipped" || r.status === "failed"));
   const rows = state.apps.filter((r) => inGroup(r) && matches(r));
   const search = h("input", { type: "search", placeholder: "Search company, title, place", value: state.q, "aria-label": "Search",
@@ -281,6 +284,9 @@ async function openJob(id) {
   const factors = j.screen.factors ? Object.entries(j.screen.factors) : [];
   const list = (title, items) => (items && items.length ? h("div", { class: "sec" }, h("h4", {}, title), h("ul", {}, ...items.map((x) => h("li", {}, x)))) : null);
   const kw = j.packet && j.packet.keywords;
+  const people = (j.research && j.research.contacts) || [];
+  const channels = (j.research && j.research.channels) || [];
+  const link = (href, label) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, label);
   dlg.replaceChildren(
     h("div", { class: "dh" },
       h("div", {}, h("h2", { id: "dtitle" }, j.title), h("div", { class: "c sub" }, [j.company, j.location].filter(Boolean).join(" · "))),
@@ -293,6 +299,10 @@ async function openJob(id) {
         ...pdfs.map((f) => h("a", { class: "btn", href: file(f), target: "_blank", rel: "noopener" }, /cover/i.test(f) ? "Cover letter (PDF)" : /resume/i.test(f) ? "Resume (PDF)" : f)),
         j.url ? h("a", { class: "btn", href: j.url, target: "_blank", rel: "noopener noreferrer" }, "Job posting") : null,
         j.applyUrl && j.applyUrl !== j.url ? h("a", { class: "btn", href: j.applyUrl, target: "_blank", rel: "noopener noreferrer" }, "Apply page") : null),
+      people.length ? h("div", { class: "sec" }, h("h4", {}, "Contacts"), h("ul", {}, ...people.map((c) => h("li", {}, c.name + (c.title ? ", " + c.title : ""), " ",
+        ...[c.email && ["mailto:" + c.email, c.email], c.phone && ["tel:" + c.phone.replace(/[^+\d]/g, ""), c.phone], c.linkedin && [c.linkedin, "LinkedIn"]].filter(Boolean).flatMap(([href, label]) => [link(href, label), " "]),
+        j.wroteTo.some((w) => w.email === c.email) ? "(emailed)" : null)))) : null,
+      channels.length ? h("div", { class: "sec" }, h("h4", {}, "Other channels"), h("ul", {}, ...channels.map((c) => h("li", {}, link(c.url, c.label))))) : null,
       resume ? h("iframe", { class: "pdf", src: file(resume), title: "Resume" }) : null,
       factors.length ? h("div", { class: "sec" }, h("h4", {}, "Why it fits"),
         ...factors.map(([k, v]) => h("div", { class: "factor" }, h("span", {}, FACTOR[k] || k), h("div", { class: "bar" }, h("i", { style: "width:" + Math.round(v * 100) + "%" })), h("span", { class: "fit" }, Math.round(v * 100))))) : null,

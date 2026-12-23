@@ -1,3 +1,6 @@
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { type Browser, type Page, chromium } from "playwright";
 import { coverHtml, resumeHtml } from "./resume/template.ts";
 import { addUnit, trimOnce } from "./resume/compose.ts";
@@ -43,8 +46,12 @@ export class BrowserHost {
         try {
           return await chromium.launch({ headless, channel: "chrome" });
         } catch {}
+        // No Chrome either: download the bundled one, once.
+        console.log("Downloading a browser (about 150 MB, first use only)...");
+        const cli = join(dirname(createRequire(import.meta.url).resolve("playwright/package.json")), "cli.js");
+        if (spawnSync(process.execPath, [cli, "install", "chromium"], { stdio: "inherit" }).status === 0) return chromium.launch({ headless });
       }
-      throw new Error(`could not start a browser (run \`npx playwright install chromium\`): ${e}`);
+      throw new Error(`could not start a browser: ${e}`);
     }
   }
 

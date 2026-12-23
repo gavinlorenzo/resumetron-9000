@@ -28,7 +28,7 @@ import { checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
 import { errorMessage, safeFileName, shortHash } from "./util.ts";
 import {
-  type Workspace, initWorkspace, loadAnswers, loadConfig, loadGoal, loadPool, loadStandards, loadStories, workspaceAt, writeYaml,
+  type Workspace, findProvider, initWorkspace, loadAnswers, loadConfig, loadGoal, loadPool, loadStandards, loadStories, workspaceAt, writeYaml,
 } from "./workspace.ts";
 import { Goal, bullets } from "./schema.ts";
 
@@ -88,62 +88,70 @@ async function withCtx<T>(fn: (ctx: Ctx) => Promise<T>, opts: { needGoal?: boole
   }
 }
 
-program
-  .command("init")
-  .description("create the workspace with a starter config, answer bank, and cover letter template")
-  .action(() => {
-    const w = ws();
-    const created = initWorkspace(w);
-    log(`Workspace: ${w.root}`);
-    for (const c of created) log(`  created ${c}`);
-    log("\nNext:\n  1. Pick a provider in config.yaml\n  2. resumetron import <your resume, notes, anything>\n  3. resumetron interview");
-  });
+/** Turns documents into the CV pool, or adds them to the one that is there. */
+async function importFiles(w: Workspace, files: string[], replace = false): Promise<void> {
+  await withLedger(async (ledger) => {
+    const sources = [];
+    for (const f of files) sources.push({ name: basename(f), text: await readSource(f) });
+    const existing = !replace && existsSync(w.pool) ? loadPool(w) : undefined;
+    log(`Reading ${files.length} document(s)${existing ? " into your existing pool" : ""}. This takes a minute or two...`);
+    const { pool, dropped } = await importPool(llmFor(w, ledger), sources, existing);
+    if (existsSync(w.pool)) copyFileSync(w.pool, `${w.pool}.bak`);
+    writeYaml(w.pool, pool);
+    log(`Wrote ${w.pool}: ${pool.sections.length} sections, ${[...bullets(pool)].length} bullets, ${pool.facts.length} facts.`);
+    for (const d of dropped) log(`  dropped (unverifiable): ${d}`);
+    log("Read it over: resumes are written only from what it says.");
+  }, w);
+}
 
-program
-  .command("import")
-  .description("turn resumes, notes, and brag docs (.pdf, .md, .txt) into your CV pool")
-  .argument("<files...>")
-  .option("--replace", "rebuild the pool from these files instead of merging into it")
-  .action(async (files: string[], o) => {
-    const w = ws();
-    return withLedger(async (ledger) => {
-      const sources = [];
-      for (const f of files) sources.push({ name: basename(f), text: await readSource(f) });
-      const existing = !o.replace && existsSync(w.pool) ? loadPool(w) : undefined;
-      log(`Structuring ${files.length} document(s)${existing ? " into your existing pool" : ""}...`);
-      const { pool, dropped } = await importPool(llmFor(w, ledger), sources, existing);
-      if (existsSync(w.pool)) copyFileSync(w.pool, `${w.pool}.bak`);
-      writeYaml(w.pool, pool);
-      log(`Wrote ${w.pool}: ${pool.sections.length} sections, ${[...bullets(pool)].length} bullets, ${pool.facts.length} facts.`);
-      for (const d of dropped) log(`  dropped (unverifiable): ${d}`);
-      log("Read it over: it's the only source of truth the tailor uses.");
-    }, w);
-  });
-
-program
-  .command("interview")
-  .description("talk through what you're looking for; writes goal.yaml and standing answers")
-  .action(async () => {
-    const w = ws();
-    const ledger = new Ledger(w.ledger);
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    try {
+/** The conversation that writes goal.yaml and the standing answers. */
+async function runInterview(w: Workspace): Promise<void> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    await withLedger(async (ledger) => {
       const pool = existsSync(w.pool) ? loadPool(w) : undefined;
       const { goal, answers } = await interview(llmFor(w, ledger), pool, rl, log);
       if (existsSync(w.goal)) copyFileSync(w.goal, `${w.goal}.bak`);
       writeYaml(w.goal, goal);
-      if (answers.length) {
-        const bank = loadAnswers(w);
-        const known = new Set(bank.answers.map((a) => a.match));
-        bank.answers.push(...answers.filter((a) => !known.has(a.match)));
-        writeYaml(w.answers, bank);
-      }
-      log(`\nSaved ${w.goal}${answers.length ? ` and ${answers.length} standing answer(s) in ${w.answers}` : ""}.`);
-    } finally {
-      rl.close();
-      ledger.close();
-    }
+      const bank = loadAnswers(w);
+      const known = new Set(bank.answers.map((a) => a.match));
+      const fresh = answers.filter((a) => !known.has(a.match));
+      if (fresh.length) writeYaml(w.answers, { answers: [...bank.answers, ...fresh] });
+      log(`\nSaved ${w.goal}${fresh.length ? ` and ${fresh.length} standing answer(s) in ${w.answers}` : ""}.`);
+    }, w);
+  } finally {
+    rl.close();
+  }
+}
+
+program
+  .command("init")
+  .argument("[files...]", "your resume, and anything else about your work (.pdf, .docx, .md, .txt)")
+  .description("set up: finds your AI provider, reads your resume, and asks what you're looking for")
+  .action(async (files: string[]) => {
+    const w = ws();
+    const provider = findProvider();
+    initWorkspace(w, provider);
+    log(`Your job search lives in ${w.root}`);
+    log(provider ? `Using ${provider.name}.` : `No AI provider found. Install Claude Code or set ANTHROPIC_API_KEY or OPENAI_API_KEY, then run this again. Any other provider goes in ${w.config}.`);
+    if (!provider) return;
+    if (files.length) await importFiles(w, files);
+    if (!existsSync(w.pool)) return log("\nNext: resumetron init <your resume>");
+    if (!existsSync(w.goal) && process.stdin.isTTY) await runInterview(w);
+    log(existsSync(w.goal) ? "\nNext: resumetron run" : "\nNext: resumetron interview");
   });
+
+program
+  .command("import")
+  .description("add resumes, notes and brag docs (.pdf, .docx, .md, .txt) to your CV pool")
+  .argument("<files...>")
+  .option("--replace", "rebuild the pool from these files instead of merging into it")
+  .action((files: string[], o) => importFiles(ws(), files, o.replace));
+
+program
+  .command("interview")
+  .description("talk through what you're looking for; writes goal.yaml and standing answers")
+  .action(() => runInterview(ws()));
 
 program
   .command("strengthen")

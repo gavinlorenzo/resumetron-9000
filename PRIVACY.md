@@ -12,7 +12,9 @@ Your CV pool, goals, standing answers, application packets, ledger and logs live
 - **Job boards and employers** receive the applications you approve or allow it to submit, and the searches it runs against public job APIs.
 - **Your own mailbox**, when you connect one:
   - It reads only messages whose headers point at one of your applications: employer replies and account-verification emails. It keeps a one-line record of each one (date, sender domain, subject, outcome), never the body.
-  - It sends mail only to an address a job posting asks applications to go to, and only when your settings allow it.
+  - It sends mail to employers only when your settings allow it, and only to an address in the job posting or one published on a public page about that employer. It also sends summaries, and employers' interview requests and offers, to your own address or the one you set.
+- **Web search and public pages.** To find an employer's own posting and hiring contacts, the search tool you configure receives the company name, job title and location, never anything about you.
+- **GitHub** serves the daily job index. The download is the same for everyone, and it is searched on your computer.
 
 ## Google sign-in
 

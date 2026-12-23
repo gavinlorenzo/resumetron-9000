@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { readResearch } from "./outreach.ts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -12,7 +13,8 @@ import type { Workspace } from "./workspace.ts";
 // Every request needs the password, because the page holds the seeker's personal data and is
 // meant to be reachable through a tunnel.
 
-const ATTEMPTED = ["ready", "needs_human", "submitted", "unconfirmed", "failed", "skipped"];
+/** Matches Resumetron can't send itself but found contacts or links for are shown too, as "matched". */
+const SHOWN = "(j.status IN ('ready','needs_human','submitted','unconfirmed','failed','skipped') OR (j.status = 'matched' AND j.packet_dir IS NOT NULL))";
 const FILE_TYPES: Record<string, string> = {
   ".pdf": "application/pdf",
   ".md": "text/plain; charset=utf-8",
@@ -102,10 +104,9 @@ class DashboardData {
     const counts = Object.fromEntries(
       this.all("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status").map((r) => [r.status, r.n]),
     ) as Record<string, number>;
-    const inList = `(${ATTEMPTED.slice(0, 5).map(() => "?").join(",")})`;
     const today = (this.db
-      .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ${inList} AND COALESCE(submitted_at, prepared_at) >= ?`)
-      .get(...ATTEMPTED.slice(0, 5), dayAgo()) as { n: number }).n;
+      .prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('ready','submitted','unconfirmed') AND COALESCE(submitted_at, prepared_at) >= ?")
+      .get(dayAgo()) as { n: number }).n;
     const outcomes = Object.fromEntries(
       this.all("SELECT outcome, COUNT(*) AS n FROM jobs WHERE outcome IS NOT NULL GROUP BY outcome").map((r) => [r.outcome, r.n]),
     ) as Record<string, number>;
@@ -143,14 +144,12 @@ class DashboardData {
   }
 
   applications() {
-    const marks = ATTEMPTED.map(() => "?").join(",");
     return this.all(
       `SELECT j.id, j.company, j.title, j.location, j.status, j.fit, j.reason, j.outcome, j.channel,
               j.prepared_at, j.submitted_at, j.updated_at, j.url, t.name AS track
        FROM jobs j LEFT JOIN tracks t ON t.id = j.track_id
-       WHERE j.status IN (${marks})
+       WHERE ${SHOWN}
        ORDER BY COALESCE(j.submitted_at, j.prepared_at, j.updated_at, j.discovered_at) DESC`,
-      ...ATTEMPTED,
     );
   }
 
@@ -214,6 +213,8 @@ class DashboardData {
         warnings: screen.warnings ?? [],
       },
       packet,
+      research: (dir && readResearch(dir)) || null,
+      wroteTo: this.hasTable("outreach") ? this.all("SELECT email, name, sent_at FROM outreach WHERE job_id = ?", row.id) : [],
       files,
     };
   }

@@ -95,7 +95,11 @@ export async function readSource(path: string): Promise<string> {
     const { text } = await extractText(new Uint8Array(readFileSync(path)), { mergePages: true });
     return text as string;
   }
-  if (ext === ".docx" || ext === ".doc") throw new Error(`${path}: save Word documents as PDF or text first`);
+  if (ext === ".docx") {
+    const { default: mammoth } = await import("mammoth");
+    return (await mammoth.extractRawText({ path })).value;
+  }
+  if (ext === ".doc") throw new Error(`${path}: this is Word's old format; save it as .docx or PDF first`);
   return readFileSync(path, "utf8");
 }
 
