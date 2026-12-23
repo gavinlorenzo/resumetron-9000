@@ -32,7 +32,7 @@ export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], st
     ctx.log(`  note: the page is only ${Math.round(rendered.fillRatio * 100)}% full; your pool may be thin for this kind of role`);
   }
   // Read the PDF back the way an ATS does, and see which of the posting's terms made it in.
-  const readability = checkReadability(await pdfText(resumePath).catch(() => ""), pool.contact);
+  const readability = checkReadability(await pdfText(resumePath).catch(() => ""), rendered.doc);
   if (!readability.ok) ctx.log(`  resume parsing: ${readability.problems.join("; ")}`);
   const coverage = keywordCoverage(resumeText, docToText(pool), job, ctx.goal.keywords);
   const provenance = bulletProvenance(rendered.doc, pool, issues.map((i) => i.where));

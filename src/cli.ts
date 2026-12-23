@@ -16,9 +16,10 @@ import { packetIn, readFields } from "./packets.ts";
 import { answerQuestion, openQuestions, releaseAnswered } from "./questions.ts";
 import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
-import { createLlm, metered } from "./llm/index.ts";
+import { createLlm, meter } from "./llm/index.ts";
 import { importPool, interview, readSource } from "./onboard.ts";
 import { RULED_OUT, processForm } from "./apply.ts";
+import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { run } from "./pipeline.ts";
 import { buildStandardPlan, preparePacket } from "./prepare.ts";
@@ -44,9 +45,11 @@ const program = new Command()
 
 const ws = (): Workspace => workspaceAt(program.opts().home);
 
+const meterFor = (cfg: Config, ledger: Ledger) => meter(cfg.quota.maxTokensPerRun, (p, u) => ledger.recordUsage(p, u));
+
 function llmFor(w: Workspace, ledger: Ledger) {
   const cfg = loadConfig(w);
-  return metered(createLlm(cfg.provider), cfg.quota.maxTokensPerRun, (p, u) => ledger.recordUsage(p, u));
+  return meterFor(cfg, ledger)(createLlm(cfg.provider));
 }
 
 /** Opens the ledger for one command and closes it afterwards. */
@@ -81,6 +84,7 @@ async function withCtx<T>(fn: (ctx: Ctx) => Promise<T>, opts: { needGoal?: boole
   const cfg = loadConfig(w);
   const ledger = new Ledger(w.ledger);
   const browser = new BrowserHost({ headless: cfg.browser.headless, channel: cfg.browser.channel });
+  const metered = meterFor(cfg, ledger);
   try {
     const ctx: Ctx = {
       ws: w,
@@ -90,7 +94,8 @@ async function withCtx<T>(fn: (ctx: Ctx) => Promise<T>, opts: { needGoal?: boole
       bank: loadAnswers(w),
       standards: loadStandards(w),
       ledger,
-      llm: llmFor(w, ledger),
+      llm: metered(createLlm(cfg.provider)),
+      meter: metered,
       browser,
       log,
     };
@@ -112,6 +117,7 @@ async function withCtx<T>(fn: (ctx: Ctx) => Promise<T>, opts: { needGoal?: boole
 async function importFiles(w: Workspace, files: string[], replace = false): Promise<void> {
   await withLedger(async (ledger) => {
     const sources = [];
+    for (const f of files) if (!existsSync(f)) throw new Error(`I can't find ${f}. Check the name and the folder it's in.`);
     for (const f of files) sources.push({ name: basename(f), text: await readSource(f) });
     const existing = !replace && existsSync(w.pool) ? loadPool(w) : undefined;
     log(`Reading ${files.length} document(s)${existing ? " into your existing pool" : ""}. This takes a minute or two...`);

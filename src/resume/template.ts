@@ -21,8 +21,8 @@ const CSS = (fontPt: number) => `
   .entry:last-child { margin-bottom: 0; }
   .line { margin: 0; }
   ul { margin: 0.05em 0 0.15em; padding-left: 3.1em; }
-  li { list-style: none; position: relative; }
-  li::before { content: "\\25CF"; position: absolute; left: -1.25em; font-size: 0.82em; top: 0.08em; }
+  /* Plain list markers: anything positioned is written to the PDF last, so software reading the file finds every bullet after the last job. */
+  li { list-style: disc; }
   .edu { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1em; }
   .inline p { margin: 0; }
   .letter p { margin: 0 0 0.9em; }

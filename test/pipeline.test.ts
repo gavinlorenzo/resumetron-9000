@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import { BrowserHost } from "../src/browser.ts";
 import { Config } from "../src/config.ts";
 import { Ledger } from "../src/ledger.ts";
-import { metered } from "../src/llm/index.ts";
+import { meter } from "../src/llm/index.ts";
 import type { Ctx } from "../src/context.ts";
 import { run } from "../src/pipeline.ts";
 import { type InboundMessage, type OutboundMessage, matchesWaiting } from "../src/email.ts";
@@ -87,7 +87,8 @@ function makeCtx(over: { submit: "review" | "auto"; maxPerRun?: number; answers?
     },
     standards: [],
     ledger,
-    llm: metered(llm, 1_000_000, (p, u) => ledger.recordUsage(p, u)),
+    llm: meter(1_000_000, (p, u) => ledger.recordUsage(p, u))(llm),
+      meter: (m) => m,
     browser,
     log: () => {},
     sources: {
@@ -209,7 +210,7 @@ test("a provider outage stops the run and leaves every job where it was", async 
     if (purpose === "tailor") down = true;
     if (down) throw new Error("provider command exited 1: ");
   };
-  ctx.llm = metered({ complete: async (req) => (failing(req.purpose), llm.complete(req)) }, 1_000_000, () => {});
+  ctx.llm = { complete: async (req) => (failing(req.purpose), llm.complete(req)) };
   const tally = await run(ctx);
   assert.equal(tally.needs_human, undefined, "nothing is handed to the user");
   assert.equal(board.submissions.length, before);
@@ -217,7 +218,7 @@ test("a provider outage stops the run and leaves every job where it was", async 
   assert.equal(waiting.length, 2, "both screened matches still wait to be prepared");
 
   down = false;
-  ctx.llm = metered(llm, 1_000_000, () => {});
+  ctx.llm = llm;
   const again = await run(ctx);
   assert.equal(again.submitted, 2, "the next run picks up where the outage stopped");
   ledger.close();
@@ -225,16 +226,12 @@ test("a provider outage stops the run and leaves every job where it was", async 
 
 test("a failure with one job still parks that job when the provider is answering", async () => {
   const { ctx, llm, ledger } = makeCtx({ submit: "auto" });
-  ctx.llm = metered(
-    {
+  ctx.llm = {
       complete: async (req) => {
         if (req.purpose === "tailor" && req.messages[0].content.includes("Program Coordinator")) throw new Error("no JSON found in model reply");
         return llm.complete(req);
       },
-    },
-    1_000_000,
-    () => {},
-  );
+    };
   const tally = await run(ctx);
   assert.equal(tally.submitted, 1);
   assert.equal(tally.needs_human, 1);
@@ -416,10 +413,14 @@ test("the rendered resume reads cleanly as text, with ASCII date ranges", async 
   dirs.push(root);
   const pool = examplePool();
   const out = join(root, "r.pdf");
-  await browser.renderResume(compose(pool, identityPlan(pool)).doc, out, 1);
+  const { doc } = await browser.renderResume(compose(pool, identityPlan(pool)).doc, out, 1);
   const text = await pdfText(out);
-  const r = checkReadability(text, pool.contact);
+  const r = checkReadability(text, doc);
   assert.deepEqual(r.problems, []);
   assert.doesNotMatch(text, /\d{4}\s?[–—]\s?\d{4}/);
-  assert.match(checkReadability("Jane Doe 2019 – 2021 ".repeat(20), Contact.parse({ name: "Jane Doe" })).problems.join(), /typographic dash/);
+  assert.match(checkReadability("Jane Doe 2019 – 2021 ".repeat(20), { contact: Contact.parse({ name: "Jane Doe" }), sections: [] }).problems.join(), /typographic dash/);
+  // Bullets collected at the end of the file, away from their jobs.
+  const bullets = doc.sections.flatMap((x) => (x.type === "experience" ? x.entries.flatMap((e) => e.roles.flatMap((y) => y.bullets.map((b) => b.text))) : []));
+  const moved = `${bullets.reduce((t, b) => t.replace(b, ""), text.replace(/\s+/g, " "))} ${bullets.join(" ")}`;
+  assert.match(checkReadability(moved, doc).problems.join(), /isn't under its own job/);
 });

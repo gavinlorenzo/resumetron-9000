@@ -34,14 +34,13 @@ export class BudgetExceededError extends Error {}
 
 export type RecordUsage = (purpose: string, usage: LlmUsage) => void;
 
-export function metered(
-  inner: Llm,
-  limit: number,
-  record: RecordUsage,
-): Llm & { spent(): number } {
+/** Wraps a model so its use is recorded and counted. */
+export type Meter = (inner: Llm) => Llm;
+
+/** One token limit shared by every model wrapped with the meter it returns. */
+export function meter(limit: number, record: RecordUsage): Meter {
   let spent = 0;
-  return {
-    spent: () => spent,
+  return (inner) => ({
     async complete(req) {
       if (spent >= limit) throw new BudgetExceededError(`token budget of ${limit} reached`);
       const res = await inner.complete(req);
@@ -49,7 +48,7 @@ export function metered(
       record(req.purpose, res.usage);
       return res;
     },
-  };
+  });
 }
 
 function createOpenAi(cfg: Extract<ProviderConfig, { type: "openai" }>): Llm {
@@ -93,6 +92,13 @@ function createOpenAi(cfg: Extract<ProviderConfig, { type: "openai" }>): Llm {
   };
 }
 
+/** Stops a command and whatever it started: the shell alone would leave the assistant running. */
+function stopTree(pid: number | undefined): void {
+  if (!pid) return;
+  if (process.platform === "win32") spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+  else process.kill(-pid);
+}
+
 function createCommand(cfg: Extract<ProviderConfig, { type: "command" }>): Llm {
   return {
     complete(req) {
@@ -106,11 +112,13 @@ function createCommand(cfg: Extract<ProviderConfig, { type: "command" }>): Llm {
       return new Promise((resolve, reject) => {
         // The command string comes from the user's own config. The prompt, which
         // contains untrusted job text, only ever travels over stdin.
-        const child = spawn((req.fast && cfg.fastCommand) || cfg.command, { shell: true, stdio: ["pipe", "pipe", "pipe"] });
+        const child = spawn((req.fast && cfg.fastCommand) || cfg.command, { shell: true, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+        child.stdout.setEncoding("utf8");
+        child.stderr.setEncoding("utf8");
         let out = "";
         let err = "";
         const timer = setTimeout(() => {
-          child.kill();
+          stopTree(child.pid);
           reject(new Error(`provider command timed out after ${cfg.timeoutSeconds}s`));
         }, cfg.timeoutSeconds * 1000);
         child.stdout.on("data", (d) => (out += d));

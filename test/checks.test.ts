@@ -450,3 +450,29 @@ test("a detail of the applicant's never answers a question about someone or some
   const own = await resolveFields(["What is your full legal name?", "Please enter your email address *", "Phone Number (mobile preferred)", "Mobile phone", "Street Address", "City"].map(f), formInputs(pool));
   assert.ok(own.every((r) => r.status === "fill" && r.source === "identity"), JSON.stringify(own.map((r) => [r.field.label, r.status])));
 });
+
+test("BA/BS counts as a bachelor's degree requirement", async () => {
+  const { checkGates } = await import("../src/gates.ts");
+  const { Eligibility } = await import("../src/schema.ts");
+  const el = Eligibility.parse({ degree: "associate" });
+  for (const d of ["BA/BS degree required.", "BS degree in Finance required.", "Bachelor's degree required."]) assert.ok(checkGates({ title: "Clerk", description: d }, el).reject, d);
+  assert.equal(checkGates({ title: "Clerk", description: "A diploma is required." }, el).reject, null);
+});
+
+test("a model command that takes too long is stopped with everything it started, and split characters survive", async () => {
+  const { createLlm } = await import("../src/llm/index.ts");
+  const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "rt-cmd-"));
+  const run = (script: string, timeoutSeconds: number) => {
+    const file = join(dir, "c.mjs");
+    writeFileSync(file, script);
+    return createLlm({ type: "command", command: `"${process.execPath}" "${file}"`, timeoutSeconds } as any).complete({ purpose: "x", system: "", messages: [] });
+  };
+  const pidFile = join(dir, "pid").replace(/\\/g, "/");
+  await assert.rejects(run(`import fs from "node:fs"; fs.writeFileSync("${pidFile}", String(process.pid)); setInterval(() => {}, 1000);`, 2), /timed out/);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.throws(() => process.kill(Number(readFileSync(pidFile, "utf8")), 0), "the command itself is gone");
+  const r = await run(`const b = Buffer.from("x\u2014y"); process.stdout.write(b.subarray(0, 2)); setTimeout(() => process.stdout.write(b.subarray(2)), 200);`, 20);
+  assert.equal(r.text, "x\u2014y");
+  rmSync(dir, { recursive: true, force: true });
+});

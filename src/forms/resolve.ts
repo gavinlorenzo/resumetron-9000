@@ -354,7 +354,8 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     // A list may word it its own way ("Cybersecurity" under "Computer Science"): worth a closer look.
     return settled.status === "fill" ? settled : undefined;
   }
-  return bank.answers.some((a) => mentions(a.match, label)) ? undefined : missing(f, "not in your contact details");
+  // Without a value, a list or something you've said may still settle it.
+  return f.options.length || bank.answers.some((a) => mentions(a.match, label)) ? undefined : missing(f, "not in your contact details");
 }
 
 const Answers = z.object({ answers: z.array(z.object({ id: z.string(), answer: z.string().nullable() })) });

@@ -55,8 +55,8 @@ const YEARS = /\b(\d{1,2})\s*\+?\s*(?:-|to|–)?\s*(?:\d{1,2}\s*)?(?:\+\s*)?year
 const REQUIRED = /\b(require[ds]?|requirement|minimum|at least|must|need|needs|necessary|qualifications)\b/i;
 const DEGREE: [RegExp, number][] = [
   [/\b(ph\.?d|doctorate|doctoral degree)\b/i, 4],
-  [/\b(master'?s|mba|mpa|mpp|graduate degree)\b|\bm\.[sa]\./i, 3],
-  [/\b(bachelor'?s|undergraduate degree|four-year degree)\b|\bb\.[sa]\./i, 2],
+  [/\b(master'?s|mba|mpa|mpp|graduate degree)\b|\bm\.[sa]\.|\bm[as]\/m[as]\b|\bm[as]c? (degree|in)\b/i, 3],
+  [/\b(bachelor'?s|undergraduate degree|four-year degree)\b|\bb\.[sa]\.|\bb[as]\/b[as]\b|\bb[as]c? (degree|in)\b/i, 2],
   [/\b(associate'?s)\b/i, 1],
 ];
 const DEGREE_LEVEL: Record<NonNullable<Eligibility["degree"]>, number> = { none: 0, associate: 1, bachelor: 2, master: 3, doctorate: 4 };

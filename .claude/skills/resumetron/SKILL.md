@@ -56,6 +56,8 @@ Then ask, in one more message, for the answers forms want most. Every one you ge
 - Have you worked remotely before, and do you use AI tools such as ChatGPT in your work?
 - Do you hold any certifications or licenses that aren't on your resume?
 
+Last, ask for two or three short true stories, a few sentences each: a problem they solved, a difficult customer or coworker, something they made better. Forms often ask "tell us about a time", and these let the tool answer. Add them to `facts:` in `pool.yaml` in the person's own words.
+
 **4. Write the plan.** Write `goal.yaml` and `answers.yaml` in the workspace, then run `resumetron doctor` until every line says ok.
 
 ```yaml
@@ -98,7 +100,7 @@ answers:
   - { match: working from home, answer: "Has a quiet room and fast internet" }
   - { match: worked for this employer before, answer: "Only the employers on the resume; no other jobs" }
   - { match: "referred by, friends or relatives who work there", answer: "None" }
-  - { match: how did you hear about the job, answer: Online job board }
+  - { match: how did you hear about the job, answer: "An online job board, or the employer's own website" }
   - { match: experience working remotely, answer: "Yes, two years" }
   - { match: use of AI tools at work, answer: "Uses ChatGPT for first drafts" }
   - { match: certifications and licenses, answer: "Only those on the resume" }

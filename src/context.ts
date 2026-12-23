@@ -2,7 +2,7 @@ import type { BrowserHost } from "./browser.ts";
 import type { Config } from "./config.ts";
 import type { Mailbox } from "./email.ts";
 import type { Ledger } from "./ledger.ts";
-import type { Llm } from "./llm/index.ts";
+import type { Llm, Meter } from "./llm/index.ts";
 import type { Researcher } from "./outreach.ts";
 import type { AnswerBank, Goal, Pool, Standard } from "./schema.ts";
 import type { SourceSet } from "./sources.ts";
@@ -18,6 +18,8 @@ export interface Ctx {
   standards: Standard[];
   ledger: Ledger;
   llm: Llm;
+  /** Counts another model against the same token limit as `llm`. */
+  meter: Meter;
   browser: BrowserHost;
   log: (s: string) => void;
   sources?: SourceSet;

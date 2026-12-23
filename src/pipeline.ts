@@ -61,7 +61,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const home = { country: ctx.pool.contact.country, state: ctx.pool.contact.state };
   const tally: Record<string, number> = {};
   const bump = (k: string) => void (tally[k] = (tally[k] ?? 0) + 1);
-  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: ctx.sources ?? liveSources(cfg, { goal, home, cacheDir: join(ctx.ws.root, "cache"), log, record: (p, u) => ledger.recordUsage(p, u) }), log };
+  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: ctx.sources ?? liveSources(cfg, { goal, home, cacheDir: join(ctx.ws.root, "cache"), log, meter: ctx.meter }), log };
   const minFit = goal.breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit;
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
@@ -305,7 +305,7 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
 async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClosed }: Run): Promise<void> {
   const { cfg, ledger } = ctx;
   const lookup = cfg.sources.lookup;
-  const researcher = ctx.researcher ?? (lookup?.type === "command" ? webResearcher(lookup, (p, u) => ledger.recordUsage(p, u)) : undefined);
+  const researcher = ctx.researcher ?? (lookup?.type === "command" ? webResearcher(lookup, ctx.meter) : undefined);
   const formless: JobRow[] = [];
   const stopped = ledger.byStatus("needs_human").filter((r) => r.reason?.startsWith(HUMAN_CHECK));
   for (const row of [...stopped, ...ledger.screened(minFit).filter((r) => !canSend(ledger.job(r), cfg))]) {
@@ -395,7 +395,7 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
  */
 async function providerDown(llm: Llm): Promise<boolean> {
   try {
-    await llm.complete({ purpose: "probe", system: "Reply with the word OK.", messages: [{ role: "user", content: "OK?" }], maxTokens: 16 });
+    await llm.complete({ purpose: "probe", system: "Reply with the word OK.", messages: [{ role: "user", content: "OK?" }], maxTokens: 2000 });
     return false;
   } catch (e) {
     return !(e instanceof BudgetExceededError);

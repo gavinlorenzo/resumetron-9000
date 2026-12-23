@@ -264,7 +264,7 @@ async function readReply(llm: Llm, subject: string, text: string): Promise<Reply
     {
       purpose: "inbox",
       fast: true,
-      maxTokens: 500,
+      maxTokens: 2000,
       system: `An employer has written to someone who applied for a job, and you sort the email so nothing important is missed. Read all of it: many emails open with "thank you for applying" and carry their real news further down.
 "offer": this email offers this person the job. Praise for the company's benefits, or saying they can't make an offer, is not an offer.
 "interview": they want to talk, meet or schedule something with this person.

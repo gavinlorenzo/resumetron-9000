@@ -6,7 +6,7 @@ import type { Config } from "./config.ts";
 import { type Mailbox, type Reply, sendToEmployer } from "./email.ts";
 import { checkProse, unfinished } from "./guard.ts";
 import { type JobRow, type Ledger, SENT, companyKey } from "./ledger.ts";
-import { type Llm, type RecordUsage, completeJson, createLlm, metered } from "./llm/index.ts";
+import { type Llm, type Meter, completeJson, createLlm } from "./llm/index.ts";
 import { hiringSystem } from "./lookup.ts";
 import { knownAt } from "./network.ts";
 import { type Packet, packetDir, packetIn } from "./packets.ts";
@@ -96,8 +96,8 @@ export async function verified(found: z.infer<typeof Found>, job: Job, read: (ur
 }
 
 /** Research by an agent CLI whose only tool is web search. */
-export function webResearcher(lookup: { command: string; timeoutSeconds: number }, record: RecordUsage): Researcher {
-  const agent = metered(createLlm({ type: "command", ...lookup }), Infinity, record);
+export function webResearcher(lookup: { command: string; timeoutSeconds: number }, meter: Meter): Researcher {
+  const agent = meter(createLlm({ type: "command", ...lookup }));
   const read = async (url: string) => {
     const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000" }, signal: AbortSignal.timeout(20_000) });
     const html = res.ok ? (await res.text()).slice(0, 2_000_000) : "";
