@@ -200,7 +200,7 @@ test("a hiring site that won't answer is tried again, and an employer's Workday 
   ledger.setStatus("j2", "matched", { fit: 80, reason: "screened: good fit", screened: true });
   await discoverBoards(ctx, [], formless(ledger));
   assert.equal(ledger.get("j2")!.apply_url, `${site}/job/Fraud-Associate/apply`);
-  assert.equal(asked, 2, "the second job at Acme cost no search");
+  assert.equal(asked, 1, "neither the retry nor the second job at Acme cost another search");
 });
 
 test("lookups follow a careers page to its form, name the system they miss, and skip what has no employer at all", async () => {

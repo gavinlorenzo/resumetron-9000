@@ -365,7 +365,8 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
     // An employer whose Workday site is known needs no web search for its next job.
     const site = ledger.probe(workdayKey(j.company));
     if (site) {
-      const outcome = await linkForm(ctx, j, [site], found).catch(() => "");
+      const outcome = await linkForm(ctx, j, [site], found).catch(() => undefined);
+      if (!outcome) continue; // busy: the next run asks again
       if (outcome.startsWith("form:")) {
         ledger.setProbe(key, outcome);
         continue;
@@ -420,7 +421,11 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
     if (!single && !(board && FILLABLE.includes(board.ats))) return null;
     if (single) {
       // Workday boards are too large to sweep for one job, and Manatal and Breezy are read a posting at a time.
-      const posting = sources.posting ? await sources.posting(url, j.company, j.title).catch((e) => void (unread = e)) : null;
+      const posting = sources.posting ? await sources.posting(url, j.company, j.title).catch((e) => {
+        unread = e;
+        if (board) ledger.setProbe(workdayKey(j.company), url); // found already, so the next run only has to read it
+        return null;
+      }) : null;
       if (!posting || !sameJob(posting.title, j.title)) return null;
       ledger.addJobs([posting], board ? `b:workday:${board.token}` : `b:${posting.source}`);
       if (board) ledger.setProbe(workdayKey(j.company), url);
