@@ -119,7 +119,7 @@ const STATUS = {
   failed: "Site rejected it",
   skipped: "Skipped",
   rejected: "Screened out",
-  matched: "Worth applying yourself",
+  matched: "Apply yourself",
 };
 const STATUS_HELP = {
   submitted: "The employer's site confirmed the application.",
