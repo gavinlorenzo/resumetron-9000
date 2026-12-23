@@ -82,6 +82,8 @@ answers:
   - { match: '\b(gender|race|ethnicity|hispanic|veteran|disability)\b', answer: "Decline to self-identify" }
   - { match: 'start date|when can you start', answer: "Two weeks after an offer" }
   - { match: '(willing|able|available).*weekend', answer: "Yes" }
+  - { match: 'quiet|dedicated (work)?space|reliable internet|high.speed', answer: "Yes" }
+  - { match: '(8|eight).hour|40 hours|full.time', answer: "Yes" }
   - { match: '(willing|consent|agree|submit|undergo|pass).*background check', answer: "Yes" }
 ```
 
@@ -92,6 +94,8 @@ Set in `eligibility` only what they told you, and leave the rest null. For each 
 **6. Turn it on.** Recommend automatic sending and a schedule once they like what they see. Set `submit: auto` in `config.yaml` and run `resumetron schedule install --every 6`. If they'd rather approve each one, leave `submit: review` and go through the queue together.
 
 Offer email at this point, because it adds the most: the tool then emails applications and hiring managers, follows up, and reads replies. A separate address for the job search is a good idea. They create an app password (Google Account → Security → App passwords) and set it as `RESUMETRON_EMAIL_PASSWORD`. You add the `email:` section to `config.yaml` and run `resumetron email test`. If their account can't make app passwords, the README explains Google sign-in.
+
+Offer Workday next. Many large employers use it, and each one wants an account. If the person agrees to accounts being opened in their name, they choose a password used nowhere else and set it as `RESUMETRON_WORKDAY_PASSWORD`, and you set `workday: { createAccounts: true }` in `config.yaml`. Thousands more jobs then join the search.
 
 Finish with what to expect. About 3 to 6 applications in 100 lead to an interview, and half of interviews come more than three weeks after applying, so a quiet first month is normal. They can come back any time and say `/resumetron`.
 

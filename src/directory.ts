@@ -39,42 +39,71 @@ interface Cache {
 const MODIFIER = new Set("a an and the of for to in at or remote remotely online virtual home work from based part time full seasonal temporary weekend evening entry level junior summer fall spring winter".split(" "));
 /** The words of a search that name the work: "part time data entry clerk" -> data, clerk (entry-level words don't count alone). */
 const queryWords = (query: string) => {
-  const all = normalize(query).replace(/\bdata entry\b/g, "dataentry").split(" ");
+  const all = joined(query).split(" ");
   return all.filter((w) => w && !MODIFIER.has(w) && !/^\d+$/.test(w)).map(stem);
 };
 const stem = (w: string) => (w.length > 4 ? w.replace(/(ies|y)$/, "i").replace(/(ers?|ors?|ing|s)$/, "") : w);
-const titleWords = (title: string) => normalize(title).replace(/\bdata entry\b/g, "dataentry").split(" ").map(stem);
+/** How much of a search a title must cover, counting rare words more: "Customer Support Associate" for "customer support specialist". */
+const ENOUGH = 0.55;
+const joined = (s: string) => normalize(s).replace(/\bdata entry\b/g, "dataentry").replace(/\binternship\b/g, "intern");
+const titleWords = (title: string) => joined(title).split(" ").map(stem);
+/** Titles that ask for more years than someone starting out has: [up to this many years, titles]. */
+const TOO_SENIOR: [years: number, title: RegExp][] = [
+  [5, /\b(chief|vp|svp|avp|vice president|director|head of|principal)\b/i],
+  [2, /\b(manager|sr|senior|staff|lead|architect|iii|iv)\b/i],
+];
 
 export class Directory {
   private cache?: Cache;
+  private seenIn?: Map<string, number>;
   private readonly path: string;
-  private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; log: (s: string) => void };
+  private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; workday: boolean; log: (s: string) => void };
 
   constructor(opts: Directory["opts"]) {
     this.opts = opts;
     this.path = join(opts.dir, "openings.json.gz");
   }
 
-  /** The next unread openings whose title has every word of the search, newest first. */
+  /** The next unread openings whose titles come closest to the search, newest first among equals. */
   async search(query: string, limit: number): Promise<{ openings: Opening[]; more: boolean }> {
     const cache = await this.load();
     const want = queryWords(query);
     const nearby = query === NEARBY;
     if (!want.length && !nearby) return { openings: [], more: false };
     const read = new Set(cache.read);
-    const hits = cache.openings.filter((o) => {
-      if (read.has(shortHash(o[3]))) return false;
-      if (nearby) return this.opts.goal.locations.length > 0 && !placeProblem({ location: o[2], title: o[1], remote: false }, this.opts.goal, this.opts.home);
+    const weight = this.weights(cache);
+    const total = want.reduce((n, w) => n + weight(w), 0);
+    const hits: { o: Opening; score: number }[] = [];
+    for (const o of cache.openings) {
+      if (read.has(shortHash(o[3]))) continue;
+      if (nearby) {
+        if (this.opts.goal.locations.length && !placeProblem({ location: o[2], title: o[1], remote: false }, this.opts.goal, this.opts.home)) hits.push({ o, score: 1 });
+        continue;
+      }
       const have = titleWords(o[1]);
-      return want.every((w) => have.includes(w));
-    });
-    hits.sort((a, b) => b[4].localeCompare(a[4]));
-    const page = hits.slice(0, limit);
+      const shared = want.filter((w) => have.includes(w));
+      // Short searches need every word, longer ones two or more, and an internship has to be one.
+      if (shared.length < Math.min(want.length, 2) || (want.includes("intern") && !have.includes("intern"))) continue;
+      const score = shared.reduce((n, w) => n + weight(w), 0) / total;
+      if (score >= ENOUGH) hits.push({ o, score });
+    }
+    hits.sort((a, b) => b.score - a.score || b.o[4].localeCompare(a.o[4]));
+    const page = hits.slice(0, limit).map((h) => h.o);
     if (page.length) {
       cache.read.push(...page.map((o) => shortHash(o[3])));
       this.save(cache);
     }
     return { openings: page, more: hits.length > limit };
+  }
+
+  /** How telling a title word is in this index: "support" says more than "specialist". */
+  private weights(cache: Cache): (word: string) => number {
+    if (!this.seenIn) {
+      this.seenIn = new Map();
+      for (const o of cache.openings) for (const w of new Set(titleWords(o[1]))) this.seenIn.set(w, (this.seenIn.get(w) ?? 0) + 1);
+    }
+    const counts = this.seenIn;
+    return (w) => Math.log((cache.openings.length + 1) / ((counts.get(w) ?? 0) + 1)) + 0.1;
   }
 
   /** The employer's own opening for a job seen somewhere else. */
@@ -87,7 +116,7 @@ export class Directory {
   private async load(): Promise<Cache> {
     if (this.cache) return this.cache;
     const { goal, home, log } = this.opts;
-    const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, home.country, home.state]));
+    const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, goal.eligibility.yearsExperience, home.country, home.state, this.opts.workday]));
     let old: Cache | undefined;
     if (existsSync(this.path)) {
       try {
@@ -110,7 +139,8 @@ export class Directory {
   }
 
   private async download(): Promise<Opening[]> {
-    const { goal, home, maxAgeDays } = this.opts;
+    const { goal, home, maxAgeDays, workday, log } = this.opts;
+    let onWorkday = 0;
     const get = async (file: string) => {
       const res = await fetch(`${INDEX}/${file}`, { headers: { "User-Agent": "resumetron-9000" }, signal: AbortSignal.timeout(120_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status} for the job index`);
@@ -119,6 +149,7 @@ export class Directory {
     const chunks: string[] = JSON.parse((await get("jobs_manifest.json")).toString("utf8")).chunks;
     const oldest = new Date(Date.now() - maxAgeDays * 86_400_000).toISOString();
     const excluded = goal.titleExclude.length ? new RegExp(`(^| )(${goal.titleExclude.map((t) => normalize(t)).filter(Boolean).join("|").replace(/\+/g, "\\+")})( |$)`) : null;
+    const years = goal.eligibility.yearsExperience;
     const out: { opening: Opening; clones: Set<string>; account: Set<string> }[] = [];
     // Lead-generation accounts clone one "remote" job across dozens of cities. Employers list a remote job by state.
     const cities = new Map<string, Set<string>>();
@@ -136,12 +167,17 @@ export class Directory {
             account.add(location);
           }
           const remote = j.remote === true || /\bremote\b/i.test(`${location} ${j.title}`);
-          if (excluded?.test(normalize(j.title)) || placeProblem({ location, title: j.title, remote }, goal, home)) continue;
+          if (excluded?.test(normalize(j.title)) || (years !== null && TOO_SENIOR.some(([most, re]) => years <= most && re.test(j.title))) || placeProblem({ location, title: j.title, remote }, goal, home)) continue;
+          if (j.ats === "Workday" && !workday) {
+            onWorkday++;
+            continue;
+          }
           out.push({ opening: [j.company, j.title.trim(), location, j.url, j.first_seen.slice(0, 10)], clones, account });
         }
       }
     };
     await Promise.all(Array.from({ length: 6 }, worker));
+    if (onWorkday) log(`  ${onWorkday.toLocaleString("en-US")} more are on Workday, which needs a password for the accounts it opens there (see Workday in the README)`);
     return out.filter((o) => o.clones.size < CLONED && o.account.size < CLONING_ACCOUNT).map((o) => o.opening);
   }
 

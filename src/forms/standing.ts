@@ -39,7 +39,7 @@ const STATEMENT = /^(yes,? )?(i|by)\b|\bi (hereby )?(acknowledge|understand|agre
 const ABOUT_ME = /\bi('m| am| do| don['’]t| will| have (?!read|reviewed|received))\b/i;
 
 /** Splits a label into sentences, without asides in brackets. */
-const sentences = (label: string) => label.replace(/\([^)]*\)/g, " ").split(/(?<=[.?!:])\s+/).filter((x) => x.trim());
+const sentences = (label: string) => label.replace(/\([^)]*\)/g, " ").split(/(?<=[.?!:])(?<!\b[A-Z]\.)\s+|(?<=\.)\s+(?=(?:Do|Does|Did|Have|Has|Are|Is|Can|Could|Would|Will|What|Which|Where|When|Who|How|If|Please)\b)/).filter((x) => x.trim());
 
 const LEGAL = /\bsponsor|\b(work|employ)|\b(18|eighteen)\b|\blegal/i;
 /** "Do you agree to...?", the only kind of question a general consent answers. */

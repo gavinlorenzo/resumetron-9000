@@ -32,6 +32,8 @@ export interface ResolveInputs {
   /** Without `llm`: mark questions a model could answer as `draft` instead of leaving them to you. */
   draftLater?: boolean;
   resumeText: string;
+  /** The least you'd accept a year. */
+  minSalary?: number | null;
 }
 
 const WORKED_HERE =
@@ -333,6 +335,12 @@ function settledFact(f: FormField, inp: ResolveInputs): string | undefined {
   const { label } = f;
   // "Are you a current student?" Class years and other kinds of student are left to you.
   if (/^are you (a current(ly enrolled)? (college |university )?student|currently (enrolled|a (college |university )?student))\b/i.test(label) && !/\b(freshman|sophomore|junior|senior|master|graduate (student|program|school)|ph\.?d|law|medical|high school)/i.test(label) && inProgress(school(inp.pool)?.date ?? "")) return "Yes";
+  // "The rate is $24 to $26 an hour. Does that work for you?" It does when the range reaches your minimum.
+  if (isChoice(f) && inp.minSalary && /\b(pay|rate|salary|compensation|wage|range)\b/i.test(label) && /\b(expectations?|acceptable|understand|comfortable|work for you|agree|okay)\b/i.test(label)) {
+    const amounts = [...label.matchAll(/\$\s?(\d[\d,]*(?:\.\d+)?)\s?(k\b)?/gi)].map((m) => Number(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1));
+    const top = Math.max(0, ...amounts);
+    if (top && (top < 200 ? top * 2080 : top) >= inp.minSalary) return "Yes";
+  }
   // Marketing is declined unless you ask for it.
   if (isChoice(f) && /\bi (would like|want|wish) to (receive|get)\b.*\b(information|news|newsletters?|offers|updates|marketing)\b/i.test(label)) return "No";
   // You say how you found jobs; when that isn't a person, nobody referred you.

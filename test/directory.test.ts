@@ -26,6 +26,8 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
     row(5, "Policy Analyst", "Remote - US", { first_seen: "2020-01-01" }), // old
     row(6, "Senior Policy Analyst", "Remote - US"), // excluded title
     row(7, "Line Cook", "Springfield, IL"),
+    row(8, "Legislative Policy Associate", "Remote - US"),
+    row(9, "Chief Legislative Policy Officer", "Remote - US"), // too senior for one year of experience
     ...["Tulsa, OK", "Reno, NV", "Mesa, AZ", "Waco, TX", "Erie, PA"].map((city, i) => row(20 + i, "Remote Policy Analyst", city, { company: "adfarm" })), // one ad in five cities
   ];
   let downloads = 0;
@@ -34,13 +36,15 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
     downloads++;
     return new Response(gzipSync(JSON.stringify(chunk)));
   }) as typeof fetch;
-  const open = () => new Directory({ dir, goal: Goal.parse({ locations: ["Springfield"], titleExclude: ["Senior"] }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, log: () => {} });
+  const open = () => new Directory({ dir, goal: Goal.parse({ locations: ["Springfield"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, workday: false, log: () => {} });
   const ids = (r: { openings: string[][] }) => r.openings.map((o) => Number(o[3].split("/").pop())).sort();
 
   const d = open();
   assert.deepEqual(ids((await d.search("part time policy analyst", 10)) as any), [1, 2], "word order and working hours don't matter");
   assert.deepEqual(ids((await open().search("policy analyst", 10)) as any), [], "remembered across runs");
   assert.deepEqual(ids((await d.search(NEARBY, 10)) as any), [7], "local openings come whatever their title");
+  assert.deepEqual(ids((await d.search("legislative policy analyst", 10)) as any), [8], "a close title counts; one word in common doesn't");
+  assert.deepEqual(ids((await d.search("policy intern", 10)) as any), []);
   assert.equal((await d.find("Acme, Inc.", "Policy Analyst (Remote)"))?.[3], "https://jobs.lever.co/acme/1");
   assert.equal(downloads, 1, "one download a day");
 });

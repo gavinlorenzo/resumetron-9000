@@ -98,7 +98,7 @@ With `submit: review`, nothing is emailed to an employer unless you send it.
 
 ## Workday
 
-Most employers on Workday need an account on their own site. Choose a password just for these accounts and put it in `RESUMETRON_WORKDAY_PASSWORD`. Accounts are created only if you set `workday.createAccounts: true` or run `apply <id> --create-account`. The tool signs in before it registers, verifies the account by email, fills in each page, and checks Workday's Review page against your answers before it submits.
+Most employers on Workday need an account on their own site. Choose a password just for these accounts and put it in `RESUMETRON_WORKDAY_PASSWORD`. Set `workday.createAccounts: true` as well, and Workday jobs join the search. Until then the search leaves them out, and `apply <id> --create-account` handles a single one. The tool signs in before it registers, verifies the account by email, fills in each page, and checks Workday's Review page against your answers before it submits.
 
 ## Strategy
 

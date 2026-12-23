@@ -69,6 +69,11 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
       if (!ok) return `remote only from ${job.remoteRegions.slice(0, 4).join(", ")}`;
     }
     if (!us) return null;
+    // "Customer Success Associate - India", "Help Desk Technician - Arizona or Texas"
+    const said = job.title.match(/(?:\s[-–—|]|\(|,)\s*([^-–—|(]+)$/)?.[1] ?? "";
+    if (ABROAD.test(said) && !HERE.test(said)) return `remote only from ${said.match(ABROAD)![0]}`;
+    const only = statesIn(said);
+    if (only.length && onlyStates(said) && home.state && !only.includes(fullState(home.state)!)) return `remote only from ${only.join(", ")}`;
     // Large employers list one remote job per state: "Work at Home Agent (NM)".
     const inTitle = job.title.match(/\(?\b([A-Z]{2})\)\s*$/)?.[1];
     const states = inTitle && STATES[inTitle] ? [STATES[inTitle]] : statesIn(loc);

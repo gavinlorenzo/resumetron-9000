@@ -42,6 +42,8 @@ test("legal questions are answered the way round they are asked", async () => {
     ["Do you now, or will you in the future, require sponsorship to work in the United States? (Not being a resident will not rule you out)", "No"],
     ["Do you have any signed agreements with a previous employer?", "needs_human"],
     ["Do you agree to our privacy policy?", "Yes"],
+    ["Are you currently based in and authorized to work in the U.S. or Canada without sponsorship?", "Yes"],
+    ["You must be authorized to work in the U.S. Will you require sponsorship?", "No"],
     ["We can't sponsor visas for this role. Do you require sponsorship?", "No"],
     ["This job is in Germany. Are you legally authorized to work there?", "needs_human"],
   ] as const) assert.equal(await ask(q, "select"), want, q);
@@ -101,4 +103,12 @@ test("a resume with no country works, and answers given later leave the queue", 
     { pool: { ...pool, contact: c }, bank, job: { company: "Acme", title: "Clerk", description: "" } as any, resumePath: "r.pdf", resumeText: "" },
   );
   assert.deepEqual(r.map((x) => x.status === "fill" && x.value), ["United States", "Yes"]);
+});
+
+test("a stated pay range is accepted only when it reaches your minimum", async () => {
+  const f = { rtId: "1", kind: "select", label: "The hourly rate is between $23.68/hr and $26.50/hr. Does that pay rate meet your expectations?", required: true, options: ["Yes", "No"] } as any;
+  for (const [minSalary, want] of [[42_000, "fill"], [70_000, "needs_human"], [null, "needs_human"]] as const) {
+    const [r] = await resolveFields([f], { pool, bank, job: { company: "Acme", title: "Clerk", description: "" } as any, resumePath: "r.pdf", resumeText: "", minSalary });
+    assert.equal(r.status, want, String(minSalary));
+  }
 });

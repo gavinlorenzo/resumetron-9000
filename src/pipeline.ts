@@ -89,7 +89,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
     enough: cfg.quota.maxPerDay * STOCK_DAYS,
-    sendable: () => ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg.email)),
+    sendable: () => ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg)),
     async rejectIfClosed(job) {
       if (!cfg.matching.checkLiveness || !camp.sources.alive) return undefined;
       const live = await camp.sources.alive(job);
@@ -250,7 +250,7 @@ async function choose(ctx: Ctx, run: Run): Promise<Pick[]> {
     const down = await screen(ctx, run.minFit, () => run.enough - run.sendable().length, run.rejectIfClosed, run.bump);
     if (down) throw new Outage(down);
     // A good match from an aggregator can go out once the employer's own form is found.
-    const formless = ledger.screened(run.minFit).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg.email));
+    const formless = ledger.screened(run.minFit).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg));
     const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless);
     if (found.length) {
       log(`Found employers' own postings: ${found.join(", ")}`);
@@ -272,7 +272,7 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
   const { cfg, ledger, log } = ctx;
   let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday());
   if (room <= 0) log("Today's quota is used; the rest wait for the next run.");
-  for (const p of orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg.email)), room, mode)) {
+  for (const p of orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg)), room, mode)) {
     if (room <= 0) break;
     if (p.row.status !== "ready" && ledger.companyCount30d(p.job.company, true) >= cfg.quota.maxPerCompanyPer30Days) continue;
     log(`\n> ${p.job.company} | ${p.job.title}  (fit ${p.row.fit ?? "?"})`);
@@ -318,7 +318,7 @@ async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClos
   const researcher = ctx.researcher ?? (lookup?.type === "command" ? webResearcher(lookup, (p, u) => ledger.recordUsage(p, u)) : undefined);
   const formless: JobRow[] = [];
   const stopped = ledger.byStatus("needs_human").filter((r) => r.reason?.startsWith(HUMAN_CHECK));
-  for (const row of [...stopped, ...ledger.screened(minFit).filter((r) => !canSend(ledger.job(r), cfg.email))]) {
+  for (const row of [...stopped, ...ledger.screened(minFit).filter((r) => !canSend(ledger.job(r), cfg))]) {
     if (formless.length >= cfg.quota.maxPerRun) break;
     if (row.outreach_at || (row.fit ?? 0) < cfg.outreach.minFit) continue;
     if (!(await rejectIfClosed(ledger.job(row)))) formless.push(row);
@@ -332,7 +332,7 @@ async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClos
       linkForm: async (job, urls) => {
         await linkForm(camp, job, urls, []);
         await sweepNewBoards(camp);
-        return canSend(ledger.job(ledger.must(job.id)), cfg.email);
+        return canSend(ledger.job(ledger.must(job.id)), cfg);
       },
     },
     formless,
@@ -356,8 +356,8 @@ const SCREENERS = 3;
 async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClosed: (j: Job) => Promise<string | undefined>, bump: (k: string) => void): Promise<unknown> {
   const { cfg, goal, ledger, log } = ctx;
   const waiting = ledger.byStatus("matched").filter((r) => !r.screened_at).map((row) => ({ row, job: ledger.job(row) }));
-  const fillable = waiting.filter((w) => canSend(w.job, cfg.email));
-  const others = waiting.filter((w) => !canSend(w.job, cfg.email));
+  const fillable = waiting.filter((w) => canSend(w.job, cfg));
+  const others = waiting.filter((w) => !canSend(w.job, cfg));
   // Without a form, most matches only ever become a suggestion, so they get a small share.
   const reserved = Math.min(others.length, Math.ceil(cfg.matching.maxScreenPerRun / 6));
   const queue = [...fillable.slice(0, cfg.matching.maxScreenPerRun - reserved), ...others.slice(0, reserved)];
@@ -554,7 +554,7 @@ function savedAnswers(dir: string): Record<string, string | string[]> {
 function resolveInputs(ctx: Ctx, job: Job, packet: Packet, mode: Config["mode"]): ResolveInputs {
   return {
     pool: ctx.pool, bank: ctx.bank, job, resumePath: packet.resumePath, coverPath: packet.coverPath, coverText: packet.coverText,
-    resumeText: packet.resumeText, saved: savedAnswers(packet.dir),
+    resumeText: packet.resumeText, saved: savedAnswers(packet.dir), minSalary: ctx.goal.minSalary,
     llm: mode === "tailored" || ctx.cfg.efficiency.answerQuestionsWithLlm ? ctx.llm : undefined,
   };
 }

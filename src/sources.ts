@@ -1,6 +1,7 @@
 import type { Config } from "./config.ts";
 import { Directory } from "./directory.ts";
 import type { Home } from "./places.ts";
+import { workdayReady } from "./email.ts";
 import type { Goal, Job } from "./schema.ts";
 import { type Liveness, checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
@@ -482,7 +483,7 @@ const OPENINGS_PER_PAGE = 10;
 /** Live sources for one campaign. `cacheDir` holds the day's copy of the job index. */
 export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDir: string; log: (s: string) => void; record: RecordUsage }): SourceSet {
   const directory = cfg.sources.directory
-    ? new Directory({ dir: camp.cacheDir, goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays, log: camp.log })
+    ? new Directory({ dir: camp.cacheDir, goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays, workday: workdayReady(cfg), log: camp.log })
     : undefined;
   return {
     async employerPosting(company, title) {

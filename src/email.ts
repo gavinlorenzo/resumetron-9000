@@ -1,3 +1,4 @@
+import { isWorkdayUrl } from "./forms/workday.ts";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { Config } from "./config.ts";
@@ -183,12 +184,16 @@ export function applicationEmail(job: Job, name: string, coverText: string | und
 }
 
 /** Whether Resumetron can send this application itself: a form it fills, or an email address the posting gives. */
-export const canSend = (job: Job, email: Config["email"]) => employerForm(job) || Boolean(email?.send && applyByEmailAddress(job));
+export const canSend = (job: Job, cfg: Pick<Config, "email" | "workday">) =>
+  (employerForm(job) && (!isWorkdayUrl(job.applyUrl) || workdayReady(cfg))) || Boolean(cfg.email?.send && applyByEmailAddress(job));
+
+/** Nearly every employer on Workday wants an account there, so those jobs need a password and your permission to register. */
+export const workdayReady = (cfg: Pick<Config, "workday">) => cfg.workday.createAccounts && Boolean(process.env[cfg.workday.passwordEnv]);
 
 /** Screened matches waiting their turn, best fit first, split by who can send the application. */
 export function matchesWaiting(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]): { queued: JobRow[]; yours: JobRow[] } {
   const rows = ledger.screened(breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit);
-  return { queued: rows.filter((r) => canSend(ledger.job(r), cfg.email)), yours: rows.filter((r) => !canSend(ledger.job(r), cfg.email)) };
+  return { queued: rows.filter((r) => canSend(ledger.job(r), cfg)), yours: rows.filter((r) => !canSend(ledger.job(r), cfg)) };
 }
 
 // ---------------- reading replies ----------------
