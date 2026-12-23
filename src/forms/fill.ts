@@ -94,6 +94,10 @@ type SubmitOutcome = "submitted" | "unconfirmed" | "failed" | "blocked";
 
 const CONFIRM = /thank(s| you)[^.]{0,40}(appl|submit|interest)|application submitted|you('ve| have) (successfully )?applied|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied)/i;
 const CONFIRM_URL = /\/(thank-?you|thanks|confirmation|confirmed|success|submitted|application-submitted)\b/i;
+/** Greenhouse emails a code when it doubts a person is there. Like a CAPTCHA, it is yours to answer. */
+const EMAILED_CODE = /verification code was sent to|confirm you('re| are) (a )?human/i;
+/** Starts the reason of an application a site stopped to ask for a person. */
+export const HUMAN_CHECK = "the site asked for a human check";
 const CHALLENGE = 'iframe[src*="recaptcha"][src*="bframe"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], iframe[title*="challenge" i]';
 
 /**
@@ -162,8 +166,9 @@ export async function readOutcome(page: Page, before: string): Promise<{ outcome
     }
     await page.waitForTimeout(2500);
   }
+  if (EMAILED_CODE.test(body)) return { outcome: "blocked", detail: `${HUMAN_CHECK} with a code it emailed to you` };
   for (const frame of await page.locator(CHALLENGE).all()) {
-    if (await frame.isVisible().catch(() => false)) return { outcome: "blocked", detail: "the site asked for a human verification challenge" };
+    if (await frame.isVisible().catch(() => false)) return { outcome: "blocked", detail: `${HUMAN_CHECK} with a CAPTCHA` };
   }
   const invalid = await page.locator('[aria-invalid="true"], .error:visible, .field-error:visible, [class*="error"]:visible').count();
   if (invalid > 0 && page.url() === before) return { outcome: "failed", detail: `${invalid} field(s) flagged by the site after submit` };

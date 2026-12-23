@@ -4,7 +4,7 @@ import type { BrowserHost } from "./browser.ts";
 import type { Config } from "./config.ts";
 import { extractFields } from "./forms/extract.ts";
 import type { Page } from "playwright";
-import { TRY_AGAIN, fillForm, readOutcome, submitForm } from "./forms/fill.ts";
+import { HUMAN_CHECK, TRY_AGAIN, fillForm, readOutcome, submitForm } from "./forms/fill.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields } from "./forms/resolve.ts";
 import { type Packet, packetDir, packetIn, readFields, resumePathIn, writeFieldsFile } from "./packets.ts";
@@ -251,9 +251,10 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     const lookup = cfg.sources.lookup;
     const researcher = ctx.researcher ?? (lookup?.type === "command" ? webResearcher(lookup) : undefined);
     const formless: JobRow[] = [];
-    for (const row of ledger.screened(minFit)) {
+    const stopped = ledger.byStatus("needs_human").filter((r) => r.reason?.startsWith(HUMAN_CHECK));
+    for (const row of [...stopped, ...ledger.screened(minFit).filter((r) => !canSend(ledger.job(r), cfg.email))]) {
       if (formless.length >= cfg.quota.maxPerRun) break;
-      if (row.outreach_at || (row.fit ?? 0) < cfg.outreach.minFit || canSend(ledger.job(row), cfg.email)) continue;
+      if (row.outreach_at || (row.fit ?? 0) < cfg.outreach.minFit) continue;
       if (!(await rejectIfClosed(ledger.job(row)))) formless.push(row);
     }
     const sent = await reachOut(
@@ -607,7 +608,7 @@ export async function processForm(
 
     const sent = await submitForm(page);
     await keepProof(page, packet, sent);
-    if (sent.outcome === "blocked") return { status: "needs_human", detail: `${sent.detail}; run \`resumetron apply ${job.id} --handoff\`` };
+    if (sent.outcome === "blocked") return { status: "needs_human", detail: sent.detail };
     return { status: sent.outcome, detail: sent.detail };
   } finally {
     if (!opts.keepOpen) await page.close().catch(() => {});

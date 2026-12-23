@@ -46,9 +46,9 @@ export async function extractFields(page: Page): Promise<FormField[]> {
     };
     const container = (el: Element) =>
       el.closest("[data-automation-id^='formField-'],.application-question,.field,.form-group,.form-field,[class*='question'],[class*='Field'],[class*='field'],fieldset,li");
-    // Ashby and Lever wrap each question in an entry whose title is not tied to the control.
-    const entryOf = (el: Element) => el.closest(".ashby-application-form-field-entry,fieldset[class*='ashby-application-form'],.application-question");
-    const entryTitle = (el: Element) => entryOf(el)?.querySelector(".ashby-application-form-question-title,.application-label .text,.application-label") ?? null;
+    // Ashby, Lever and Breezy wrap each question in an entry whose title is not tied to the control.
+    const entryOf = (el: Element) => el.closest(".ashby-application-form-field-entry,fieldset[class*='ashby-application-form'],.application-question,li.question");
+    const entryTitle = (el: Element) => entryOf(el)?.querySelector(".ashby-application-form-question-title,.application-label .text,.application-label,h3") ?? null;
     /** Text of the nearest wrapper that says something and holds no other question. */
     const nearbyText = (el: Element): string => {
       const name = (el as HTMLInputElement).name;
@@ -59,6 +59,7 @@ export async function extractFields(page: Page): Promise<FormField[]> {
       }
       return "";
     };
+    const seenVideo = new Set<Element>();
     const questionLabel = (el: Element): string => {
       const titled = textOf(entryTitle(el));
       if (titled) return titled;
@@ -154,6 +155,11 @@ export async function extractFields(page: Page): Promise<FormField[]> {
 
       if (el.closest("[class*='autofill']")) continue; // "upload a resume to fill this form": values must come from you
 
+      if (type === "file" && /^video/.test(input.accept)) {
+        const entry = entryOf(el);
+        if (entry && seenVideo.has(entry)) continue; // a recorder has several inputs for one question
+        if (entry) seenVideo.add(entry);
+      }
       if (type === "file") {
         // Upload buttons say "Attach"; the field's own heading says what to attach.
         const c = container(el);

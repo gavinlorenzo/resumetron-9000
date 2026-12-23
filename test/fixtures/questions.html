@@ -1,0 +1,13 @@
+<form>
+  <label>Full name <input name="name" required></label><label>Email <input name="email" type="email" required></label>
+  <!-- Ashby: Yes/No buttons over a hidden checkbox -->
+  <div class="ashby-application-form-field-entry"><label class="_required_x ashby-application-form-question-title">Do you live near Springfield?</label>
+    <div><button type="button" data-option="yes">Yes</button><button type="button" data-option="no">No</button><input type="checkbox" name="63fe" style="opacity:0"></div></div>
+  <!-- Lever: the question is next to a control named by id -->
+  <li class="application-question"><div class="application-label"><div class="text">Which state do you live in?<span>✱</span></div></div>
+    <select name="cards[1][field0]" required><option value="">Select</option><option>Ohio</option><option>Texas</option><option>I live in a state that is not listed above</option></select></li>
+  <li class="application-question"><div class="application-label"><div class="text">Privacy policy<span>✱</span></div></div>
+    <select name="cards[1][field1]" required><option value="">Select</option><option>I agree</option></select></li>
+  <!-- Breezy: a video recorder made of several inputs -->
+  <li class="question"><h3><span>Tell us about yourself</span><span>*</span></h3><div><input type="file" accept="video/*"></div><div><input type="file" accept="video/*"></div></li>
+</form>

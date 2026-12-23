@@ -130,7 +130,7 @@ export function readResearch(dir: string): Research | undefined {
 
 /**
  * Works through promising jobs whose employer hasn't been researched: applications that went out,
- * and matches with no form Resumetron can use, which are applied for by email when the employer
+ * and good matches it couldn't send through a form, which are applied for by email when the employer
  * publishes an address. Each one ends with a summary you can forward. Returns emails sent.
  */
 export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ notes: number; applied: number }> {
@@ -149,7 +149,7 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
       const research = readResearch(dir) ?? (await ctx.researcher(job));
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, "contacts.json"), JSON.stringify(research, null, 2));
-      if (byEmail && (await ctx.linkForm(job, research.channels.map((c) => c.url)))) {
+      if (row.status === "matched" && (await ctx.linkForm(job, research.channels.map((c) => c.url)))) {
         log(`  ${row.company} | ${row.title}: found its application form; it goes out on the next run`);
         continue;
       }
@@ -169,7 +169,7 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
           done.applied++;
         }
       }
-      if (!row.packet_dir && !wrote.length) ledger.setStatus(row.id, "matched", { packet_dir: dir });
+      if (!row.packet_dir && !wrote.length) ledger.setStatus(row.id, row.status, { packet_dir: dir });
       log(`  ${row.company} | ${row.title}: ${wrote.length ? `wrote to ${wrote.map((c) => c.name).join(", ")}` : "no published address to write to"}`);
       const now = ledger.must(row.id);
       await mailbox.send({ to: summaryTo(cfg), subject: `${SENT.has(now.status) ? "Applied" : "Worth applying"}: ${row.title} at ${row.company}`, text: summary(ledger, now, job, research, wrote), attachments: [] });
@@ -230,7 +230,7 @@ export function summary(ledger: Ledger, row: JobRow, job: Job, r: Research, wrot
   const list = (title: string, items: string[]) => (items.length ? `${title}:\n${items.map((i) => `- ${i}`).join("\n")}` : "");
   return [
     `${row.title}\n${row.company}${job.location ? `, ${job.location}` : ""}\n${row.url}`,
-    done.length ? list("Done", done) : "Not sent: no form or address Resumetron can use was found. Apply at the link above.",
+    done.length ? list("Done", done) : `Not sent: ${row.status === "needs_human" ? row.reason : "no form or address Resumetron can use was found"}. Apply at ${row.status === "needs_human" ? row.apply_url : "the link above"}`,
     list("Other channels", r.channels.map((c) => `${c.label}: ${c.url}`)),
     list("Contacts", [...people, ...known]),
   ]

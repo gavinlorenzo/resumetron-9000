@@ -212,6 +212,8 @@ export function matchOption(answer: string, options: string[]): string | undefin
     const hit = matchOne(v, options);
     if (hit) return hit;
   }
+  // A single "I agree" box is a yes.
+  if (/^(y|yes|agree|i agree)$/i.test(answer.trim()) && options.length === 1 && /^(yes|i (agree|acknowledge|accept|consent|confirm|understand)|agree|accept|acknowledged?)\b/i.test(options[0].trim())) return options[0];
   return sameMeaning(answer, options);
 }
 
@@ -333,7 +335,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
       } else if (/resume|\bcv\b|curriculum/i.test(label) || (f.required && /attach|upload|^$/i.test(label))) {
         out.push({ field: f, status: "fill", value: inp.resumePath, source: "file" });
       } else {
-        out.push(missing(f, "unrecognized upload"));
+        out.push(missing(f, "only you can provide this file"));
       }
       continue;
     }
@@ -364,7 +366,9 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     }
     const lives = RESIDENCE.find(([re]) => re.test(label))?.[1](inp.pool);
     if (lives) {
-      out.push(settle(f, lives, "identity"));
+      const settled = settle(f, lives, "identity");
+      const elsewhere = f.options.filter((o) => /\b(not listed|other state|none of (these|the above)|another state)\b/i.test(o));
+      out.push(settled.status === "needs_human" && elsewhere.length === 1 ? { field: f, status: "fill", value: elsewhere[0], source: "identity" } : settled);
       continue;
     }
     const worked = workedHereAnswer(label, inp.job.company, inp.pool);
