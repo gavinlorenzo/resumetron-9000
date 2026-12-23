@@ -6,7 +6,7 @@ import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import { BrowserHost } from "./browser.ts";
-import { type ExclusionKind, Ledger, type Outcome, SENT, screenOf } from "./ledger.ts";
+import { type ExclusionKind, Ledger, type Outcome, SENT, screenOf, employerForm } from "./ledger.ts";
 import { quantities } from "./guard.ts";
 import { importConnections, networkCompanies } from "./network.ts";
 import { draftFollowup, draftStories, draftThanks, dueFollowups, followupsFor, prepPack } from "./aftercare.ts";
@@ -597,6 +597,8 @@ program
         throw new Error(`${row.company} | ${row.title} is ${row.status} (${row.reason ?? ""}); check ${join(row.packet_dir ?? "", "after-submit.png")} before using --force`);
       }
       const job = ctx.ledger.job(row);
+      const employers = screenOf(row).employerUrl;
+      if (o.handoff && employers && !employerForm(job)) job.applyUrl = employers;
       if (!job.description) job.description = (await readPosting(job.url)).description; // dropped when it was skipped
       if (ctx.cfg.matching.checkLiveness) {
         const live = await checkLiveness(job);
@@ -902,7 +904,7 @@ program
         check(false, errorMessage(e));
       }
     }
-    if (!cfg.sources.lookup) log("note no web search is set up (sources.lookup, see the README), so employers' own forms and the people hiring aren't looked up");
+    if (cfg.sources.lookup?.type !== "command") log(`note finding the people who are hiring needs Claude Code or another command with web search (sources.lookup, see the README)${cfg.sources.lookup ? "" : ", and so does finding employers' own forms"}`);
     if (cfg.mode === "efficiency") check(loadStandards(w).length > 0, `standard resumes for efficiency mode (${loadStandards(w).length})`);
     const browser = new BrowserHost({ headless: true, channel: cfg.browser.channel });
     try {

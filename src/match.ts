@@ -12,11 +12,20 @@ const phraseIn = (phrase: string, text: string) =>
   new RegExp(`(^|[^a-z0-9])${escapeRegex(normalize(phrase))}($|[^a-z0-9])`).test(normalize(text));
 
 /** Hard rules that need no model. Returns the reason a job is out, or null. */
+/** Titles that ask for more years than someone starting out has: [up to this many years, titles]. */
+const TOO_SENIOR: [years: number, title: RegExp][] = [
+  [5, /\b(chief|vp|svp|avp|vice president|director|head of|principal)\b/i],
+  [2, /\b(manager|sr|senior|staff|lead|architect|iii|iv)\b/i],
+];
+export const tooSenior = (title: string, years: number | null) => years !== null && TOO_SENIOR.some(([most, re]) => years <= most && re.test(title));
+
 export function hardFilter(job: Job, goal: Goal, cfg: Config, home: Home = {}): string | null {
   const place = placeProblem(job, goal, home);
   if (place) return place;
   if (goal.blockedCompanies.some((c) => normalize(c) === normalize(job.company))) return "blocked company";
-  const ex = goal.titleExclude.find((t) => phraseIn(t, job.title));
+  const title = job.title.replace(/\bsr\b\.?/i, "Senior").replace(/\bjr\b\.?/i, "Junior");
+  const ex = goal.titleExclude.find((t) => phraseIn(t, title) || phraseIn(t, job.title));
+  if (!ex && !goal.targetRoles.some((t) => phraseIn(t, job.title)) && tooSenior(job.title, goal.eligibility.yearsExperience)) return "its title asks for more years than you have";
   if (ex) return `title contains "${ex}"`;
   if (goal.dealbreakers.some((d) => /unpaid|volunteer/i.test(d)) && /\bunpaid\b|^volunteer\b(?! ?(\w+ )?(coordinat|manage|program|service|engage|director|specialist|recruit|relation))|\bvolunteer\)?$/i.test(job.title.trim())) return "unpaid, going by its title";
   if (goal.titleInclude.length && !goal.titleInclude.some((t) => phraseIn(t, job.title))) return "title matches no include term";

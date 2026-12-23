@@ -1,3 +1,4 @@
+import { fullState } from "./places.ts";
 import { inventedIn } from "./claims.ts";
 import { z } from "zod";
 import { checkProse, contentStems } from "./guard.ts";
@@ -180,10 +181,13 @@ export async function writeCoverLetter(
     stable: `CANDIDATE GOAL:\n${goal.summary}\n\nEXTRA FACTS:\n${pool.facts.join("\n") || "(none)"}${lessonsFor(goal)}`,
   };
   let letter = await completeJson(llm, { ...req, messages }, Letter, LETTER_SHAPE);
+  // The posting is passed separately: its facts are about the job, and may be restated but not claimed.
+  const grounds = `${resumeText}\n${pool.facts.join("\n")}\n${notes}\n${job.company}\n${job.title}\n${job.location}\n${[pool.contact.city, fullState(pool.contact.state)].join(" ")}`;
   const theirs = `${resumeText}\n${docToText(pool)}\n${pool.facts.join("\n")}\n${goal.summary}\n${notes ?? ""}`;
   const assess = async (l: Letter) => {
     const c = assessLetter(l, job.description, job.company);
     const invented = (await inventedIn(llm, new Map([["letter", l.paragraphs.join("\n\n")]]), theirs)).get("letter");
+    for (const p of l.paragraphs) for (const bad of checkProse(p, grounds, job.description)) c.problems.push(`"${bad.sentence}" says something the resume and facts don't: ${bad.problem}`);
     return { ...c, invented, problems: invented ? [...c.problems, `it says something the candidate never said: ${invented}`] : c.problems };
   };
   let check = await assess(letter);
@@ -208,8 +212,6 @@ export async function writeCoverLetter(
     }
   }
 
-  // The posting is passed separately: its facts are about the job, and may be restated but not claimed.
-  const grounds = `${resumeText}\n${pool.facts.join("\n")}\n${notes}\n${job.company}\n${job.title}\n${job.location}`;
   const unsupported = (l: Letter) => l.paragraphs.reduce((n, p) => n + checkProse(p, grounds, job.description).length, 0);
 
   // A second reader with fresh eyes, as a hiring manager would read it. Its edits are kept only
@@ -258,6 +260,10 @@ export async function writeCoverLetter(
       return out;
     })
     .filter(Boolean);
+  // What was cut may have been the sentence that names the job.
+  if (removed.length && paragraphs.length > 1 && !normalize(paragraphs.join(" ")).includes(normalize(job.title))) {
+    paragraphs[1] = `I'm applying for the ${job.title} position. ${paragraphs[1]}`;
+  }
   return { paragraphs, removed, hooks: check.used.map((h) => h.quote), problems: check.problems, invented: check.invented };
 }
 

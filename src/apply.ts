@@ -109,7 +109,7 @@ export class TurnedAway extends Error {
 /** Opens a hosted form and reads its fields; null when the page has no application form. */
 async function openForm(ctx: Ctx, page: Page, job: Job) {
   const res = await page.goto(job.applyUrl, { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs }).catch((e) => {
-    throw new TurnedAway(job.applyUrl, errorMessage(e).split("\n")[0]);
+    throw new TurnedAway(job.applyUrl, /timeout/i.test(errorMessage(e)) ? "no answer in time" : "it refused this computer or couldn't be reached");
   });
   if (res && ([403, 429].includes(res.status()) || res.status() >= 500)) throw new TurnedAway(job.applyUrl, `HTTP ${res.status()}`);
   await page.waitForSelector("input, textarea, select", { timeout: 20_000 }).catch(() => {});

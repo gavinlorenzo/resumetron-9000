@@ -40,25 +40,16 @@ If they already have a job in mind, show them something at once: `resumetron pre
 - Should I stick to jobs that clearly fit, or go wide?
 - Are there employers you'd love to work for, or ones I should avoid (such as your current one)?
 
-Then ask, in one more message, for the answers forms want most. Every one you get now is a job that won't stop later:
+Then ask, in one more message, for what almost every form asks:
 
 - Are you authorized to work here, will you ever need sponsorship, and are you over 18 and over 21?
-- What is your LinkedIn address? It's fine if you don't have one.
 - When can you start, and what should I say about pay?
 - Which hours can you work? Evenings, weekends, holidays, on call?
-- Are you fine with a background check and a drug test? Many forms also ask about past convictions: what should I answer?
-- Most forms make you accept a privacy notice or terms before you can apply. Should I accept those for you, or stop and show you each one? Many also ask you to certify that what you sent is true: may I, given that every answer comes from you? And may employers text you about an application?
-- Would you relocate or travel for work? Do you have a driver's license and a car?
-- For jobs on your feet: can you stand for a full shift and lift about 25 or 50 pounds?
-- For remote jobs: do you have a quiet place to work and a good internet connection?
+- What is your LinkedIn address? It's fine if you don't have one.
 - Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
-- Have you had any jobs that aren't on your resume? Forms ask whether you've worked for them before.
-- Are you bound by a non-compete or a similar agreement?
-- Do you have friends or relatives at any employer we might apply to? Otherwise I'll say nobody referred you.
-- Have you worked remotely before, and do you use AI tools such as ChatGPT in your work?
-- Do you hold any certifications or licenses that aren't on your resume?
+- Most forms make you accept a privacy notice or terms before you can apply. Should I accept those for you, or stop and show you each one?
 
-Last, ask for two or three short true stories, a few sentences each: a problem they solved, a difficult customer or coworker, something they made better. Forms often ask "tell us about a time", and these let the tool answer. Add them to `facts:` in `pool.yaml` in the person's own words.
+That is enough to start. The rest can wait until the first run is going (step 5).
 
 **4. Write the plan.** Write `goal.yaml` and `answers.yaml` in the workspace, then run `resumetron doctor` until every line says ok.
 
@@ -87,7 +78,7 @@ tracks:                     # one to four bets on where interviews will come fro
 ```yaml
 # answers.yaml: "match" says what the answer is about, in a few words. Each form question is read against
 # all of these, so write down exactly what they said, with any limits, and nothing they didn't say.
-answers:
+answers:   # write only the ones they have answered so far
   - { match: authorized to work in the United States, answer: "Yes" }
   - { match: need visa sponsorship, answer: "No" }
   - { match: over 18 and over 21, answer: "Yes to both" }
@@ -114,7 +105,19 @@ answers:
 
 A job counts as local only when its town is in `locations`, so write out the suburbs and towns within the distance they gave you, often 10 to 30 of them. Set in `eligibility` only what they told you, and leave the rest null. For each employer they named, find the careers page and run `resumetron boards --add <url> --name "<employer>"`.
 
-**5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes, so use the time to talk about their experience and add what you learn to the pool. When it finishes, pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and read them the answers it filled in (`resumetron show <id>`). Ask: "Would you be happy if I sent this?" If the run says the page is far from full, their pool is thin: ask about the jobs with the fewest bullets and add what they tell you. Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF.
+**5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes. Use the time to ask for the answers that stop some forms, a few at a time, and add them to `answers.yaml`:
+
+- Are you fine with a background check and a drug test? Many forms also ask about past convictions: what should I answer?
+- May employers text you about an application? May I certify that an application is true, given that every answer comes from you?
+- Would you relocate or travel for work? Do you have a driver's license and a car?
+- For jobs on your feet: can you stand for a full shift and lift about 25 or 50 pounds?
+- For remote jobs: do you have a quiet place to work and a good internet connection? Have you worked remotely before?
+- Have you had any jobs that aren't on your resume? Do you have friends or relatives at any employer we might apply to?
+- Are you bound by a non-compete or a similar agreement? Do you hold any licenses that aren't on your resume? Do you use AI tools such as ChatGPT in your work?
+
+Then ask for two or three short true stories, a few sentences each: a problem they solved, a difficult customer or coworker, something they made better. Forms often ask "tell us about a time", and these let the tool answer. Add them to `facts:` in `pool.yaml` in the person's own words.
+
+When the run finishes, `resumetron queue` uses the new answers. Pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and read them the answers it filled in (`resumetron show <id>`). Ask: "Would you be happy if I sent this?" If the run says the page is far from full, their pool is thin: ask about the jobs with the fewest bullets and add what they tell you. Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF.
 
 Then offer Workday if the run said how many openings are there, and give that number. Large employers use it, and each one wants an account. If the person agrees to accounts being opened in their name, they choose a password used nowhere else and set it as `RESUMETRON_WORKDAY_PASSWORD`, and you set `workday: { createAccounts: true }` in `config.yaml`.
 

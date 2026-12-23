@@ -87,7 +87,7 @@ export function unbackedNumbers(text: string, source: string | Quantity[]): stri
 // ---------------- names, tools, credentials ----------------
 
 // Capitalized words that carry no factual claim.
-const COMMON_CAPS = new Set(["i", "i'm", "i've", "i'd", "i'll", "dear", "hiring", "team", "manager", "committee", "recruiter", "thank", "sincerely"]);
+const COMMON_CAPS = new Set(["i", "i'm", "i've", "i'd", "i'll", "dear", "hiring", "team", "manager", "committee", "recruiter", "thank", "sincerely", ..."monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december".split(" ")]);
 
 /**
  * Tools, platforms, languages, and credentials that are claims in themselves. These are checked
@@ -275,6 +275,8 @@ export function checkProse(text: string, allowed: string, posting = ""): { sente
     // never claimed: a first-person sentence that doesn't address them can't use it.
     const restating = !FIRST_PERSON.test(sentence) || ADDRESSES_THEM.test(sentence);
     const nums = quantities(sentence).filter((q) => {
+      // "Two reasons for applying", "twenty minutes to talk": counts of nothing they did.
+      if (!/\d/.test(q.raw) && new RegExp(`\\b${q.raw} (reasons|parts|things|ways|points|qualities|sides|minutes)\\b`, "i").test(sentence)) return false;
       if (own.some((s) => supports(s, q))) return false;
       return !(restating && postSentences.some((p) => p.q.some((s) => supports(s, q)) && [...p.stems].some((w) => w.length >= 4 && stems.has(w))));
     });

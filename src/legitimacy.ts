@@ -35,7 +35,7 @@ const SCAM: [RegExp, string][] = [
 const WARN: [RegExp, string][] = [
   [/\b(commission[- ]only|100% commission|uncapped commission(?! plus)|unlimited earning potential|be your own boss)\b/i, "commission-only or income-opportunity language"],
   [/\b(recruit (others|your own team|friends)|build your (own )?team of|multi-?level|network marketing|downline)\b/i, "multi-level marketing language"],
-  [/\b(our client|on behalf of (our|a|an) (client|partner)|staffing (agency|firm)|recruiting (agency|firm)|third[- ]party recruiter)\b/i, "posted by a staffing agency for an unnamed employer"],
+  [/\b(our client(?![\s/]*(candidate|journey|success|base|services?|experience|support|teams?|relations))|on behalf of (our|a|an) (client|partner)|staffing (agency|firm)|recruiting (agency|firm)|third[- ]party recruiter)\b/i, "posted by a staffing agency for an unnamed employer"],
   [/\b(bank (account|routing) (number|details|information)|social security number|\bssn\b|copy of (your )?(driver'?s license|passport))\b(?![^.]{0,60}\b(after|upon|once)\b[^.]{0,30}\b(offer|hire))/i, "asks for bank or identity details up front"],
   [/[\w.+-]+@(gmail|yahoo|hotmail|outlook|aol|icloud|proton(mail)?)\.(com|me)\b/i, "applications go to a personal email address"],
   [/\b(no (experience|interview) (necessary|needed|required)|hired on the spot|start (today|immediately) (and|with) (earn|make))\b/i, "promises hiring without the usual steps"],

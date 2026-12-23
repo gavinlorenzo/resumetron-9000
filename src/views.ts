@@ -45,15 +45,15 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
   section("Ready for your approval (resumetron apply <id>)", ledger.byStatus("ready").map(line));
   section(
     "Stopped on something else (resumetron apply <id> --handoff opens it, filled in)",
-    ledger.byStatus("needs_human").filter((r) => !asked.has(r.id)).flatMap((r) => [line(r), `            ${(r.reason ?? "").slice(0, 160)}`]),
+    ledger.byStatus("needs_human").filter((r) => !asked.has(r.id)).map((r) => `${line(r)}\n            ${(r.reason ?? "").slice(0, 160)}`),
   );
   section(
     "Dropped because of your answers (resumetron apply <id> applies anyway)",
-    droppedByAnswers(ledger).flatMap((r) => [line(r), `            ${r.reason!.slice(0, 200)}`]),
+    droppedByAnswers(ledger).map((r) => `${line(r)}\n            ${r.reason!.slice(0, 200)}`),
   );
   section("Sent, latest first", ledger.sentApplications().map((a) => `  ${a.id.slice(0, 8)}  ${a.submitted_at.slice(0, 10)}  ${a.company} | ${a.title}${a.outcome && a.outcome !== "none" ? `  (${a.outcome})` : ""}`));
-  section(`Next to go out (${queued.length})`, queued.map(line), 5);
-  section("Good matches to finish yourself (open the link, or resumetron apply <id> --handoff)", yours.flatMap((r) => [line(r), `            ${r.url}${/myworkdayjobs\.com/.test(`${r.url} ${r.apply_url ?? ""}`) && !cfg.workday.createAccounts ? "  (Workday: Resumetron can send these once you allow accounts, see the README)" : ""}`]));
+  section(`${cfg.submit === "auto" ? "Next to go out" : "Next to be prepared for you"} (${queued.length})`, queued.map(line), 5);
+  section("Good matches to finish yourself (open the link, or resumetron apply <id> --handoff)", yours.map((r) => `${line(r)}\n            ${screenOf(r).employerUrl ?? r.url}${/myworkdayjobs\.com/.test(`${r.url} ${r.apply_url ?? ""}`) && !cfg.workday.createAccounts ? "  (Workday: Resumetron can send these once you allow accounts, see the README)" : ""}`));
 }
 
 export function printApplication(ledger: Ledger, id: string): void {

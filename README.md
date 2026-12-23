@@ -70,7 +70,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 
 The index is downloaded once a day and searched on your computer. Every opening in your own area is considered, whatever its title. LinkedIn and Indeed aren't searched, because they ban accounts that apply automatically. LinkedIn's job alert emails work, though: send them to the address you connect under [Email](#email), and each job that is also on the employer's own board joins the search.
 
-When a good match has no form the tool can fill in, it looks for the employer's own posting, and then for a published address to send the application to. If it finds neither, the job is listed under "Good matches" in `resumetron queue`, with links and contacts.
+When a good match has no form the tool can fill in, it looks for the employer's own posting, and then for a published address to send the application to. If it finds neither, the job is listed under "Good matches" in `resumetron queue`, with links and contacts. Outside of tech, expect to finish more of the good matches yourself than it can send, because many employers use hiring systems it can't fill in, such as iCIMS and Taleo.
 
 **What it turns down for free.** Code rejects postings that are closed, too old, in the wrong place, or that clearly require a license, clearance, degree or language you've said you don't have. It rejects postings that ask you to pay or deposit a check. It also ignores a Manatal or Breezy page unless the employer's own website links to it, because fake employers use those pages.
 
@@ -89,7 +89,7 @@ email:
 
 Put an app password (Google Account → Security → App passwords) in that environment variable and run `resumetron email test`. Outlook, Hotmail and Microsoft 365 accounts don't work, because Microsoft no longer lets apps sign in with a password.
 
-- **Contacts.** After a strong application goes out, a web search looks for the hiring manager and recruiters. An address is used only when it appears on a public page about that employer. Addresses are never guessed, and nobody gets a second first email.
+- **Contacts.** This part needs Claude Code, or another command with web search, as `sources.lookup`. After a strong application goes out, a web search looks for the hiring manager and recruiters. An address is used only when it appears on a public page about that employer. Addresses are never guessed, and nobody gets a second first email.
 - **Follow-ups.** One goes out after 7 quiet days and another 7 days later, in the same email thread. Any reply stops them.
 - **A summary to forward.** You get one short email for each of these jobs: what was sent, other places to apply, and each contact's email, phone and LinkedIn. Interview requests and offers are passed on the same way. Set `outreach.summaryTo` to send them to another address.
 - **Privacy.** Only messages about your applications, and LinkedIn job alerts, are opened. See [PRIVACY.md](PRIVACY.md).
@@ -137,7 +137,7 @@ Your data lives in `~/.resumetron` (or `--home`, or `$RESUMETRON_HOME`): `pool.y
 | `submit` | `review` | `auto` sends without asking |
 | `quota.maxPerDay`, `maxPerRun` | 15, 5 | applications |
 | `quota.maxPerCompanyPer30Days` | 2 | |
-| `quota.maxTokensPerRun` | 400,000 | |
+| `quota.maxTokensPerRun` | 400,000 | 1,000,000 when it runs through Claude Code, where web searches count too |
 | `matching.minFit`, `minFitBroad` | 70, 50 | lowest fit score worth applying to |
 | `outreach.enabled`, `minFit`, `maxPerDay` | true, 70, 10 | emails to people hiring |
 | `followup.afterDays`, `max` | 7, 2 | |

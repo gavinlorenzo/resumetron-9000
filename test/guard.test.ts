@@ -128,3 +128,9 @@ test("a leadership word of one kind doesn't license another, and an added claim 
   assert.ok(JSON.stringify(doc).includes(JSON.stringify(original).slice(1, -1)));
   assert.match(issues[0].problem, /adds a claim: surgery/);
 });
+
+test("ordinary counts, weekdays and months in a letter aren't taken for claims", async () => {
+  const { checkProse } = await import("../src/guard.ts");
+  for (const s of ["I have two reasons for applying.", "Could we talk on Monday or Tuesday?", "I would welcome twenty minutes to talk."]) assert.deepEqual(checkProse(s, "Clerk"), [], s);
+  assert.equal(checkProse("I led two teams.", "Clerk").length, 1);
+});

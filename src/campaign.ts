@@ -1,7 +1,7 @@
 import type { Alert } from "./email.ts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
-import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey, employerForm, sameJob } from "./ledger.ts";
+import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey, employerForm, sameJob, screenOf } from "./ledger.ts";
 import { NEARBY } from "./directory.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
@@ -379,6 +379,8 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
     try {
       const urls = await sources.lookup(j.company, j.title);
       outcome = urls.length ? await linkForm(ctx, j, urls, found) : "none";
+      const row = outcome.startsWith("miss:") ? ledger.get(j.id) : undefined;
+      if (row) ledger.setScreen(row.id, { ...screenOf(row), employerUrl: urls[0] });
     } catch (e) {
       log(`  lookup for ${j.company} / ${j.title} failed: ${errorMessage(e)}`);
       continue;

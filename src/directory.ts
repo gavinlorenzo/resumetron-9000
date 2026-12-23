@@ -1,3 +1,4 @@
+import { tooSenior } from "./match.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -51,12 +52,6 @@ const stem = (w: string) => (w.length > 4 ? w.replace(/(ies|y)$/, "i").replace(/
 const ENOUGH = 0.55;
 const joined = (s: string) => normalize(s).replace(/\bdata entry\b/g, "dataentry").replace(/\binternship\b/g, "intern");
 const titleWords = (title: string) => joined(title).split(" ").map(stem);
-/** Titles that ask for more years than someone starting out has: [up to this many years, titles]. */
-const TOO_SENIOR: [years: number, title: RegExp][] = [
-  [5, /\b(chief|vp|svp|avp|vice president|director|head of|principal)\b/i],
-  [2, /\b(manager|sr|senior|staff|lead|architect|iii|iv)\b/i],
-];
-
 export class Directory {
   private cache?: Cache;
   private seenIn?: Map<string, number>;
@@ -178,7 +173,7 @@ export class Directory {
             account.add(location);
           }
           const remote = j.remote === true || /\bremote\b/i.test(`${location} ${j.title}`);
-          if (excluded?.test(normalize(j.title)) || (years !== null && TOO_SENIOR.some(([most, re]) => years <= most && re.test(j.title)))) continue;
+          if (excluded?.test(normalize(j.title)) || tooSenior(j.title, years)) continue;
           if (placeProblem({ location, title: j.title, remote }, goal, home)) {
             if (mine && !remote && !goal.remoteOnly && statesIn(location).includes(mine)) elsewhere++;
             continue;

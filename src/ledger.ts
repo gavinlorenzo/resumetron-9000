@@ -65,6 +65,8 @@ export interface ScreenDetail {
   retried?: boolean;
   /** Runs in which the site didn't open. */
   turnedAway?: number;
+  /** The employer's own page for this job, on a site Resumetron can't fill in. */
+  employerUrl?: string;
 }
 
 export const screenOf = (row: Pick<JobRow, "screen">): ScreenDetail => (row.screen ? JSON.parse(row.screen) : {});
