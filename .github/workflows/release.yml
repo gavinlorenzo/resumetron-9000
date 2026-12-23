@@ -3,7 +3,7 @@ name: release
 on:
   push:
     branches: [main]
-    paths: [src/**, .claude/skills/**, package.json, package-lock.json]
+    paths: [src/**, test/**, .github/workflows/release.yml, .claude/skills/**, package.json, package-lock.json]
 permissions:
   contents: write
 concurrency: release
