@@ -227,6 +227,9 @@ export const canSend = (job: Job, cfg: Pick<Config, "email" | "workday">) =>
 /** Nearly every employer on Workday wants an account there, so those jobs need a password and your permission to register. */
 export const workdayReady = (cfg: Pick<Config, "workday">) => cfg.workday.createAccounts && Boolean(process.env[cfg.workday.passwordEnv]);
 
+/** Workable checks for a person on every application, so these never go out by themselves. */
+export const wantsPerson = (url: string) => /^https:\/\/apply\.workable\.com\//i.test(url);
+
 /** Workday asked for a person lately, so its jobs wait. */
 export const resting = (ledger: Ledger, url: string) => isWorkdayUrl(url) && (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString();
 
@@ -239,7 +242,7 @@ export function matchesWaiting(ledger: Ledger, cfg: Config, breadth: Goal["bread
   const rows = ledger.screened(breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit);
   const sendable = rows.filter((r) => canSend(ledger.job(r), cfg));
   const allowed = ledger.underCompanyLimit(sendable, cfg.quota.maxPerCompanyPer30Days);
-  const waits = (r: JobRow) => resting(ledger, ledger.job(r).applyUrl);
+  const waits = (r: JobRow) => resting(ledger, ledger.job(r).applyUrl) || wantsPerson(ledger.job(r).applyUrl);
   const stopped = ledger.byStatus("needs_human").filter((r) => r.stop === "human_check");
   return {
     queued: allowed.filter((r) => !waits(r)),
@@ -293,7 +296,9 @@ export function sentFrom(from: string, company: string): boolean {
   const words = companyKey(company).split(" ").filter(Boolean);
   const joined = words.join("");
   const initials = normalize(company).split(" ").filter((w) => !/^(of|and|the|for|in|a)$/.test(w)).map((w) => w[0]).join("");
-  return domain === joined || (domain.length >= 4 && (words.some((_, i) => words.slice(0, i + 1).join("") === domain) || (domain.startsWith(joined) && /^(hq|inc|careers?|jobs|corp|group|co|usa?|llc|health|team|labs|app|online)$/.test(domain.slice(joined.length))))) || (words.length >= 3 && domain === initials);
+  // "first.com" isn't First Student: a common word alone names nobody.
+  const alone = !/^(first|american?|national|united|city|state|county|global|general|international|universal|advanced|premier|central|southern|northern|eastern|western|pacific|atlantic|modern|smart|community|public|home|health|family|people|world|best|next|open|direct|professional|university|college|school|bank|care)$/.test(domain);
+  return domain === joined || (domain.length >= 4 && (words.some((_, i) => (i > 0 || alone) && words.slice(0, i + 1).join("") === domain) || (domain.startsWith(joined) && /^(hq|inc|careers?|jobs|corp|group|co|usa?|llc|health|team|labs|app|online)$/.test(domain.slice(joined.length))))) || (words.length >= 3 && domain === initials);
 }
 const ONE_TIME_CODE = /\b(security|verification|confirmation|one.?time|access|sign.?in|login) (pass)?code\b|\bverify your (e-?mail|account|identity)\b/i;
 /** A subject that sounds like an invitation. Such mail is only pointed out when it can't be tied to an application, never opened. */

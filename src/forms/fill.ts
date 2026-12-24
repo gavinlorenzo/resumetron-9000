@@ -31,6 +31,9 @@ export function holds(shown: string, want: string): boolean {
   const [s, w] = [bare(shown), bare(want)];
   if (!s) return false;
   if (s === w || s.startsWith(w)) return true;
+  // A calendar box may show 01/25/2027 as 2027-01-25.
+  const [iso, date] = [shown.trim().match(/^(\d{4})-(\d\d)-(\d\d)$/), want.match(/^(\d\d)\/(\d\d)\/(\d{4})$/)];
+  if (iso && date) return iso[1] === date[3] && iso[2] === date[1] && iso[3] === date[2];
   if (/^https?:/i.test(want) && w.endsWith(s)) return true;
   if (/^[\d\s().+-]+$/.test(want) && digits(want).length >= 10) return digits(shown).slice(-10) === digits(want).slice(-10);
   return /^[\d.,]+$/.test(want) && /^[\d.,\s$]+$/.test(shown) && Number(shown.replace(/[^\d.]/g, "")) === Number(want.replace(/,/g, ""));
@@ -205,6 +208,14 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
             await loc.fill("");
             await loc.pressSequentially(String(r.value), { delay: 30 });
             await loc.press("Tab");
+            await page.waitForTimeout(300);
+            if (!holds(await loc.inputValue(), String(r.value))) {
+              // Paylocity's box has its slashes in place already and takes only the digits, from the start.
+              await loc.click();
+              await loc.press("Home");
+              await loc.pressSequentially(String(r.value).replace(/\D/g, ""), { delay: 30 });
+              await loc.press("Tab");
+            }
           } else await loc.fill(String(r.value));
       }
     } catch {
@@ -270,8 +281,8 @@ function watchUploads(page: Page) {
 
 /** Other names for "an online job board" in an employer's own list of sources, tried in order. */
 const HEARD = /how did you (hear|find|learn)|where did you (hear|find|see)|\bsource\b/i;
-const HEARD_SEARCHES = ["Job Board", "Website", "Other"];
-const HEARD_OPTION = /^(other )?(online |internet )?(job ?(board|site)s?|((company|corporate|our|career|careers) )*(web ?site|web site|career site|careers page))( other)?$/;
+const HEARD_SEARCHES = ["Job Board", "Other", "Website"];
+const HEARD_OPTION = /^(other )?(online |internet )?(job ?(board|site)s?|((company|corporate|our|career|careers) )*(web ?site|web site|career site|careers page))( other)?$|^other$/;
 
 /**
  * Workday's search-and-pick prompts: type the answer, press Enter, and choose the offered option

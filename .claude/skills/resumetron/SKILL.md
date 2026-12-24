@@ -103,6 +103,7 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - When can you start, and which hours can you work: evenings, weekends, holidays?
 - What pay should I ask for? Some forms take only a number, so save one with its period ("$18 an hour").
 - Have you applied to any employers yourself in the past year? Are there any you'd love to work for, or that I should avoid, such as your current one?
+- (Only when a job on the resume has years without months:) Which months did you start and finish there? Forms ask for years of experience, and "2021 - 2023" could be one year or three. Put the months in `pool.yaml`.
 - Which everyday software have you used that isn't on your resume, such as Word, Excel, Outlook or Google Docs? Do you hold any certificates or licenses, such as CPR or food handling?
 - When a form asks about other software, certificates or experience your resume doesn't mention, should I answer No, or stop and ask you each time? Answering No keeps applications moving; asking gives you the chance to say Yes.
 - Is any job missing from your resume, even a short or old one? Forms ask "Have you ever worked for us?", and I'll answer from your list.

@@ -132,7 +132,7 @@ async function readForm(ctx: Ctx, page: Page, job: Job, resumePath?: string) {
   });
   if (res && [404, 410].includes(res.status())) throw new Gone(`closed: its page is gone (${job.applyUrl})`);
   if (res && ([403, 429].includes(res.status()) || res.status() >= 500)) throw new TurnedAway(job.applyUrl, `HTTP ${res.status()}`);
-  await page.waitForSelector("input, textarea, select", { timeout: 20_000 }).catch(() => {});
+  await page.locator("input, textarea, select").filter({ visible: true }).first().waitFor({ timeout: 20_000 }).catch(() => {});
   await page.waitForTimeout(1000);
   await declineCookies(page);
   if (isPaylocityUrl(job.applyUrl) && !(await passResumePopup(page, resumePath))) throw new TurnedAway(job.applyUrl, "the resume upload didn't finish");

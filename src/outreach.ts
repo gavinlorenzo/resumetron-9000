@@ -6,7 +6,7 @@ import { z } from "zod";
 import { draftFollowup, dueFollowups, emailTarget, followupsFor, markSent } from "./aftercare.ts";
 import type { Config } from "./config.ts";
 import { ownSite } from "./campaign.ts";
-import { type Mailbox, type Reply, sendToEmployer, sentFrom } from "./email.ts";
+import { type Mailbox, type Reply, neverLeft, sendToEmployer, sentFrom } from "./email.ts";
 import { checkProse, unfinished } from "./guard.ts";
 import { type JobRow, type Ledger, SENT, companyKey, employerForm } from "./ledger.ts";
 import { type Llm, type Meter, completeJson, createLlm } from "./llm/index.ts";
@@ -206,7 +206,12 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
         try {
           await writeTo(ctx, row, job, packet!, c, purpose);
         } catch (e) {
-          log(`  ${row.company}: didn't write to ${c.name}: ${errorMessage(e)}`);
+          log(`  ${row.company}: ${e instanceof MaybeSent ? "an email may not have reached" : "didn't write to"} ${c.name}: ${errorMessage(e)}`);
+          if (e instanceof MaybeSent && purpose === "application") {
+            ledger.setStatus(row.id, "unconfirmed", { reason: `the email to ${c.email} may not have arrived (${e.message})`, packet_dir: packet!.dir });
+            ledger.setChannel(row.id, "email");
+            break;
+          }
           continue;
         }
         wrote.push(c);
@@ -242,6 +247,9 @@ const PURPOSE = {
 };
 
 /** An email to one person with the resume attached. */
+/** The connection broke while an email was going out, so it may have arrived. */
+class MaybeSent extends Error {}
+
 async function writeTo(ctx: OutreachCtx, row: JobRow, job: Job, packet: Packet, to: Reachable, purpose: keyof typeof PURPOSE): Promise<void> {
   const { pool, ledger } = ctx;
   if (!packet.resumeText.trim()) throw new Error("the resume's text is missing");
@@ -281,7 +289,9 @@ async function writeTo(ctx: OutreachCtx, row: JobRow, job: Job, packet: Packet, 
   }
   body = [`${body}\n\nBest regards,\n${pool.contact.name}`, pool.contact.phone].filter(Boolean).join("\n");
   const message = { to: to.email, subject: `${title}${purpose === "interest" ? "" : " application"} - ${pool.contact.name}`, text: body, attachments: [packet.resumePath] };
-  const messageId = await sendToEmployer(ctx.mailbox!, message, job);
+  const messageId = await sendToEmployer(ctx.mailbox!, message, job).catch((e: unknown) => {
+    throw neverLeft(e) ? e : new MaybeSent(errorMessage(e));
+  });
   ledger.recordOutreach({ jobId: row.id, email: to.email, name: to.name, messageId });
   writeFileSync(join(packet.dir, `note-${to.email.replace(/[^\w.@-]/g, "_")}.txt`), `To: ${to.email}\nSubject: ${message.subject}\n\n${body}\n`);
 }

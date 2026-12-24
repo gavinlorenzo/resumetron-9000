@@ -5,7 +5,7 @@ import { addAlerts, type CampaignCtx, FROM_INDEX, applyPlan, discoverBoards, gat
 import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
-import { canSend, resting, syncInbox } from "./email.ts";
+import { canSend, resting, syncInbox, wantsPerson } from "./email.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { checkGates } from "./gates.ts";
@@ -75,7 +75,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
     enough: cfg.quota.maxPerDay * STOCK_DAYS,
-    sendable: () => ledger.underCompanyLimit(ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg) && !resting(ledger, ledger.job(row).applyUrl)), cfg.quota.maxPerCompanyPer30Days),
+    sendable: () => ledger.underCompanyLimit(ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg) && !resting(ledger, ledger.job(row).applyUrl) && !wantsPerson(ledger.job(row).applyUrl)), cfg.quota.maxPerCompanyPer30Days),
     async rejectIfClosed(job) {
       if (!cfg.matching.checkLiveness || !camp.sources.alive) return undefined;
       const live = await camp.sources.alive(job);

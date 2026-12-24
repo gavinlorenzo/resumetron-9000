@@ -502,3 +502,33 @@ test("a form a person sent is remembered even when its thanks aren't recognized"
   setTimeout(() => void page.close(), 1500);
   assert.equal(await waiting, "maybe");
 });
+
+test("a date box that has its slashes in place already still gets its date", async () => {
+  const { fillForm, holds } = await import("../src/forms/fill.ts");
+  assert.ok(holds("2027-01-25", "01/25/2027"));
+  assert.ok(!holds("2027-01-26", "01/25/2027"));
+  const page = await browser.newPage();
+  // Like Paylocity's: a slash typed by hand spoils it, and leaving the box turns the date around.
+  await page.setContent(`<form><label for="d">Available to Start</label><input id="d" placeholder="MM/DD/YYYY" required></form><script>
+    const d = document.getElementById("d"); let bad = false;
+    d.onfocus = () => { bad = false; d.value = ""; };
+    d.onkeydown = (e) => { if (e.key === "/") bad = true; };
+    d.onblur = () => { const m = d.value.match(/^(\\d\\d)(\\d\\d)(\\d{4})$/); d.value = m && !bad ? m[3] + "-" + m[1] + "-" + m[2] : ""; };</script>`);
+  const [field] = await extractFields(page);
+  assert.deepEqual(await fillForm(page, [{ field, status: "fill", value: "01/25/2027", source: "bank" }]), []);
+  assert.equal(await page.locator("#d").inputValue(), "2027-01-25");
+  await page.close();
+});
+
+test("a line of the resume backs a No only when it is about the thing asked", async () => {
+  const { judge } = await import("../src/forms/judge.ts");
+  const pool = examplePool();
+  pool.sections.push({ key: "extra", heading: "Extra", type: "inline", entries: [{ id: "x", label: "Languages", items: [{ id: "l", text: "Spanish (conversational)" }] }] } as never);
+  const ask = async (label: string, basis: string, answer = "No") => {
+    const llm = { complete: async () => ({ text: JSON.stringify({ questions: [{ id: "Q1", verdict: "answer", answer, basis }] }), usage: { input: 1, output: 1, cached: 0 } }) };
+    return (await judge(llm, [{ label, kind: "radio", options: ["Yes", "No"] }], { pool, bank: { answers: [] } }, "Acme", () => false))[0].verdict;
+  };
+  assert.equal(await ask("Are you fluent in Spanish?", "Spanish (conversational)"), "answer");
+  assert.equal(await ask("Do you have 3 or more years of Spanish teaching?", "Spanish (conversational)"), "ask");
+  assert.equal(await ask("Have you used Salesforce?", "Spanish (conversational)"), "ask");
+});

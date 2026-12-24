@@ -157,6 +157,8 @@ const LEAST = 0.3;
 export const worthApplying = (s: Screen, minFit: number) => !s.dealbreaker && s.fit >= minFit && (s.factors.goals ?? 1) >= LEAST && (s.factors.requirements ?? 1) >= LEAST;
 
 /** "Starts immediately" is how postings say they are hiring. Two weeks' notice doesn't break it. */
+/** Words that prove nothing alone: "This role". */
+const EMPTY_WORDS = /^(this|that|the|these|and|for|with|our|you|your|will|are|role|position|job|company|team|candidate|work)$/;
 const HIRING_NOW = /\b(immediate(ly)?|as soon as possible|asap|right away|urgent(ly)?)\b/i;
 
 /**
@@ -218,7 +220,7 @@ export async function screenJobs(
     const posting = normalize(`${items[i].job.title} ${items[i].job.location} ${items[i].job.description}`);
     const parts = (v.conflict?.quote ?? "").split(/\.{3}|…/).map(normalize).filter(Boolean); // a quote may be shortened with "..."
     const conflict = v.conflict && !(HIRING_NOW.test(v.conflict.quote) && /start|notice|week|availab/i.test(v.conflict.limit)) ? v.conflict : undefined;
-    const said = conflict && parts.join(" ").length > 3 && parts.every((p) => posting.includes(p));
+    const said = conflict && parts.some((p) => p.split(" ").some((w) => w.length > 2 && !EMPTY_WORDS.test(w))) && parts.every((p) => posting.includes(p));
     // One it can't find in the posting isn't grounds to reject the job, but you should see it.
     const gaps = conflict && !said ? [`may break your limit (${conflict.limit})`, ...v.gaps] : v.gaps;
     return { ...v, gaps, fit: fitFrom(v.factors, weights), dealbreaker: Boolean(v.wrongPlace), ...(said ? { dealbreaker: true, reason: `it breaks your limit (${conflict.limit}): "${conflict.quote}"` } : {}) };

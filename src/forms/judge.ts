@@ -77,7 +77,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
 }
 
 /** What applying at all says about them. It's the tool's wording, not theirs, so it never settles a personal question alone. */
-const FOUND = "They found this job on an online job board. When a form doesn't offer that, they found it on the company's website or careers page. Anything else they said about how they find jobs comes first.";
+const FOUND = "They found this job on an online job board. When a form doesn't offer that, the answer is 'Other'; when it offers neither, they found it on the company's website or careers page. Anything else they said about how they find jobs comes first.";
 const UNREFERRED = "They found this posting themselves: nobody referred them to it, and no recruiter or agency sent them.";
 const ASSUMED = [
   FOUND,
@@ -96,6 +96,13 @@ const ASK_ME = /, they answer: "ask\b/i;
 /** A resume leaves things out, so its list of employers never proves a "No". */
 const provesNothing = (label: string, cited: string[], answer: string) =>
   cited.some((s) => ASK_ME.test(s)) || (cited.length > 0 && NO.test(answer) && cited.every((s) => s.startsWith(EMPLOYERS) || (NAMED_EMPLOYER.test(label) && UNLISTED.test(s))));
+const DURATION = /\b(years?|months?|how long)\b/i;
+const COMMON = /^(experience|have|with|work\w*|years?|months?|least|more|this|that|from|your|their|present|position|role)$/;
+/** A line of the resume backs a "No" only when it is about the thing asked ("Spanish (conversational)" for "Are you fluent in Spanish?"), and never on how long: "2021 - 2023" may be one year or three. */
+const lineBacksNo = (label: string, line: string) => {
+  const words = new Set(normalize(line).split(" ").filter((w) => w.length >= 4 && !COMMON.test(w)));
+  return !DURATION.test(label) && normalize(label).split(" ").some((w) => words.has(w));
+};
 /** What the tool may say for them on a personal question, because it knows: how the job was found, and that nobody referred them. */
 const toolMaySay = (label: string, cited: string[], answer: string) =>
   (/\brefer(red|ral|rer)\b/i.test(label) && !/relat(ed|ive)|family|friend|know/i.test(label) && cited.includes(UNREFERRED) && NO.test(answer)) ||
@@ -127,7 +134,7 @@ const SYSTEM = `You help someone apply for jobs. You are given the questions on 
 "write": a text question that asks for something in their own words, such as why they want the job, what they did, or an example, and their background holds real material for it. Someone else will write it.
 "ask": everything else. This includes promises, preferences and opinions they haven't given, personal facts they haven't mentioned, relatives, legal history, and anything you are unsure about.
 
-People leave things off a resume: common software, certificates, short jobs. When a question asks about a tool, a license, a certificate, a kind of work or a duty that their background doesn't show ("Have you used Microsoft Word?", "Are you CPR certified?", "Have you written SOPs?"), follow what they said about that subject, or their statement about experience the resume doesn't show: if it says to answer No, the answer is "No", or 0 when it asks for years, with that statement as the basis. If it says to ask, or they said nothing about it, "ask". Only they can say whether they ever worked for a named employer. How they worked, such as remotely, is "ask" too. What their jobs plainly involve counts as experience: someone who worked in a cafe or a shop has served customers and worked at a fast pace, so "Yes", copying that job from the background as the basis. Their total years of work experience are the years their jobs in the background cover, with overlapping years counted once; copy the dates of the earliest job as the basis.
+People leave things off a resume: common software, certificates, short jobs. When a question asks about a tool, a license, a certificate, a kind of work or a duty that their background doesn't show ("Have you used Microsoft Word?", "Are you CPR certified?", "Have you written SOPs?"), follow what they said about that subject, or their statement about experience the resume doesn't show: if it says to answer No, the answer is "No", or 0 when it asks for years, with that statement as the basis. If it says to ask, or they said nothing about it, "ask". Only they can say whether they ever worked for a named employer. How they worked, such as remotely, is "ask" too. What their jobs plainly involve counts as experience: someone who worked in a cafe or a shop has served customers and worked at a fast pace, so "Yes", copying that job from the background as the basis. A question about years in one field or duty counts only the time their dates prove: "2021 - 2023" with no months may be just over one year or almost three. Answer when every reading of the dates gives the same answer, and otherwise "ask". Their total years of work experience are the years their jobs in the background cover, with overlapping years counted once; copy the dates of the earliest job as the basis.
 
 Applying already says they are willing to do the job's everyday work. "Are you comfortable talking with customers by phone most of the day?", "Can you work at a fast pace?" and "Are you willing to learn new software?" get "Yes" from that statement, unless something they said goes against it. When a text box asks how they feel about those everyday duties, it is "write". It covers nothing else: hours, dates, training schedules, travel, pay, equipment, internet, workspace, health, lifting, driving, tests, checks and contracts each need their own statement.
 
@@ -185,7 +192,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const quote = normalize(collapse(r.basis ?? ""));
     const quoted = !cited.length && quote.length >= 6 && ` ${normalize(background)} `.includes(` ${quote} `);
     if (cited.some((s) => !s) || (!cited.length && !quoted) || ((personal(f.label) || (THEIRS.test(f.label) && !quoted)) && (quoted || (cited.every((s) => ASSUMED.includes(s) || NOT_SENT.test(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
-    if (provesNothing(f.label, cited, values[0])) return { verdict: "ask", reason: "your resume doesn't mention it, so only you can say" };
+    if (provesNothing(f.label, cited, values[0]) || (quoted && NO.test(values[0]) && !lineBacksNo(f.label, quote))) return { verdict: "ask", reason: "your resume doesn't mention it, so only you can say" };
     const from = cited.length ? "bank" : "llm";
     const rulesOut = r.rulesOut ? { rulesOut: true } : {};
     const because = cited.length ? cited.join(" ") : r.basis!;
