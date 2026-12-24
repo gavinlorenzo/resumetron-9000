@@ -333,6 +333,11 @@ program
       console.log(s);
       appendFileSync(logFile, `${new Date().toISOString().slice(11, 19)} ${s}\n`);
     };
+    // Node leaves without a word when it is waiting for something that can no longer happen.
+    let ended = false;
+    process.once("exit", () => {
+      if (!ended) runLog("This run ended before it was finished. The next one carries on from here.");
+    });
     try {
       await withCtx(async (ctx) => {
         ctx.log = runLog;
@@ -352,6 +357,7 @@ program
         }
       });
     } finally {
+      ended = true;
       release();
     }
   });
