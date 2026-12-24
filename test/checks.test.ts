@@ -581,8 +581,9 @@ test("ordinary wording is never mistaken for a requirement or a scam", () => {
     "Requires 4+ years of experience.\nAn associate's degree with at least 1 year of experience is also accepted.",
   ]) assert.equal(checkGates(posting(text), junior).reject, null, text);
   const long = "x ".repeat(300);
-  for (const text of ["Purchase supplies and equipment for after-school programs.", "Deposit cash and check payments daily.", "Process each application fee.", "You will cash a check for customers at the teller window.", "Package inspection duties on the packing line.", "You will buy equipment for client labs.", "Employees must purchase their own uniform shoes."]) assert.deepEqual(postingSignals(job(`${long} ${text}`)).severe, [], text);
+  for (const text of ["Purchase supplies and equipment for after-school programs.", "Deposit cash and check payments daily.", "Process each application fee.", "Base Pay: Starting at $14 per hour for training, with bonuses.", "What you will receive: Full time, bi-weekly pay at $13 per hour - Paid training and continued support.", "We will pay you to complete online training.", "Apply daily cash (check, ACH, wires and credit cards).", "You will cash a check for customers at the teller window.", "Package inspection duties on the packing line.", "You will buy equipment for client labs.", "Employees must purchase their own uniform shoes."]) assert.deepEqual(postingSignals(job(`${long} ${text}`)).severe, [], text);
   assert.match(postingSignals(job(`${long} You must pay a $50 registration fee.`)).severe.join(), /fee/);
+  assert.match(postingSignals(job(`${long} If selected for hire, agents must pay $50 for their background check.`)).severe.join(), /pay for something/);
 });
 
 test("a high average doesn't carry a job they don't want, and one turned down can be put back", () => {

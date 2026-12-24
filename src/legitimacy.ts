@@ -24,7 +24,8 @@ const NEGATED = /\b(never|not|no|nor|won'?t|will not|does ?n[o']?t|do not|don'?t
 const sentenceBefore = (text: string, at: number) => text.slice(Math.max(0, at - 200), at).split(/[.!?\n]/).pop() ?? "";
 
 const SCAM: [RegExp, string][] = [
-  [/\b(you|candidates?|applicants?|new hires?|employees?|must|required|need|your own|own expense)\b[^.]{0,30}\b(pay|purchase|buy|cover the cost of)\b[^.]{0,40}\b(training|starter kit|registration|background check)\b(?![^.]{0,40}\b(reimburs|provided|covered|paid for by))/i, "asks you to pay for something to start"],
+  // The applicant has to be the one paying: "base pay at $14 an hour for training" and "we will pay for training" are not this.
+  [/\b(must|needs? to|have to|required to|asked to|responsible for|(you|candidates?|applicants?|agents?|employees?|hires?) will|you'll)\s+(first |also |then )?(pay(ing)?|purchas(e|ing)|buy(ing)?|cover(ing)?)\b(?! you\b)[^.]{0,40}\b(training|starter kit|registration|background check)\b(?![^.]{0,40}\b(reimburs|provided|covered|paid for by))/i, "asks you to pay for something to start"],
   [/\b(pay|charged?|charges|refundable|requires? an?|there is an?|\$ ?\d+)\b[^.]{0,30}\b(application|registration|processing|onboarding|placement) fee\b|\b(application|registration|processing|onboarding|placement) fee\b[^.]{0,30}(\brequired|\brefundable|\$ ?\d|\bmust be paid|\bapplies)/i, "charges an application or placement fee"],
   [/\b(mail|send|email|receive)\b[^.]{0,30}\b(check|cheque)\b[^.]{0,30}\b(deposit|cash)\b|\b(check|cheque)\b[^.]{0,60}\b(gift cards?|send (back|the (rest|remainder)))\b/i, "involves depositing checks: a common fake-job scam"],
   // Moving money is the scam; a fintech job that mentions gift cards or crypto as products is not.
