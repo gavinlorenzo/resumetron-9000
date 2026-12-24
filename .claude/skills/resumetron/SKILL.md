@@ -147,6 +147,7 @@ Run the install command again first, then `resumetron skill`: they update the to
 - **News from outside email,** such as a phone call: `resumetron outcome <job id> interview` (or `rejected`, `offer`).
 - **New directions.** `resumetron review` proposes new bets, and `resumetron track approve <id>` starts one. Leave a bet alone while its verdict is "too early" or "inconclusive".
 - **Jobs turned down.** `turnedDown` in `resumetron queue --json` lists jobs that scored well but broke one of their limits, with the reason. Name the best one or two. If they want one, run `resumetron restore <id>`. If the reason was wrong, correct the limit in `goal.yaml` or `answers.yaml`. `ruledOut` lists jobs left out by a rule, each with the sentence from the posting that caused it. Read those sentences, and restore any job where the rule misread one.
+- **Fake employers.** Some listings use a real company's name to collect personal details. Tell the person before they answer if a reply asks for a Social Security number, bank details or a photo of an ID before a real interview, offers the job over text or chat alone, sends a check, or asks them to buy something. Look up the company's own website, and have them call the number there to ask whether the job is real.
 - **People they know.** With LinkedIn's data export, `resumetron connections Connections.csv` shows who they know at each employer. A referral beats a cold application, so offer to draft that message.
 
 ## Interviews and offers
