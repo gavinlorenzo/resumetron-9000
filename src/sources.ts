@@ -375,21 +375,24 @@ async function breezyPosting(raw: string, company: string): Promise<Job | null> 
 /** Boards read one posting at a time, because they have no listing API to sweep. */
 export const isSinglePostingUrl = (url: string) => isManatalUrl(url) || isBreezyUrl(url) || isPaylocityUrl(url);
 
-/** One Paylocity posting, from the job data its page carries for search engines. */
+/** One Paylocity posting. Its page carries job data for search engines (date, pay, town) unless the job is remote. */
 async function paylocityPosting(raw: string, company: string): Promise<Job | null> {
   const id = raw.match(/\/Jobs\/(?:Details|Apply)\/(\d+)/i)?.[1];
   if (!id) return null;
   const url = `https://recruiting.paylocity.com/recruiting/Jobs/Details/${id}`;
-  const data = (await (await politeFetch(url)).text()).match(/application\/ld\+json">\s*(\{[\s\S]*?\})\s*<\/script>/)?.[1];
-  if (!data) return null; // a closed job leads to "Job not found"
-  const j = JSON.parse(data);
-  const place = [j.jobLocation].flat()[0]?.address;
-  const pay = j.baseSalary?.value;
-  const location = [place?.addressLocality, place?.addressRegion].filter(Boolean).join(", ");
+  const page = await (await politeFetch(url)).text();
+  const html = page.split('class="job-preview-details">')[1]?.split(/<footer|<script/)[0];
+  if (!html) return null; // a closed job leads to "Job not found"
+  const shown = JSON.parse(page.match(/window\.pageData = (\{.*?\});/)?.[1] ?? "{}");
+  const data = JSON.parse(page.match(/application\/ld\+json">\s*(\{[\s\S]*?\})\s*<\/script>/)?.[1] ?? "{}");
+  const place = [data.jobLocation].flat()[0]?.address;
+  const pay = data.baseSalary?.value;
+  const line = htmlToText(page.match(/class="preview-location">([\s\S]*?)<\/div>/)?.[1] ?? "").replace(/\s+/g, " ").trim(); // "Fully Remote • Remote • Operations"
+  const location = [place?.addressLocality, place?.addressRegion].filter(Boolean).join(", ") || line.split("•")[0].trim();
   return job({
-    source: "paylocity", company: j.hiringOrganization?.name ?? company, title: j.title, location,
-    remote: j.jobLocationType === "TELECOMMUTE" || isRemote(location, j.title), url, applyUrl: `https://recruiting.paylocity.com/Recruiting/Jobs/Apply/${id}`,
-    html: `${j.employmentType ? `<p>${[j.employmentType].flat().join(", ")}</p>` : ""}${j.description ?? ""}`, postedAt: j.datePosted,
+    source: "paylocity", company: data.hiringOrganization?.name ?? shown.moduleName ?? company, title: data.title ?? shown.jobTitle, location,
+    remote: /\bfully remote\b/i.test(line) || isRemote(location, data.title ?? shown.jobTitle), url, applyUrl: `https://recruiting.paylocity.com/Recruiting/Jobs/Apply/${id}`,
+    html, postedAt: data.datePosted,
     salaryMin: yearly(pay?.minValue, pay?.unitText), salaryMax: yearly(pay?.maxValue, pay?.unitText), autoApplicable: true,
   });
 }

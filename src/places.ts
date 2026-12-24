@@ -81,7 +81,8 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
     const inTitle = job.title.match(/\(?\b([A-Z]{2})\)\s*$/)?.[1];
     const states = inTitle && STATES[inTitle] ? [STATES[inTitle]] : statesIn(loc);
     const mine = fullState(home.state);
-    if (mine && states.length && !states.includes(mine) && (inTitle || onlyStates(loc))) return `remote only from ${states.slice(0, 4).join(", ")}`;
+    const either = /\bor (fully )?remote\b/i.test(loc); // "Washington, DC or Remote"
+    if (mine && states.length && !either && !states.includes(mine) && (inTitle || onlyStates(loc))) return `remote only from ${states.slice(0, 4).join(", ")}`;
     const abroad = abroadIn(loc);
     if (abroad && !states.length && !HERE.test(loc)) return `remote only from ${abroad}`;
     return null;
