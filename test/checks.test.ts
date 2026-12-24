@@ -593,6 +593,10 @@ test("ordinary wording is never mistaken for a requirement or a scam", () => {
   const long = "x ".repeat(300);
   for (const text of ["Purchase supplies and equipment for after-school programs.", "Deposit cash and check payments daily.", "Process each application fee.", "Base Pay: Starting at $14 per hour for training, with bonuses.", "What you will receive: Full time, bi-weekly pay at $13 per hour - Paid training and continued support.", "We will pay you to complete online training.", "Apply daily cash (check, ACH, wires and credit cards).", "You will cash a check for customers at the teller window.", "Package inspection duties on the packing line.", "You will buy equipment for client labs.", "Employees must purchase their own uniform shoes.", "You will purchase supplies for training events.", "Employees must cover shifts during training."]) assert.deepEqual(postingSignals(job(`${long} ${text}`)).severe, [], text);
   assert.match(postingSignals(job(`${long} You must pay a $50 registration fee.`)).severe.join(), /fee/);
+  const titled = (title: string, own = false) => postingSignals({ ...job(long), title, autoApplicable: own }).severe.length;
+  for (const fake of ["Data Entry Typist Jobs From Home", "Flexible Remote Data Entry Jobs", "Entry-Level Data Entry Clerk $45 per Hour"]) assert.equal(titled(fake), 1, fake);
+  for (const real of ["Remote Data Entry Clerk", "Data Entry Specialist $18 per hour", "Jobs Program Coordinator", "Remote Customer Service Representative", "Green Jobs Fellow"]) assert.equal(titled(real), 0, real);
+  assert.equal(titled("Remote Data Entry Jobs", true), 0, "on the employer's own board");
   assert.match(postingSignals(job(`${long} You will pay for your own training.`)).severe.join(), /pay for something/);
   assert.match(postingSignals(job(`${long} Candidates must cover the cost of the training.`)).severe.join(), /pay for something/);
   assert.match(postingSignals(job(`${long} If selected for hire, agents must pay $50 for their background check.`)).severe.join(), /pay for something/);

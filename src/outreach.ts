@@ -181,7 +181,7 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
       writeFileSync(join(dir, "contacts.json"), JSON.stringify(research, null, 2));
       if (research.warning) {
         ledger.outreachDone(row.id);
-        if (byEmail) ledger.setStatus(row.id, "needs_human", { reason: `check this employer before applying: ${research.warning}`, packet_dir: dir });
+        if (byEmail) ledger.setStatus(row.id, "rejected", { reason: `scam signal: ${research.warning}`, packet_dir: dir });
         log(`  ${row.company} | ${row.title}: nothing sent. ${research.warning}`);
         continue;
       }

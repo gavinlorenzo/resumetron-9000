@@ -203,10 +203,12 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
     // Rescore what is still waiting for screening, so the order follows the current scoring.
     for (const row of ledger.byStatus("matched")) {
       // A match can wait until its posting is out of date. One you asked for stays.
-      const old = row.reason === ASKED_FOR ? null : tooOld(ledger.job(row), cfg);
-      if (old) {
-        ledger.setStatus(row.id, "rejected", { reason: old });
-        bump("expired");
+      const job = ledger.job(row);
+      const old = row.reason === ASKED_FOR ? null : tooOld(job, cfg);
+      const scam = row.reason === ASKED_FOR ? undefined : postingSignals(job, row.reposts ?? 0).severe[0];
+      if (old || scam) {
+        ledger.setStatus(row.id, "rejected", { reason: old ?? `scam signal: ${scam}` });
+        bump(old ? "expired" : "rejected");
         continue;
       }
       if (row.screened_at) continue;

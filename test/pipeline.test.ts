@@ -366,8 +366,8 @@ test("a scam report stops everything, and an email doesn't stand in for an emplo
   });
   ctx.sources!.sweep = async () => [6, 7].map((n) => job(n, "Policy Analyst", { company: `Listing Org ${n}`, autoApplicable: false, applyUrl: `https://aggregator.example/${n}` }));
   await run(ctx);
-  assert.equal(ledger.get("job6")!.status, "needs_human");
-  assert.match(ledger.get("job6")!.reason!, /check this employer.*Scam Tracker/);
+  assert.equal(ledger.get("job6")!.status, "rejected");
+  assert.match(ledger.get("job6")!.reason!, /scam signal: .*Scam Tracker/);
   assert.equal(ledger.get("job7")!.status, "matched", "still to be applied for on the employer's form");
   assert.deepEqual(sent.map((m) => m.to).sort(), ["careers@job7.example.org", "jordan@example.com"]);
   assert.match(String(llm.calls.find((c) => c.purpose === "outreach")!.system), /Don't say they have applied/);
@@ -454,7 +454,7 @@ test("an employer with several matching jobs is researched once", async () => {
   const rows = () => ledger.byStatus("matched").filter((r) => r.id.startsWith("r"));
   await reachOut({ ...ctx, mailbox, applications: ctx.ws.applications, prepare: async () => assert.fail("nobody to write to"), linkForm: async () => false, researcher: async () => (asked++, { contacts: [], channels: [], warning: "Fake postings use this name." }) } as any, rows());
   assert.equal(asked, 1);
-  assert.equal(ledger.byStatus("needs_human").length, 3, "and the warning holds for all three");
+  assert.equal(ledger.byStatus("rejected").length, 3, "and the warning holds for all three");
   ledger.close();
 });
 

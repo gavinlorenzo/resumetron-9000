@@ -1,4 +1,5 @@
 import { hasAiInstructions } from "./posting.ts";
+import { salaryRange } from "./pay.ts";
 import type { Job } from "./schema.ts";
 
 // Signs that a posting is a scam, a ghost job, or not what it seems. Each signal quotes what
@@ -33,6 +34,12 @@ const SCAM: [RegExp, string][] = [
   [/\b(pay|send|buy|purchase|reimburs\w*|deposit)\b[^.]{0,30}\b(gift cards?|via wire|by wire|wire transfers?|western union|moneygram|bitcoin|crypto(currency)?)\b|\b(gift cards?|bitcoin|western union|moneygram)\b[^.]{0,30}\b(to (us|the company|your (manager|supervisor))|as payment|for (supplies|equipment))\b/i, "asks you to move money by gift card, wire, or crypto"],
   [/\b(reship(ping)?|package forwarding|receive packages at (your|their) home)\b/i, "package reshipping: a common fake-job scam"],
 ];
+
+/** A real posting is for one job. "Flexible Remote Data Entry Jobs" and "Data Entry Typist Jobs From Home" are how fake ones are titled, often under a real company's name. */
+const AD_TITLE = /\b(data entry|typing|typist|telecommute|work from home|remote)\b.*\bjobs\b|\bjobs\b.*\b(from home|remote|part[- ]time)\b/i;
+const TYPING = /\b(data entry|typing|typist)\b/i;
+/** Data entry pays about half this. Fake listings promise it. */
+const TOO_GOOD = 70_000;
 
 const WARN: [RegExp, string][] = [
   [/\b(you|employees?|must|your own|own expense)\b[^.]{0,30}\b(pay for|purchase|buy)\b[^.]{0,40}\b(certification|equipment|software license|uniform)\b(?![^.]{0,40}\b(reimburs|provided|covered|paid for by))/i, "may ask you to buy something for the job"],
@@ -75,6 +82,11 @@ export function payTransparencyPlace(location: string): string | null {
 export function postingSignals(job: Job, reposts = 0): Signals {
   const text = `${job.title}\n${job.description}`;
   const severe: string[] = [];
+  // Only a copy on a job site: a posting on the employer's own board is theirs, whatever its title.
+  if (!job.autoApplicable) {
+    if (AD_TITLE.test(job.title)) severe.push(`its title advertises jobs in general, as fake remote listings do: "${job.title}"`);
+    else if (TYPING.test(job.title) && (job.salaryMin ?? salaryRange(job.title).salaryMin ?? 0) >= TOO_GOOD) severe.push(`pays far more than typing work does: "${job.title}"`);
+  }
   const warn: string[] = [];
   for (const [re, why] of SCAM) {
     const m = text.match(re);
