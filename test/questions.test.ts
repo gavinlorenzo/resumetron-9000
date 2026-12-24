@@ -302,3 +302,13 @@ test("a Paylocity pay answer fills the period, the least and the most", async ()
   assert.deepEqual(fields.map((f) => f.label), ["Desired pay (pay period)", "Desired pay", "Desired pay (up to)"]);
   await page.close();
 });
+
+test("boxes about a past job never get the applicant's own address", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><input type="file"><label for="public-site-address-city">City</label><input id="public-site-address-city" required>
+    <label for="public-candidate-work-history-address-0-city">City</label><input id="public-candidate-work-history-address-0-city" required></form>`);
+  const fields = (await extractFields(page)).filter((f) => f.kind !== "file");
+  assert.deepEqual(fields.map((f) => f.label), ["City", "Your latest job: City"]);
+  assert.deepEqual(fields.map((f) => Boolean(f.history)), [false, true]);
+  await page.close();
+});

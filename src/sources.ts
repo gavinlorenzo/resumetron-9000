@@ -80,6 +80,9 @@ export function yearly(amount: unknown, period?: string): number | undefined {
   return times && Number(amount) > 0 ? Math.round(Number(amount) * times) : undefined;
 }
 
+/** The employment type, which some boards keep apart from the text: "FullTime" reads "Employment type: Full time". */
+const typeLine = (type?: string) => (type ? `<p>Employment type: ${type.replace(/([a-z])([A-Z])/g, "$1 $2")}</p>` : "");
+
 const leverJob = (site: string, j: any, name?: string): Job =>
   job({
     source: "lever",
@@ -89,7 +92,7 @@ const leverJob = (site: string, j: any, name?: string): Job =>
     remote: j.workplaceType === "remote" || isRemote(j.categories?.location),
     url: j.hostedUrl,
     applyUrl: j.applyUrl ?? `${j.hostedUrl}/apply`,
-    html: [j.description ?? j.descriptionPlain, ...(j.lists ?? []).map((l: any) => `<h3>${l.text}</h3>${l.content ?? ""}`), j.additional ?? j.additionalPlain]
+    html: [typeLine(j.categories?.commitment), j.description ?? j.descriptionPlain, ...(j.lists ?? []).map((l: any) => `<h3>${l.text}</h3>${l.content ?? ""}`), j.additional ?? j.additionalPlain]
       .filter(Boolean)
       .join("<br>"),
     postedAt: j.createdAt ? new Date(j.createdAt).toISOString() : undefined,
@@ -116,7 +119,7 @@ async function ashby(board: string, name?: string): Promise<Job[]> {
         remote: Boolean(j.isRemote) || isRemote(j.location),
         url: j.jobUrl,
         applyUrl: j.applyUrl ?? `${j.jobUrl}/application`,
-        ...(j.descriptionHtml ? { html: j.descriptionHtml } : { description: j.descriptionPlain ?? "" }),
+        html: `${typeLine(j.employmentType)}${j.descriptionHtml ?? j.descriptionPlain ?? ""}`,
         postedAt: j.publishedAt,
         ...salaryRange(j.compensation?.scrapeableCompensationSalarySummary ?? j.compensation?.compensationTierSummary),
         autoApplicable: true,
@@ -225,7 +228,7 @@ async function workableListing(url: string, company: string, title: string, loca
       return job({
         source: "workable", company: j.company.title, title: j.title, remote: j.workplace === "remote",
         location: location.replace(/ \(\+.*$/, ""), // the same job is listed once for each place, so this may be another place's copy
-        url, applyUrl: `${url.replace(/\/$/, "")}/apply`, html: [j.employmentType && `<p>${j.employmentType}</p>`, j.description, j.requirementsSection, j.benefitsSection].filter(Boolean).join(""),
+        url, applyUrl: `${url.replace(/\/$/, "")}/apply`, html: [typeLine(j.employmentType), j.description, j.requirementsSection, j.benefitsSection].filter(Boolean).join(""),
         postedAt: j.created, autoApplicable: true,
       });
     }

@@ -21,6 +21,8 @@ export interface FormField {
   value?: string;
   /** For a start or end date: whether it belongs to a school or a job on the form. */
   section?: "education" | "employment";
+  /** True for a box about a past job or a school, where the applicant's own contact details are wrong. */
+  history?: boolean;
 }
 
 /** Reads the application form on the page into a list of labeled fields. */
@@ -217,7 +219,10 @@ export async function extractFields(page: Page): Promise<FormField[]> {
       const payPeriod = el.tagName === "SELECT" && Boolean(el.closest(".desired-salary")); // Breezy: "Hourly / Weekly / Monthly / Yearly" beside the amount
       // Paylocity asks for one pay answer in three boxes: the period, the least and the most.
       const pay = { "info.desiredSalaryType": "Desired pay (pay period) *", "info.minimumDesiredSalary": "Desired pay *", "info.maximumDesiredSalary": "Desired pay (up to) *" }[el.id];
-      const raw = pay ?? `${questionLabel(el)}${payPeriod ? " (pay period)" : ""}`;
+      // Paylocity repeats "City" and "Zip Code" for each past job and school, and only the box's id says which.
+      const [, past, nth] = el.id.match(/(work-?history|educationHistory)\D*(\d+)/i) ?? [];
+      const about = past ? `${/^edu/i.test(past) ? (nth === "0" ? "Your latest school" : `School ${Number(nth) + 1}`) : nth === "0" ? "Your latest job" : `Job ${Number(nth) + 1}, counting back from the latest`}: ` : "";
+      const raw = pay ?? `${about}${questionLabel(el)}${payPeriod ? " (pay period)" : ""}`;
       const isPrompt = el.getAttribute("data-uxi-widget-type") === "selectinput" || Boolean(el.closest('[data-automation-id="multiselectInputContainer"]'));
       const list = el.getAttribute("aria-autocomplete") === "list" ? el.closest('[aria-haspopup="listbox"]') : null; // a typing box inside a custom list
       const isCombo = el.getAttribute("role") === "combobox" || el.tagName === "BUTTON" || Boolean(list);
@@ -241,8 +246,8 @@ export async function extractFields(page: Page): Promise<FormField[]> {
               .filter((o) => o.value !== "" && !/^(select|choose|--|please select)/i.test(o.text.trim()))
               .map((o) => o.text.trim())
           : [];
-      const format = type === "date" ? "YYYY-MM-DD" : /^(mm|dd|yyyy)([/.-](mm|dd|yyyy)){2}$/i.test(input.placeholder ?? "") ? input.placeholder.toUpperCase() : undefined;
-      out.push({ rtId: tag(el), kind, label: clean(raw), required: requiredOf(el, raw), options, value, format, section: /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined });
+      const format = type === "date" ? "YYYY-MM-DD" : /^(mm|dd|yyyy)([/.-](mm|dd|yyyy)){1,2}$/i.test(input.placeholder ?? "") ? input.placeholder.toUpperCase() : undefined;
+      out.push({ rtId: tag(el), kind, label: clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined });
     }
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {
