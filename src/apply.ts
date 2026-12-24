@@ -3,10 +3,10 @@ import { join } from "node:path";
 import type { Page } from "playwright";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
-import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, neverLeft, ownAddress, sendToEmployer } from "./email.ts";
+import { type Mailbox, applicationEmail, applyByEmailAddress, awaitEmail, codeIn, hasSendInstructions, isCodeEmail, neverLeft, ownAddress, sendToEmployer } from "./email.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
-import { declineCookies, fillForm, noticeOver, overwritten, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
+import { asksForCode, declineCookies, enterCode, fillForm, noticeOver, overwritten, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { isPaylocityUrl, nextStep, passResumePopup, stepOf } from "./forms/paylocity.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
@@ -19,7 +19,7 @@ import type { Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
 import { asksForAWord, coverRequested } from "./posting.ts";
 import { isBambooUrl, isBreezyUrl } from "./sources.ts";
-import { errorMessage, sleep } from "./util.ts";
+import { errorMessage } from "./util.ts";
 
 // Applies to one job: reads its form, decides the answers, fills it in, and sends it when told to.
 
@@ -336,7 +336,14 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
   if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review${packet.coverPath && coverRequested(job) ? ", and a cover letter" : ""}${letter}` };
 
   ctx.ledger.sending(job.id, packet.dir);
-  const sent = await submitForm(page);
+  const pressed = new Date();
+  let sent = await submitForm(page);
+  // Greenhouse holds some applications until the code it emails is entered. One try, and only when they asked for it.
+  if (sent.outcome === "blocked" && ctx.mailbox && ctx.cfg.email?.enterCodes && (await asksForCode(page))) {
+    const code = await awaitEmail(ctx.mailbox, { since: pressed, waitSeconds: 90, wanted: isCodeEmail, read: codeIn });
+    if (!code) sent = { ...sent, detail: `${sent.detail}, and the email didn't arrive in time` };
+    else if (await enterCode(page, code)) sent = await submitForm(page);
+  }
   await keepProof(page, packet, sent);
   if (sent.outcome === "blocked") return { status: "needs_human", detail: sent.detail, stop: sent.stop };
   return { status: sent.outcome, detail: sent.detail + letter, stop: sent.stop };
@@ -445,25 +452,8 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
 }
 
 /** Polls the inbox for Workday's verification email; returns its link, or null when time's up. */
-function workdayLinkReader(mailbox: Mailbox, waitSeconds: number) {
-  return async (since: Date): Promise<string | null> => {
-    const until = Date.now() + waitSeconds * 1000;
-    let after = 0;
-    while (Date.now() < until) {
-      await sleep(10_000);
-      const heads = await mailbox.fetchHeaders(after, new Date(since.getTime() - 86_400_000), 5000).catch(() => []);
-      if (heads.length) after = Math.max(after, ...heads.map((h) => h.uid));
-      const fresh = heads.filter((h) => new Date(h.date).getTime() >= since.getTime() - 120_000 && (/workday/i.test(h.from) || /verif|activat|confirm/i.test(h.subject)));
-      if (!fresh.length) continue;
-      const bodies = await mailbox.fetchText(fresh.map((h) => h.uid)).catch(() => new Map<number, string>());
-      for (const h of fresh.reverse()) {
-        const link = verificationLinkIn(bodies.get(h.uid) ?? "");
-        if (link) return link;
-      }
-    }
-    return null;
-  };
-}
+const workdayLinkReader = (mailbox: Mailbox, waitSeconds: number) => (since: Date) =>
+  awaitEmail(mailbox, { since: new Date(since.getTime() - 120_000), waitSeconds, wanted: (h) => /workday/i.test(h.from) || /verif|activat|confirm/i.test(h.subject), read: verificationLinkIn });
 
 /** What the site said after submit, kept with the packet as proof. */
 async function keepProof(page: Page, packet: Packet, sent: { outcome: string; detail: string }) {

@@ -159,7 +159,7 @@ test("email-only postings are applied to by email, and replies come back as outc
   const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 5 });
   const sent: OutboundMessage[] = [];
   const inbox: InboundMessage[] = [];
-  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, enterCodes: false, maxPerSync: 50 };
   ctx.mailbox = {
     fetchHeaders: async (after) => inbox.filter((m) => m.uid > after).map((m) => ({ ...m, text: "" })),
     fetchText: async (uids) => new Map(inbox.filter((m) => uids.includes(m.uid)).map((m) => [m.uid, m.text])),
@@ -291,7 +291,7 @@ test("after a promising application: a note to a published address, a summary to
   const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 1 });
   const sent: OutboundMessage[] = [];
   const inbox: InboundMessage[] = [];
-  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, enterCodes: false, maxPerSync: 50 };
   ctx.mailbox = {
     fetchHeaders: async (after) => inbox.filter((m) => m.uid > after),
     fetchText: async (uids) => new Map(inbox.filter((m) => uids.includes(m.uid)).map((m) => [m.uid, m.text])),
@@ -340,7 +340,7 @@ test("after a promising application: a note to a published address, a summary to
 test("a promising match with no usable form is applied for by email when the employer publishes an address", async () => {
   const { ctx, ledger } = makeCtx({ submit: "auto" });
   const sent: OutboundMessage[] = [];
-  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, enterCodes: false, maxPerSync: 50 };
   ctx.mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async (m) => (sent.push(m), `<m${sent.length}@example.com>`), verify: async () => {} };
   ctx.researcher = async (j) => ({ contacts: j.id === "job6" ? [{ name: "Careers team", title: "", email: "careers@listing.example.org" }] : [], channels: [] });
   ctx.sources!.sweep = async () => [6, 7].map((n) => job(n, "Policy Analyst", { company: `Listing Org ${n}`, autoApplicable: false, applyUrl: `https://aggregator.example/${n}` }));
@@ -358,7 +358,7 @@ test("a promising match with no usable form is applied for by email when the emp
 test("a scam report stops everything, and an email doesn't stand in for an employer's own application form", async () => {
   const { ctx, ledger, llm } = makeCtx({ submit: "auto" });
   const sent: OutboundMessage[] = [];
-  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, enterCodes: false, maxPerSync: 50 };
   ctx.mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async (m) => (sent.push(m), `<m${sent.length}@example.com>`), verify: async () => {} };
   ctx.researcher = async (j) => ({
     contacts: [{ name: "Careers team", title: "", email: `careers@${j.id}.example.org` }],
@@ -516,7 +516,7 @@ test("an email to someone hiring leaves a job with its own form to be finished t
   const { ctx, ledger } = makeCtx({ submit: "auto" });
   const sent: OutboundMessage[] = [];
   const mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async (m: OutboundMessage) => (sent.push(m), `<m${sent.length}@example.com>`), verify: async () => {} };
-  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, enterCodes: false, maxPerSync: 50 };
   const jobs = [job(8, "Policy Analyst", { company: "Form Org" }), job(9, "Policy Analyst", { company: "Hello Org", autoApplicable: false, applyUrl: "https://aggregator.example/9" })];
   ledger.addJobs(jobs, "b:1");
   ledger.setStatus("job8", "matched", { fit: 90, screened: true });
@@ -574,7 +574,7 @@ test("an email that never left is not counted as an application, and is never fo
   const { processForm } = await import("../src/apply.ts");
   const { preparePacket } = await import("../src/prepare.ts");
   const { dueFollowups } = await import("../src/aftercare.ts");
-  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, enterCodes: false, maxPerSync: 50 };
   const j = job(9, "Program Aide", { company: "Lakeside Council", autoApplicable: false, applyUrl: "https://x.example/9", description: "Support community programs. To apply, send your resume to jobs@lakesidecouncil.org." });
   ledger.addJobs([j], "b:1");
   ledger.setStatus("job9", "matched", { fit: 90, screened: true });
@@ -609,7 +609,7 @@ test("in review mode, an application by email is shown before it is sent", async
   const { processForm } = await import("../src/apply.ts");
   const { preparePacket } = await import("../src/prepare.ts");
   const sent: unknown[] = [];
-  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, enterCodes: false, maxPerSync: 50 };
   ctx.mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async (m) => (sent.push(m), "<a@b>"), verify: async () => {} };
   const j = job(9, "Program Aide", { company: "Lakeside Council", autoApplicable: false, applyUrl: "https://x.example/9", description: "Support community programs. To apply, send your resume to jobs@lakesidecouncil.org." });
   ledger.addJobs([j], "b:1");

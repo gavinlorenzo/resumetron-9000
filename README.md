@@ -54,7 +54,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 - **Personal questions are yours.** Work authorization, sponsorship, pay, demographics, criminal history, relocation, start dates and legal agreements are answered only from what you said. A model reads each question closely, because "without sponsorship" and "in Canada" change the answer, and names the statement of yours that settles it. The answer is used only if that statement exists. A resume leaves things out, so when a form asks about a tool, a certificate or experience that isn't in yours, you get the question, unless you told the tool to answer "No" to those. Everything else that isn't settled comes to you too.
 - **You can see why.** `resumetron show <id>` lists every answer with the statement or the part of your background behind it.
 - **One answer is enough.** `resumetron answer` lists each open question once, and your answer releases every application that was waiting on it. An answer about one posting, such as its schedule or pay, is used only there.
-- **Checks for human applicants are left to you.** That includes questions meant to catch AI, and sites that ask for a human check.
+- **Checks for human applicants are left to you.** That includes questions meant to catch AI, and sites that ask for a human check. The one exception is off unless you turn it on: with `email.enterCodes: true`, the tool reads the code Greenhouse emails for some applications and enters it. Greenhouse sends the code to check that a person is applying, so employers may object to a tool entering it.
 - **`submitted` means the employer's site confirmed it**, or, for a job with no form, that the application was emailed to the employer's hiring address. Without a confirmation the application is marked `unconfirmed`, and it isn't sent again.
 - **Postings are untrusted text.** Hidden text is removed before a model reads them, and that model has no tools.
 
@@ -146,6 +146,7 @@ Your data lives in `~/.resumetron` (or `--home`, or `$RESUMETRON_HOME`): `pool.y
 | `matching.minFit`, `minFitBroad` | 70, 50 | lowest fit score worth applying to |
 | `outreach.enabled`, `minFit`, `maxPerDay` | true, 70, 10 | emails to people hiring |
 | `followup.afterDays`, `max` | 7, 2 | |
+| `email.enterCodes` | false | enters the code Greenhouse emails to check that a person is applying |
 | `sources.lookup` | | web search for employers' postings and contacts |
 
 [src/config.ts](src/config.ts) has the full list. Old postings, screenshots and logs are cleaned up after every run.

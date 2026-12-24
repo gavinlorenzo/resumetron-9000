@@ -584,3 +584,32 @@ test("a block about someone else titled in bold isn't filled in with the applica
   assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Full name", "Reference 1: Full name"]);
   await page.close();
 });
+
+test("an emailed code is read from Greenhouse's own new email only, and entered once", async () => {
+  const { awaitEmail, codeIn, isCodeEmail } = await import("../src/email.ts");
+  const { asksForCode, enterCode, submitForm } = await import("../src/forms/fill.ts");
+  const since = new Date("2026-05-01T12:00:00.400Z");
+  const text = (code: string) => `Copy and paste this code into the security code field on your application:\n ${code}\n After you enter the code, resubmit your application.`;
+  const mail = [
+    { uid: 1, from: "no-reply@us.greenhouse-mail.io", date: "2026-05-01T11:59:00Z", text: text("OLDCODE1") },
+    { uid: 2, from: "no-reply@greenhouse-mail.io.example.com", date: "2026-05-01T12:00:09Z", text: text("FAKECODE") },
+    { uid: 3, from: "no-reply@us.greenhouse-mail.io", date: "2026-05-01T12:00:00Z", text: text("37aB1812") },
+  ].map((m) => ({ ...m, messageId: `<${m.uid}>`, inReplyTo: [], subject: "Security code for your application to Acme" }));
+  const box = { fetchHeaders: async (after: number) => mail.filter((m) => m.uid > after), fetchText: async (uids: number[]) => new Map(mail.filter((m) => uids.includes(m.uid)).map((m) => [m.uid, m.text])), send: async () => "", verify: async () => {} };
+  const code = await awaitEmail(box, { since, waitSeconds: 1, wanted: isCodeEmail, read: codeIn });
+  assert.equal(code, "37aB1812");
+  assert.equal(await awaitEmail(box, { since: new Date("2026-05-02"), waitSeconds: 0.2, wanted: isCodeEmail, read: codeIn }), null);
+
+  const page = await browser.newPage();
+  await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: `<form><input type="email"><fieldset></fieldset><button type="submit">Submit application</button></form><script>
+    document.forms[0].onsubmit = (e) => { e.preventDefault();
+      const boxes = [...document.querySelectorAll("fieldset input")];
+      if (!boxes.length) document.querySelector("fieldset").innerHTML = "<legend>A verification code was sent to a@b.c. Enter the 8-character code to confirm you're a human.</legend>" + Array.from({ length: 8 }, (_, i) => '<input maxlength="1" id="security-input-' + i + '">').join("");
+      else if (boxes.map((b) => b.value).join("") === "37aB1812") document.body.innerHTML = "Thank you for applying."; };</script>` }));
+  await page.goto("http://apply.test/");
+  assert.equal(await asksForCode(page), false);
+  assert.equal((await submitForm(page)).stop, "human_check");
+  assert.ok((await asksForCode(page)) && (await enterCode(page, code!)));
+  assert.equal((await submitForm(page)).outcome, "submitted");
+  await page.close();
+});

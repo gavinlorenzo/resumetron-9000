@@ -7,7 +7,7 @@ import { type JobRow, type Ledger, type Outcome, type SentApplication, companyKe
 import { type Llm, completeJson } from "./llm/index.ts";
 import { z } from "zod";
 import type { Goal, Job } from "./schema.ts";
-import { htmlToText, normalize } from "./util.ts";
+import { htmlToText, normalize, sleep } from "./util.ts";
 import { accessTokens, resolveIn } from "./oauth.ts";
 import { coverRequested } from "./posting.ts";
 
@@ -145,6 +145,30 @@ export function liveMailbox(cfg: NonNullable<Config["email"]>, root = "."): Mail
     },
   };
 }
+
+/** Waits for one expected email, and returns what `read` finds in the newest. Null when time's up. */
+export async function awaitEmail(mailbox: Mailbox, o: { since: Date; waitSeconds: number; wanted: (m: InboundMessage) => boolean; read: (text: string) => string | null }): Promise<string | null> {
+  const until = Date.now() + o.waitSeconds * 1000;
+  let after = 0;
+  while (Date.now() < until) {
+    await sleep(Math.min(10_000, o.waitSeconds * 100));
+    const heads = await mailbox.fetchHeaders(after, new Date(o.since.getTime() - 86_400_000), 5000).catch(() => []);
+    if (heads.length) after = Math.max(after, ...heads.map((h) => h.uid));
+    // An email's own date has no milliseconds.
+    const fresh = heads.filter((h) => new Date(h.date).getTime() >= o.since.getTime() - 1000 && o.wanted(h));
+    if (!fresh.length) continue;
+    const bodies = await mailbox.fetchText(fresh.map((h) => h.uid)).catch(() => new Map<number, string>());
+    for (const h of fresh.reverse()) {
+      const found = o.read(bodies.get(h.uid) ?? "");
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/** Greenhouse's email with the code for an application it is holding. */
+export const isCodeEmail = (m: Pick<InboundMessage, "from" | "subject">) => /@([\w-]+\.)*greenhouse(-mail)?\.io$/i.test(m.from) && /^security code for your application/i.test(m.subject);
+export const codeIn = (text: string): string | null => text.match(/security code field[^:]*:\s*([A-Za-z0-9]{8})\b/i)?.[1] ?? null;
 
 // ---------------- applying by email ----------------
 

@@ -159,6 +159,8 @@ export const Config = z.object({
       fromName: z.string().optional(),
       /** Apply by email when a posting asks for it (still subject to `submit` and quotas). */
       send: z.boolean().default(true),
+      /** Greenhouse holds some applications until a code it emails is entered, to check that a person is there. True has the tool enter it. */
+      enterCodes: z.boolean().default(false),
       /** Messages read per run, newest last. */
       maxPerSync: z.number().default(200),
     })

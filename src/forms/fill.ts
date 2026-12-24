@@ -343,7 +343,7 @@ const CONFIRM = /thank(s| you)[^.]{0,40}\b(applying|application|submi\w+)|applic
 const FAILED = /\bapplication\b[^.!\n]{0,30}\b(could not|couldn['’]t|cannot|can['’]t|was not|wasn['’]t|has not been|failed to) (be )?(submit|process|sen[dt]|receiv|complet|sav|accept)\w*|\b(unable|failed) to (submit|process|send|receive) (your|the) application\b|\b(could not|couldn['’]t|(was|were) unable to) (accept|submit|process|receive|save|send|upload) (it|this|your|the)\b|\bflagged as\b/i;
 const NOT_DONE = /\bwent wrong\b|\b(an|unexpected|server) error\b|\berror (has )?occurred\b|\bthere (was|is) (a|an) [^.!\n]{0,20}(problem|error|issue)\b|\b(start(ed|ing)|resum(e|ing)|continu(e|ing)|finish(ing)?|complet(e|ing)) your application\b|\bdraft\b[^.!\n]{0,30}\bsaved\b|\bsaved\b[^.!\n]{0,20}\bdraft\b|\bsession (has )?(expired|timed out|ended)\b|\b(position|job|posting|role) is (now |already )?closed\b|\b(not|no longer) (currently )?accepting applications\b|\balready applied\b|\bpreviously applied\b|\btry again\b|\b(confirm|verify|activate) your (e-?mail|address|account)\b|\b(or|until|unless|before)\b[^.!\n]{0,60}\bapplication\b[^.!\n]{0,20}\b(will not|won['’]t|can(not| be))\b|\bapplication (is|remains) (incomplete|not complete)/i;
 const CONFIRM_URL = /\/(thank-?you|thanks|confirmation|confirmed|success|submitted|application-submitted)\b/i;
-/** Greenhouse emails a code when it doubts a person is there. Like a CAPTCHA, it is yours to answer. */
+/** Greenhouse emails a code when it doubts a person is there. It is yours to enter, unless you had the tool do it (email.enterCodes). */
 const EMAILED_CODE = /verification code was sent to|confirm you('re| are) (a )?human/i;
 /** Starts the reason of an application a site stopped to ask for a person. */
 const HUMAN_CHECK = "the site asked for a human check";
@@ -395,6 +395,15 @@ async function challenged(page: Page): Promise<boolean> {
 /** Visitor counters, error reporters and human checks, by host alone: an address can hold an employer's name. */
 const TRACKERS =
   /(^|\.)(google-analytics\.com|googletagmanager\.com|doubleclick\.net|googleadservices\.com|google\.com|gstatic\.com|facebook\.com|ads\.linkedin\.com|segment\.(io|com)|sentry\.io|bugsnag\.com|hotjar\.(io|com)|clarity\.ms|browser-intake-[\w-]+\.com|nr-data\.net|fullstory\.com|amplitude\.com|mixpanel\.com|heapanalytics\.com|hcaptcha\.com|recaptcha\.net|challenges\.cloudflare\.com|cloudflareinsights\.com|analytics\.tiktok\.com|bat\.bing\.com|cookielaw\.org|onetrust\.com)$/i;
+
+const CODE_BOX = "#security-input-";
+export const asksForCode = (page: Page) => page.locator(`${CODE_BOX}0`).isVisible().catch(() => false);
+/** Types an emailed code into its boxes, one character in each. False when they don't hold it. */
+export async function enterCode(page: Page, code: string): Promise<boolean> {
+  for (const [i, c] of [...code].entries()) await page.locator(`${CODE_BOX}${i}`).fill(c, { timeout: 3000 }).catch(() => {});
+  const shown = await page.locator(`input[id^="${CODE_BOX.slice(1)}"]`).evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value).join(""));
+  return shown === code;
+}
 
 /** Clicks submit once and reports what the page did. Never retries, never works around a CAPTCHA. */
 export async function submitForm(page: Page): Promise<Sent> {
