@@ -173,6 +173,7 @@ test("a page that thanked you before you applied doesn't count as a confirmation
     return r.outcome;
   };
   assert.equal(await show("<p>We could not process your application.</p>"), "failed");
+  for (const text of ["Something went wrong. Thank you for applying with us.", "Thank you for your interest in applying. Unfortunately an error occurred.", "Thanks for starting your application. We emailed you a link."]) assert.equal(await show(`<p>${text}</p>`), "unconfirmed", text);
   assert.equal(await show("<p>Thank you for applying!</p>"), "submitted");
   await page.close();
 });
