@@ -1009,7 +1009,12 @@ program
 const GROUPS = ["Getting started:", "Every day:", "Interviews:", "Steering the search:", "Looking inside:"];
 (program.commands as Command[]).sort((a, b) => GROUPS.indexOf(a.helpGroup()) - GROUPS.indexOf(b.helpGroup()));
 
-program.parseAsync().catch((e) => {
-  console.error(process.env.RESUMETRON_DEBUG && e instanceof Error ? e.stack : `error: ${errorMessage(e)}`);
-  process.exitCode = 1;
-});
+// A request's time limit doesn't keep Node running by itself: without this, a run waiting on a site that never answers would end without a word.
+const awake = setInterval(() => {}, 1000);
+program
+  .parseAsync()
+  .catch((e) => {
+    console.error(process.env.RESUMETRON_DEBUG && e instanceof Error ? e.stack : `error: ${errorMessage(e)}`);
+    process.exitCode = 1;
+  })
+  .finally(() => clearInterval(awake));

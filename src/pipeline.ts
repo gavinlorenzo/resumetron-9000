@@ -458,7 +458,7 @@ const SCREENERS = 3;
 
 /**
  * Screens waiting postings until `short()` says the stock is full or the run's limit is reached.
- * Jobs with a form Resumetron can fill go first, then best keyword match. Returns the error when
+ * Jobs that can go out without a person go first, then others with a form Resumetron can fill, each by best keyword match. Returns the error when
  * the model provider has stopped answering.
  */
 async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClosed: (j: Job) => Promise<string | undefined>, bump: (k: string) => void): Promise<unknown> {
@@ -466,7 +466,8 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
   const waiting = ledger.byStatus("matched").filter((r) => !r.screened_at).map((row) => ({ row, job: ledger.job(row) }));
   // Every local opening is considered, whatever its title, so the ones that share nothing with the goal go last.
   const related = (w: { row: JobRow }) => (w.row.fit ?? 0) >= cfg.matching.minKeywordScore * 100;
-  const fillable = waiting.filter((w) => canSend(w.job, cfg) && related(w));
+  // Jobs that can go out without a person come first, in the order they already have.
+  const fillable = waiting.filter((w) => canSend(w.job, cfg) && related(w)).sort((a, b) => Number(wantsPerson(a.job.applyUrl)) - Number(wantsPerson(b.job.applyUrl)));
   const others = waiting.filter((w) => !canSend(w.job, cfg) && related(w));
   // Without a form, most matches only ever become a suggestion, so they get a small share.
   const reserved = Math.min(others.length, Math.ceil(cfg.matching.maxScreenPerRun / 6));

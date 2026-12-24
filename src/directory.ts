@@ -2,6 +2,7 @@ import { excludedWord, relevance, tooSenior } from "./match.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { wantsPerson } from "./email.ts";
 import { companyKey, sameJob } from "./ledger.ts";
 import { fullState, type Home, placeProblem, statesIn } from "./places.ts";
 import type { Goal } from "./schema.ts";
@@ -105,10 +106,10 @@ export class Directory {
     return page;
   }
 
-  /** By how close the title is to a target role, then newest. */
+  /** By how close the title is to a target role, then the ones that can go out without a person, then newest. */
   private closestFirst(openings: Opening[]): Opening[] {
     const near = new Map(openings.map((o) => [o, relevance({ title: o[1], description: "" }, this.opts.goal.targetRoles, [])]));
-    return [...openings].sort((a, b) => near.get(b)! - near.get(a)! || b[4].localeCompare(a[4]));
+    return [...openings].sort((a, b) => near.get(b)! - near.get(a)! || Number(wantsPerson(a[3])) - Number(wantsPerson(b[3])) || b[4].localeCompare(a[4]));
   }
 
   /** Openings whose boards didn't answer: they come up again on the next run. */
