@@ -1,7 +1,8 @@
 import { availability } from "./forms/judge.ts";
 import { join } from "node:path";
 import { TurnedAway, applicant, checkForm, processForm } from "./apply.ts";
-import { addAlerts, type CampaignCtx, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
+import { addAlerts, type CampaignCtx, FROM_INDEX, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
+import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { canSend, syncInbox } from "./email.ts";
@@ -11,7 +12,7 @@ import { checkGates } from "./gates.ts";
 import { companyKey, type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
-import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, relevance, screenJobs } from "./match.ts";
+import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, pickTitles, relevance, screenJobs } from "./match.ts";
 import { followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
 import { packetDir, packetIn } from "./packets.ts";
 import type { Home } from "./places.ts";
@@ -70,7 +71,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     if (resting(ledger, url)) throw new Error("its form is on Workday, which is paused for now; trying again once it lets us back in");
     return live.posting!(url, company, title);
   });
-  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: { ...live, posting }, log };
+  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: { ...live, posting, openings: live.openings && ((limit, pick) => live.openings!(limit, pick, (url) => resting(ledger, url))) }, log };
   const minFit = goal.breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit;
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
@@ -167,11 +168,19 @@ async function widenSearch(ctx: Ctx, { camp, mode, enough, sendable }: Run): Pro
   }
 }
 
-async function search({ ledger, log }: Ctx, { camp, tally }: Run): Promise<void> {
+/** The title score a job from the index gets for having been picked: it goes to the judge before keyword matches. */
+const PICKED = 0.8;
+
+async function search({ ledger, log, llm, goal, pool }: Ctx, { camp, mode, tally }: Run): Promise<void> {
   const boards = ledger.boards("active").length;
   const queries = ledger.queries("active").length;
   log(`Searching ${boards} company board(s) and ${queries} active search(es)...`);
-  const got = await gather(camp);
+  const candidate = docToText(pool);
+  const pick: TitlePicker =
+    mode === "efficiency"
+      ? async (openings) => openings.filter(([, title]) => relevance({ title, description: "" }, goalTargets(goal), []) >= 0.6)
+      : (openings) => pickTitles(llm, openings, goal, candidate);
+  const got = await gather(camp, pick);
   tally.new = got.fresh;
   log(`  ${got.requests} request(s), ${got.seen} postings, ${got.fresh} new.`);
 }
@@ -188,13 +197,14 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
     const own = broad && origin ? queryText.get(origin) : undefined;
     return own ? [...goalTargets(goal), own] : goalTargets(goal);
   };
+  const scoreOf = (row: JobRow, job: Job) => Math.max(row.origin === FROM_INDEX ? PICKED : 0, relevance(job, targetsFor(row.origin), keywords));
   const keywords = broad ? [...new Set([...goalKeywords(goal), ...poolTags(ctx.pool)])] : goalKeywords(goal);
   const hits = new Map<number, number>();
   ledger.batch(() => {
     // Rescore what is still waiting for screening, so the order follows the current scoring.
     for (const row of ledger.byStatus("matched")) {
       if (row.screened_at) continue;
-      ledger.setStatus(row.id, "matched", { fit: Math.round(relevance(ledger.job(row), targetsFor(row.origin), keywords) * 100) });
+      ledger.setStatus(row.id, "matched", { fit: Math.round(scoreOf(row, ledger.job(row)) * 100) });
     }
     for (const row of ledger.byStatus("discovered")) {
       const job = ledger.job(row);
@@ -211,7 +221,7 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
           ledger.setScreen(row.id, { gates: gates.unknown.map((h) => `${h.detail}: "${h.quote}"`), warnings: [...signals.warn, ...(job.flags ?? [])] });
         }
       }
-      const score = relevance(job, targetsFor(row.origin), keywords);
+      const score = scoreOf(row, job);
       if (why) ledger.setStatus(row.id, "rejected", { reason: why });
       else if (!broad && score < cfg.matching.minKeywordScore) ledger.setStatus(row.id, "rejected", { reason: `low keyword match (${score.toFixed(2)})` });
       else {

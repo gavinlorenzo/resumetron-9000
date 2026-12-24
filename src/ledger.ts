@@ -258,7 +258,7 @@ export class Ledger {
 
   /** Brings a workspace from an older version up to date, once. */
   private upgrade(): void {
-    const VERSION = 3;
+    const VERSION = 4;
     if ((this.db.prepare("PRAGMA user_version").get() as any).user_version >= VERSION) return;
     for (const [table, col] of [
       ["jobs", "origin TEXT"], ["jobs", "updated_at TEXT"], ["jobs", "track_id INTEGER"], ["jobs", "outcome TEXT"],
@@ -311,6 +311,8 @@ export class Ledger {
     // Hourly pay on these boards was once compared with a yearly minimum. Forgotten here, the jobs are found again.
     this.db.exec("DELETE FROM jobs WHERE status = 'rejected' AND source IN ('lever', 'recruitee') AND reason LIKE 'pays up to %'");
     this.db.exec("DELETE FROM queries WHERE source = 'remotive'"); // no longer searched: it ignored the query
+    // The job index is read title by title now, not searched.
+    this.db.exec("UPDATE jobs SET origin = 'index' WHERE origin IN (SELECT 'q:' || id FROM queries WHERE source = 'directory'); DELETE FROM queries WHERE source = 'directory'");
     // Older workspaces logged one row per model call; fold them into daily totals.
     if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'usage'").get()) {
       this.db.exec(`
@@ -492,8 +494,8 @@ export class Ledger {
   }
 
   /** Jobs that passed the free filters and are still waiting for a model to screen them. */
-  unscreened(): number {
-    return (this.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'matched' AND screened_at IS NULL").get() as any).n;
+  unscreened(origin?: string): number {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'matched' AND screened_at IS NULL AND origin = COALESCE(?, origin)").get(origin ?? null) as any).n;
   }
 
   counts(): Record<string, number> {
@@ -644,7 +646,7 @@ export class Ledger {
     const empty = r.fresh === 0 ? q.empty_runs + 1 : 0;
     // A list read to its end that keeps turning up nothing new has been covered.
     // The job index is searched on this machine and refreshed daily, so its searches never wear out.
-    const exhausted = q.source !== "directory" && ((r.next === 0 && empty >= r.exhaustAfter) || empty >= r.exhaustAfter * 2);
+    const exhausted = (r.next === 0 && empty >= r.exhaustAfter) || empty >= r.exhaustAfter * 2;
     const status = exhausted ? "exhausted" : "active";
     this.db
       .prepare(

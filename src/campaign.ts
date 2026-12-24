@@ -2,7 +2,7 @@ import type { Alert } from "./email.ts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey, employerForm, sameJob, screenOf } from "./ledger.ts";
-import { NEARBY } from "./directory.ts";
+import type { TitlePicker } from "./directory.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import type { Goal, Job, Pool } from "./schema.ts";
@@ -29,14 +29,9 @@ const POLITE_DELAY_MS = 300;
 
 /** Puts goal.yaml's boards and searches into the campaign. Rows the campaign already knows are left alone. */
 export function syncGoal(ctx: CampaignCtx): void {
-  const { ledger, goal, cfg } = ctx;
+  const { ledger, goal } = ctx;
   for (const c of goal.companies) ledger.addBoard(c.ats, c.token, c.name ?? c.token, "goal");
   for (const s of goal.searches) addSearch(ctx, s.query, s.location, "goal", "from goal.yaml");
-  if (!cfg.sources.directory) return;
-  // Searching the job index costs nothing, so it gets every role and every search in use.
-  if (goal.locations.length && !goal.remoteOnly) ledger.addQuery("directory", NEARBY, "", "goal", "every local opening");
-  for (const role of goal.targetRoles) ledger.addQuery("directory", role, "", "goal", "a target role");
-  for (const q of ledger.queries("active")) if (q.source !== "directory") ledger.addQuery("directory", q.query, "", q.origin, q.why ?? "", q.track_id);
 }
 
 /** Adds a search to every source that can run it. Returns whether any of them was new. */
@@ -46,12 +41,26 @@ export function addSearch(ctx: Pick<CampaignCtx, "cfg" | "goal" | "ledger">, que
   return any;
 }
 
-/** Pulls new postings from boards and searches within the per-run request budget. */
-export async function gather(ctx: CampaignCtx): Promise<{ requests: number; fresh: number; seen: number }> {
+/** Where a job from the daily job index came from. Its title was already judged worth reading. */
+export const FROM_INDEX = "index";
+
+/** Pulls new postings from the job index, boards and searches. Boards and searches share a request budget. */
+export async function gather(ctx: CampaignCtx, pick: TitlePicker): Promise<{ requests: number; fresh: number; seen: number }> {
   const { ledger, cfg, goal, sources, log } = ctx;
   const c = cfg.campaign;
   let budget = c.maxRequestsPerRun;
   const out = { requests: 0, fresh: 0, seen: 0 };
+
+  const room = cfg.matching.maxScreenPerRun * 2 - ledger.unscreened(FROM_INDEX);
+  if (room > 0 && sources.openings) {
+    try {
+      const r = ledger.addJobs(await sources.openings(room, pick), FROM_INDEX);
+      out.fresh += r.fresh;
+      out.seen += r.seen;
+    } catch (e) {
+      log(`  job index skipped: ${errorMessage(e)}`);
+    }
+  }
 
   for (const b of ledger.boards("active")) {
     if (budget <= 0) break;
@@ -68,27 +77,20 @@ export async function gather(ctx: CampaignCtx): Promise<{ requests: number; fres
     .queries("active")
     .filter((q) => usable.has(q.source as SearchSource))
     .filter((q) => !q.last_run_at || Date.now() - Date.parse(q.last_run_at) >= c.searchHours * 3_600_000)
-    // Local openings, then untried searches, then the ones whose results most often pass screening.
-    .sort((a, b) => Number(b.query === NEARBY) - Number(a.query === NEARBY) || (a.runs === 0 ? -1 : 0) - (b.runs === 0 ? -1 : 0) || (b.matched + 1) / (b.fresh + 3) - (a.matched + 1) / (a.fresh + 3));
+    // Untried searches first, then the ones whose results most often pass screening.
+    .sort((a, b) => (a.runs === 0 ? -1 : 0) - (b.runs === 0 ? -1 : 0) || (b.matched + 1) / (b.fresh + 3) - (a.matched + 1) / (a.fresh + 3));
 
-  // The job index is on this machine, and only the openings it finds are fetched, so its searches
-  // run whatever the boards used up. They stop once there is plenty to screen.
-  const plenty = cfg.matching.maxScreenPerRun * 2;
-  let indexed = 0;
   for (const q of queries) {
-    const local = q.source === "directory";
-    if (local ? indexed >= plenty : budget <= 0) continue;
+    if (budget <= 0) break;
     const pages = [1];
     for (let p = Math.max(q.next_page, 2); q.next_page > 0 && pages.length < c.maxPagesPerQuery; p++) pages.push(p);
     let next = q.next_page;
     let fresh = 0;
     let seen = 0;
     for (const page of pages) {
-      if (!local) {
-        if (budget <= 0) break;
-        budget--;
-        out.requests++;
-      }
+      if (budget <= 0) break;
+      budget--;
+      out.requests++;
       try {
         const r = await sources.search(q.source as SearchSource, q.query, q.location, page);
         const added = ledger.addJobs(r.jobs, `q:${q.id}`);
@@ -103,13 +105,12 @@ export async function gather(ctx: CampaignCtx): Promise<{ requests: number; fres
         log(`  search "${q.query}" on ${q.source} failed: ${errorMessage(e)}`);
         break;
       }
-      if (!local) await sleep(POLITE_DELAY_MS);
+      await sleep(POLITE_DELAY_MS);
     }
-    const status = ledger.queryRan(q.id, { seen, fresh, next, exhaustAfter: local ? Infinity : c.exhaustAfterEmptyRuns }); // the index gets new openings every day
+    const status = ledger.queryRan(q.id, { seen, fresh, next, exhaustAfter: c.exhaustAfterEmptyRuns });
     if (status === "exhausted") ledger.note("search", `retired "${q.query}" on ${q.source}: covered (${q.fresh + fresh} new jobs over ${q.runs + 1} runs)`);
     out.fresh += fresh;
     out.seen += seen;
-    if (local) indexed += fresh;
   }
   return out;
 }

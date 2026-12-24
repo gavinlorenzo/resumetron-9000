@@ -22,9 +22,6 @@ const CLONING_ACCOUNT = 15;
 /** Accounts that repost other employers' jobs on their own board. */
 const REPOSTERS = new Set(["jobgether"]);
 
-/** A standing search that returns every opening in the seeker's own places, whatever its title. */
-export const NEARBY = "openings near you";
-
 /** company, title, location, url, first seen (YYYY-MM-DD) */
 export type Opening = [company: string, title: string, location: string, url: string, seen: string];
 
@@ -33,28 +30,25 @@ interface Cache {
   /** The places the openings were filtered for: a changed goal downloads again. */
   key: string;
   openings: Opening[];
-  /** Openings already handed to the campaign, so each search returns the next ones. */
+  /** Openings whose titles have been read, so each is considered once. */
   read: string[];
+  /** Openings picked by their titles and not read in full yet, newest first. */
+  wanted?: Opening[];
   /** Openings left out because Workday isn't set up. */
   onWorkday?: number;
   /** On-site openings left out because they are elsewhere in the seeker's own state. */
   elsewhere?: number;
 }
 
-const MODIFIER = new Set("a an and the of for to in at or remote remotely online virtual home work from based part time full seasonal temporary weekend evening entry level junior summer fall spring winter".split(" "));
-/** The words of a search that name the work: "part time data entry clerk" -> data, clerk (entry-level words don't count alone). */
-const queryWords = (query: string) => {
-  const all = joined(query).split(" ");
-  return all.filter((w) => w && !MODIFIER.has(w) && !/^\d+$/.test(w)).map(stem);
-};
-const stem = (w: string) => (w.length > 4 ? w.replace(/(ies|y)$/, "i").replace(/(ers?|ors?|ing|s)$/, "") : w);
-/** How much of a search a title must cover, counting rare words more: "Customer Support Associate" for "customer support specialist". */
-const ENOUGH = 0.55;
-const joined = (s: string) => normalize(s).replace(/\bdata entry\b/g, "dataentry").replace(/\binternship\b/g, "intern");
-const titleWords = (title: string) => joined(title).split(" ").map(stem);
+/** Says which of these openings are worth reading in full, going by their titles. */
+export type TitlePicker = (openings: Opening[]) => Promise<Opening[]>;
+
+/** Titles read together, and how many such lists at once. */
+const TITLES = 300;
+const READERS = 5;
+
 export class Directory {
   private cache?: Cache;
-  private seenIn?: Map<string, number>;
   private readonly path: string;
   private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; workday: boolean; log: (s: string) => void };
 
@@ -63,46 +57,44 @@ export class Directory {
     this.path = join(opts.dir, "openings.json.gz");
   }
 
-  /** The next unread openings whose titles come closest to the search, newest first among equals. */
-  async search(query: string, limit: number): Promise<{ openings: Opening[]; more: boolean }> {
+  /** The next picked openings, newest first. Every title is put to `pick` once, however many openings are taken. */
+  async next(limit: number, pick: TitlePicker, skip: (url: string) => boolean = () => false): Promise<Opening[]> {
     const cache = await this.load();
-    const want = queryWords(query);
-    const nearby = query === NEARBY;
-    if (!want.length && !nearby) return { openings: [], more: false };
     const read = new Set(cache.read);
-    const weight = this.weights(cache);
-    const total = want.reduce((n, w) => n + weight(w), 0);
-    const hits: { o: Opening; score: number }[] = [];
-    for (const o of cache.openings) {
-      if (read.has(shortHash(o[3]))) continue;
-      if (nearby) {
-        if (this.opts.goal.locations.length && !placeProblem({ location: o[2], title: o[1], remote: false }, this.opts.goal, this.opts.home)) hits.push({ o, score: 1 });
-        continue;
-      }
-      const have = titleWords(o[1]);
-      const shared = want.filter((w) => have.includes(w));
-      // Short searches need every word, longer ones two or more, and an internship has to be one.
-      if (shared.length < Math.min(want.length, 2) || (want.includes("intern") && !have.includes("intern"))) continue;
-      const score = shared.reduce((n, w) => n + weight(w), 0) / total;
-      if (score >= ENOUGH) hits.push({ o, score });
+    const unread = cache.openings.filter((o) => !read.has(shortHash(o[3])));
+    let picked = cache.wanted ?? [];
+    if (unread.length) {
+      const lists = Array.from({ length: Math.ceil(unread.length / TITLES) }, (_, i) => unread.slice(i * TITLES, (i + 1) * TITLES));
+      let failed: unknown;
+      let found = 0;
+      const reader = async () => {
+        for (let list = lists.shift(); list && !failed; list = lists.shift()) {
+          try {
+            const good = await pick(list);
+            found += good.length;
+            picked = picked.concat(good);
+            cache.read.push(...list.map((o) => shortHash(o[3])));
+          } catch (e) {
+            failed = e; // the titles not read yet are read on the next run
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: READERS }, reader));
+      this.opts.log(`  read ${unread.length.toLocaleString("en-US")} new job titles: ${found} worth a closer look${failed ? ` (stopped early: ${errorMessage(failed)})` : ""}`);
+      picked.sort((a, b) => b[4].localeCompare(a[4]));
     }
-    hits.sort((a, b) => b.score - a.score || b.o[4].localeCompare(a.o[4]));
-    const page = hits.slice(0, limit).map((h) => h.o);
-    if (page.length) {
-      cache.read.push(...page.map((o) => shortHash(o[3])));
-      this.save(cache);
-    }
-    return { openings: page, more: hits.length > limit };
+    const page = picked.filter((o) => !skip(o[3])).slice(0, limit);
+    const taken = new Set(page);
+    cache.wanted = picked.filter((o) => !taken.has(o));
+    this.save(cache);
+    return page;
   }
 
-  /** How telling a title word is in this index: "support" says more than "specialist". */
-  private weights(cache: Cache): (word: string) => number {
-    if (!this.seenIn) {
-      this.seenIn = new Map();
-      for (const o of cache.openings) for (const w of new Set(titleWords(o[1]))) this.seenIn.set(w, (this.seenIn.get(w) ?? 0) + 1);
-    }
-    const counts = this.seenIn;
-    return (w) => Math.log((cache.openings.length + 1) / ((counts.get(w) ?? 0) + 1)) + 0.1;
+  /** Openings whose boards didn't answer: they come up again on the next run. */
+  async putBack(openings: Opening[]): Promise<void> {
+    const cache = await this.load();
+    cache.wanted = [...openings, ...(cache.wanted ?? [])];
+    this.save(cache);
   }
 
   /** The employer's own opening for a job seen somewhere else. */
@@ -120,7 +112,7 @@ export class Directory {
   private async load(): Promise<Cache> {
     if (this.cache) return this.cache;
     const { goal, home, log } = this.opts;
-    const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, goal.eligibility.yearsExperience, home.country, home.state, this.opts.workday]));
+    const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, goal.eligibility.yearsExperience, goal.summary, goal.targetRoles, home.country, home.state, this.opts.workday]));
     let old: Cache | undefined;
     if (existsSync(this.path)) {
       try {
@@ -131,7 +123,8 @@ export class Directory {
     try {
       const { openings, onWorkday, elsewhere } = await this.download();
       const live = new Set(openings.map((o) => shortHash(o[3])));
-      this.cache = { at: new Date().toISOString(), key, openings, onWorkday, elsewhere, read: (old?.read ?? []).filter((id) => live.has(id)) };
+      const known = old?.key === key ? old : undefined; // a changed goal looks at every title again
+      this.cache = { at: new Date().toISOString(), key, openings, onWorkday, elsewhere, read: (known?.read ?? []).filter((id) => live.has(id)), wanted: (known?.wanted ?? []).filter((o) => live.has(shortHash(o[3]))) };
       this.save(this.cache);
       log(`  job index: ${openings.length.toLocaleString("en-US")} openings you could apply to, from employers' own boards`);
     } catch (e) {

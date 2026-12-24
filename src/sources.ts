@@ -1,5 +1,5 @@
 import type { Config } from "./config.ts";
-import { Directory } from "./directory.ts";
+import { Directory, type Opening, type TitlePicker } from "./directory.ts";
 import type { Home } from "./places.ts";
 import { workdayReady } from "./email.ts";
 import type { Goal, Job } from "./schema.ts";
@@ -8,13 +8,13 @@ import { cleanPosting } from "./posting.ts";
 import { sameJob } from "./ledger.ts";
 import type { Meter } from "./llm/index.ts";
 import { createLookup } from "./lookup.ts";
-import { HttpError, canonicalUrl, decodeEntities, fetchJson, htmlToText, shortHash } from "./util.ts";
+import { errorMessage, HttpError, canonicalUrl, decodeEntities, fetchJson, htmlToText, shortHash } from "./util.ts";
 
 // Job sources are official public APIs only. LinkedIn and Indeed are deliberately absent:
 // their terms forbid automated applying and accounts that do it get banned.
 
 export type Ats = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable" | "recruitee" | "workday";
-export type SearchSource = "directory" | "usajobs" | "adzuna" | "himalayas";
+export type SearchSource = "usajobs" | "adzuna" | "himalayas";
 
 /** Everything the campaign needs from the outside world. Swappable in tests. */
 export interface SourceSet {
@@ -30,6 +30,8 @@ export interface SourceSet {
   search(source: SearchSource, query: string, location: string, page: number): Promise<{ jobs: Job[]; more: boolean }>;
   /** The employer's own posting for a job an aggregator listed, from the job index. */
   employerPosting?(company: string, title: string): Promise<Job | null>;
+  /** The next openings from the job index that `pick` chose by title, read in full. */
+  openings?(limit: number, pick: TitlePicker, skip?: (url: string) => boolean): Promise<Job[]>;
   /** Openings the job index left out: on Workday when it isn't set up, and on site elsewhere in their state. */
   leftOut?(): Promise<{ onWorkday: number; elsewhere: number }>;
   /** Finds a company's job board by guessing its token on each ATS that can be probed. */
@@ -516,7 +518,8 @@ async function himalayas(query: string, page: number): Promise<Page> {
   return { jobs, more: (data.offset ?? 0) + jobs.length < (data.totalCount ?? 0) };
 }
 
-const OPENINGS_PER_PAGE = 10;
+/** Openings read from employers' boards at once. */
+const READ_AT_ONCE = 10;
 
 /** Live sources for one campaign. `cacheDir` holds the day's copy of the job index. */
 export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDir: string; log: (s: string) => void; meter: Meter }): SourceSet {
@@ -528,6 +531,22 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDi
       const hit = await directory?.find(company, title);
       return hit ? readOpening(hit[3], hit[0], hit[1]).catch(() => null) : null;
     },
+    openings: directory && (async (limit, pick, skip) => {
+      const found = await directory.next(limit, pick, skip);
+      const jobs: Job[] = [];
+      const unanswered: Opening[] = [];
+      while (found.length) {
+        const read = found.splice(0, READ_AT_ONCE).map((o) =>
+          readOpening(o[3], o[0], o[1]).catch((e) => {
+            if (!/HTTP 4(04|10)/.test(errorMessage(e))) unanswered.push(o);
+            return null;
+          }),
+        );
+        jobs.push(...(await Promise.all(read)).filter((j) => j !== null));
+      }
+      if (unanswered.length) await directory.putBack(unanswered);
+      return jobs;
+    }),
     leftOut: async () => (await directory?.leftOut()) ?? { onWorkday: 0, elsewhere: 0 },
     alive: checkLiveness,
     sweep: (ats, token, company, keep) => BOARDS[ats](token, company, keep),
@@ -540,11 +559,6 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDi
     lookup: cfg.sources.lookup ? createLookup(cfg.sources.lookup, camp.meter) : undefined,
     async search(source, query, location, page) {
       switch (source) {
-        case "directory": {
-          const found = await directory!.search(query, OPENINGS_PER_PAGE);
-          const jobs = await Promise.all(found.openings.map((o) => readOpening(o[3], o[0], o[1]).catch(() => null)));
-          return { jobs: jobs.filter((j) => j !== null), more: found.more };
-        }
         case "usajobs":
           return usajobs(cfg.sources.usajobs!, query, location, page);
         case "adzuna":
@@ -573,7 +587,6 @@ export const searchesByPlace = (source: SearchSource) => source === "usajobs" ||
 /** The keyword sources usable with this config and goal. */
 export function searchSources(cfg: Config, remoteOk: boolean): SearchSource[] {
   const out: SearchSource[] = [];
-  if (cfg.sources.directory) out.push("directory");
   if (cfg.sources.usajobs) out.push("usajobs");
   if (cfg.sources.adzuna) out.push("adzuna");
   if (remoteOk && cfg.sources.himalayas) out.push("himalayas");

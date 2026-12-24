@@ -63,16 +63,16 @@ test("searches dig deeper each run, surface only unseen postings, and retire whe
   const { ledger, sources, ctx } = setup({ exhaustAfterEmptyRuns: 1 });
   ledger.addQuery("himalayas", "policy analyst", "", "user", "");
 
-  const r1 = await gather(ctx);
+  const r1 = await gather(ctx, async (o) => o);
   assert.deepEqual(sources.requests, ["policy analyst#1", "policy analyst#2"]);
   assert.equal(r1.fresh, 20);
 
-  const r2 = await gather(ctx); // page 1 again for new postings, then page 3 (the end)
+  const r2 = await gather(ctx, async (o) => o); // page 1 again for new postings, then page 3 (the end)
   assert.deepEqual(sources.requests.slice(2), ["policy analyst#1", "policy analyst#3"]);
   assert.equal(r2.fresh, 6, "one new posting plus the 5 on the last page; nothing seen twice");
   assert.equal(ledger.queries()[0].next_page, 0, "the list has been read to its end");
 
-  const r3 = await gather(ctx); // only page 1 is re-checked now
+  const r3 = await gather(ctx, async (o) => o); // only page 1 is re-checked now
   assert.deepEqual(sources.requests.slice(4), ["policy analyst#1"]);
   assert.equal(r3.fresh, 1);
   assert.equal(ledger.queries()[0].status, "active");
@@ -111,7 +111,7 @@ test("exclusions: agent rules need evidence and can't block target roles", () =>
 
 test("planner additions are deduped and capped; board discovery is cached", async () => {
   const { ledger, ctx } = setup({ maxNewQueriesPerRun: 2 });
-  for (const s of ["himalayas", "directory"]) ledger.addQuery(s, "policy analyst", "", "goal", "");
+  ledger.addQuery("himalayas", "policy analyst", "", "goal", "");
   applyPlan(ctx, {
     addQueries: [{ query: "Policy  Analyst", why: "" }, { query: "program coordinator", why: "" }, { query: "legislative aide", why: "" }, { query: "grants associate", why: "" }],
     retire: [], addExclusions: [], note: "", addCompanies: [{ name: "Org 3", why: "" }, { name: "Org 7", why: "" }],

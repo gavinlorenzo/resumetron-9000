@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { Directory, NEARBY } from "../src/directory.ts";
+import { Directory, type Opening } from "../src/directory.ts";
 import { Goal } from "../src/schema.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "rt-dir-"));
@@ -37,14 +37,22 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
     return new Response(gzipSync(JSON.stringify(chunk)));
   }) as typeof fetch;
   const open = () => new Directory({ dir, goal: Goal.parse({ locations: ["Springfield"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, workday: false, log: () => {} });
-  const ids = (r: { openings: string[][] }) => r.openings.map((o) => Number(o[3].split("/").pop())).sort();
+  const ids = (openings: Opening[]) => openings.map((o) => Number(o[3].split("/").pop())).sort();
+  const shown: number[] = [];
+  const analysts = async (openings: Opening[]) => {
+    shown.push(...ids(openings));
+    return openings.filter((o) => /analyst|cook/i.test(o[1]));
+  };
 
   const d = open();
-  assert.deepEqual(ids((await d.search("part time policy analyst", 10)) as any), [1, 2], "word order and working hours don't matter");
-  assert.deepEqual(ids((await open().search("policy analyst", 10)) as any), [], "remembered across runs");
-  assert.deepEqual(ids((await d.search(NEARBY, 10)) as any), [7], "local openings come whatever their title");
-  assert.deepEqual(ids((await d.search("legislative policy analyst", 10)) as any), [8], "a close title counts; one word in common doesn't");
-  assert.deepEqual(ids((await d.search("policy intern", 10)) as any), []);
+  assert.deepEqual(ids(await d.next(1, analysts, (url) => url.endsWith("/1"))), [2], "one that has to wait stays picked");
+  assert.deepEqual(shown, [1, 2, 7, 8], "only openings the seeker could apply to are shown");
+  assert.deepEqual(ids(await open().next(10, analysts)), [1, 7], "picks are remembered across runs");
+  assert.deepEqual(ids(await d.next(10, analysts)), [1, 7]);
+  assert.equal(shown.length, 4, "and each title is read once");
+  await d.putBack([["acme", "Policy Analyst", "Remote - US", "https://jobs.lever.co/acme/1", today]]);
+  assert.deepEqual(ids(await d.next(10, analysts)), [1], "a board that didn't answer is asked again");
+
   assert.equal((await d.find("Acme, Inc.", "Policy Analyst (Remote)"))?.[3], "https://jobs.lever.co/acme/1");
   assert.equal(downloads, 1, "one download a day");
 });
