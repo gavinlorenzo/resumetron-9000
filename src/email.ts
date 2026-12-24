@@ -288,6 +288,8 @@ const domainOf = (addr: string) => addr.split("@")[1]?.toLowerCase() ?? "";
 
 const PERSONAL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|msn|aol|icloud|me|proton|protonmail|gmx|comcast|att|verizon)$/;
 /** Whether an address belongs to this employer, by the way companies shorten their names: "acmerobotics.com", "acme.io" and "nlc.org". */
+/** "first.com" isn't First Student: a common word alone names nobody. */
+const COMMON_WORD = /^(first|american?|national|united|city|state|county|global|general|international|universal|advanced|premier|central|southern|northern|eastern|western|pacific|atlantic|modern|smart|community|public|home|health|family|people|world|best|next|open|direct|professional|university|college|school|bank|care)$/;
 /** Whether an address is on a company's domain. `whole`: its first word alone isn't enough, since delta.com isn't Delta Dental. */
 export function sentFrom(from: string, company: string, whole = false): boolean {
   const parts = domainOf(from).split(".");
@@ -297,8 +299,7 @@ export function sentFrom(from: string, company: string, whole = false): boolean 
   const words = companyKey(company).split(" ").filter(Boolean);
   const joined = words.join("");
   const initials = normalize(company).split(" ").filter((w) => !/^(of|and|the|for|in|a)$/.test(w)).map((w) => w[0]).join("");
-  // "first.com" isn't First Student: a common word alone names nobody.
-  const alone = !/^(first|american?|national|united|city|state|county|global|general|international|universal|advanced|premier|central|southern|northern|eastern|western|pacific|atlantic|modern|smart|community|public|home|health|family|people|world|best|next|open|direct|professional|university|college|school|bank|care)$/.test(domain);
+  const alone = !COMMON_WORD.test(domain);
   return domain === joined || (domain.length >= 4 && (words.some((_, i) => (i > 0 || (alone && !whole)) && words.slice(0, i + 1).join("") === domain) || (domain.startsWith(joined) && /^(hq|inc|careers?|jobs|corp|group|co|usa?|llc|health|team|labs|app|online)$/.test(domain.slice(joined.length))))) || (words.length >= 3 && domain === initials);
 }
 const ONE_TIME_CODE = /\b(security|verification|confirmation|one.?time|access|sign.?in|login) (pass)?code\b|\bverify your (e-?mail|account|identity)\b/i;
@@ -336,8 +337,11 @@ function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentAppl
     return (key.length >= 3 && hay.includes(` ${key} `) && namedIn(`${m.from} ${m.subject}\n${m.text.slice(0, 3000)}`, key)) || sentFrom(m.from, a.company);
   });
   if (!named.length) {
-    // An assistant or an agency may write without naming the company, but the job's title is specific enough.
-    const byTitle = titledIn(hay, apps).filter((a) => normalize(a.title).split(" ").length >= 2);
+    // An employer may shorten its name ("Finch" for Finch Care). A title alone proves nothing: other employers use it too.
+    const byTitle = titledIn(hay, apps).filter((a) => {
+      const first = companyKey(a.company).split(" ")[0];
+      return first.length >= 3 && !COMMON_WORD.test(first) && hay.includes(` ${first} `);
+    });
     return byTitle.length === 1 ? { app: byTitle[0], by: "title" } : null;
   }
   // Several applications at one company: prefer the one whose title is mentioned, else the latest.
@@ -447,7 +451,11 @@ export async function syncInbox(
   let matched = 0;
   for (const m of messages) {
     const hit = matchReply(m, apps);
-    if (!hit) continue; // unrelated mail is not recorded at all
+    if (!hit) {
+      // Unrelated mail is not recorded at all.
+      if (titledIn(` ${normalize(`${m.subject} ${m.text.slice(0, 3000)}`)} `, apps).length) opts.log(`  check your inbox: "${m.subject}" from ${m.from} names a job title you applied for, but not that employer, so nothing was recorded`);
+      continue;
+    }
     matched++;
     const byWording = classifyReply(m.subject, m.text);
     // When the model can't be reached, only a plain rejection is taken at its word; the person reads the rest.

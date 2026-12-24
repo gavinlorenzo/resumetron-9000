@@ -46,7 +46,7 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
   const { queued, person, held, yours } = matchesWaiting(ledger, cfg, breadth);
   section(
     `Questions only you can answer (resumetron answer)`,
-    questions.map((q) => `  ${q.id}  ${q.label.slice(0, 110)}${q.options.length ? `  [${q.options.slice(0, 6).join(" / ")}]` : ""}  (${q.jobs.length} application${q.jobs.length > 1 ? "s" : ""})`),
+    questions.map((q) => `  ${q.id}  ${q.label.slice(0, 110)}${q.options.length ? `  [${q.options.slice(0, 6).map((o) => o.slice(0, 80)).join(" / ")}]` : ""}  (${q.jobs.length} application${q.jobs.length > 1 ? "s" : ""})`),
   );
   const ready = ledger.byStatus("ready");
   const started = ready.filter((r) => r.reason?.includes(FIRST_STEP));

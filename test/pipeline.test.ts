@@ -602,3 +602,22 @@ test("a job whose application page is gone counts as closed and is not left for 
   assert.equal(ledger.get("job1")!.status, "rejected");
   ledger.close();
 });
+
+test("in review mode, an application by email is shown before it is sent", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "review" });
+  const { processForm } = await import("../src/apply.ts");
+  const { preparePacket } = await import("../src/prepare.ts");
+  const sent: unknown[] = [];
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  ctx.mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async (m) => (sent.push(m), "<a@b>"), verify: async () => {} };
+  const j = job(9, "Program Aide", { company: "Lakeside Council", autoApplicable: false, applyUrl: "https://x.example/9", description: "Support community programs. To apply, send your resume to jobs@lakesidecouncil.example." });
+  ledger.addJobs([j], "b:1");
+  ledger.setStatus("job9", "matched", { fit: 90, screened: true });
+  const packet = await preparePacket(ctx, j, "tailored");
+  const send = () => processForm(ctx, j, packet, { submit: true, mode: "tailored" });
+  assert.match((await send()).detail, /not sent yet/);
+  assert.equal(sent.length, 0);
+  assert.equal((await send()).status, "submitted");
+  assert.equal(sent.length, 1);
+  ledger.close();
+});

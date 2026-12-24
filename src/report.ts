@@ -1,4 +1,4 @@
-import type { Ledger } from "./ledger.ts";
+import { type Ledger, WRONG_PLACE } from "./ledger.ts";
 import { normalize } from "./util.ts";
 
 // The campaign's numbers, for you: where applications go, what comes back, which fit scores
@@ -53,7 +53,7 @@ export function reasonCategory(reason: string | null): string {
   if (r.startsWith("screened")) return "screening: not a fit";
   if (r.startsWith("low keyword")) return "keyword prefilter";
   if (/^title (contains|matches)/.test(r)) return "title filter";
-  if (/^location|^not remote|^remote only/.test(r)) return "location";
+  if (WRONG_PLACE.test(r)) return "location";
   if (/^posted|expired/.test(r)) return "too old";
   if (/^pays/.test(r)) return "pay below your floor";
   if (r === "blocked company") return "blocked company";

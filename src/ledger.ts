@@ -182,6 +182,9 @@ const titleCore = (title: string) => [...new Set(normalize(title).split(" ").fil
 /** The same job under a board's slightly different title: "Data Entry Specialist" and "Data Entry Specialist (Remote)". */
 export const sameJob = (a: string, b: string) => titleCore(a) !== "" && titleCore(a) === titleCore(b);
 
+/** Reasons that turn a job down for where it is. */
+export const WRONG_PLACE = /^location|^not remote|^remote only/;
+
 /** One job, however it is listed: the same title at the same company, without the state a remote job is repeated for ("Agent (GA)"). */
 const fingerprint = (j: Pick<Job, "company" | "title">) => {
   const title = j.title.replace(/\s*\(?\b[A-Z]{2}\)\s*$/, "");
@@ -347,7 +350,7 @@ export class Ledger {
    */
   addJobs(jobs: Job[], origin: string): { fresh: number; seen: number } {
     const find = this.db.prepare(
-      "SELECT id, status, job_json, discovered_at, aliases FROM jobs WHERE id = ? OR fingerprint = ? OR canon = ? OR canon = ? LIMIT 1",
+      "SELECT id, status, job_json, discovered_at, aliases, reason FROM jobs WHERE id = ?1 OR fingerprint = ?2 OR canon = ?3 OR canon = ?4 ORDER BY id = ?1 DESC, status = 'rejected' LIMIT 1",
     );
     const insert = this.db.prepare(
       `INSERT INTO jobs (id, source, company, title, location, url, apply_url, fingerprint, canon, status, job_json, origin, discovered_at, updated_at)
@@ -355,7 +358,7 @@ export class Ledger {
     );
     const upgrade = this.db.prepare("UPDATE jobs SET url = ?, apply_url = ?, job_json = ?, updated_at = ? WHERE id = ?");
     // Jobs waiting without an employer form, by company: a board's own listing can claim one under a looser title.
-    type Known = Pick<JobRow, "id" | "status" | "job_json" | "discovered_at"> & { aliases: string | null };
+    type Known = Pick<JobRow, "id" | "status" | "job_json" | "discovered_at"> & { aliases: string | null; reason?: string | null };
     const formless = new Map<string, (Known & { title: string })[]>();
     if (jobs.some(employerForm)) {
       const rows = this.db.prepare("SELECT id, status, job_json, discovered_at, aliases, title, company FROM jobs WHERE status IN ('discovered','matched')").all() as (Known & { title: string; company: string })[];
@@ -371,7 +374,9 @@ export class Ledger {
         const existing =
           (find.get(j.id, fingerprint(j), canonicalUrl(j.url), canonicalUrl(j.applyUrl)) as Known | undefined) ??
           (employerForm(j) ? formless.get(companyKey(j.company))?.find((r) => sameJob(r.title, j.title)) : undefined);
-        if (existing) {
+        // The same title in another town is another job when the first one was turned down only for its place.
+        const elsewhere = existing && existing.id !== j.id && existing.status === "rejected" && WRONG_PLACE.test(existing.reason ?? "") && normalize(this.job(existing).location) !== normalize(j.location) && canonicalUrl(this.job(existing).url) !== canonicalUrl(j.url);
+        if (existing && !elsewhere) {
           this.noteRepost(existing, j);
           const old = this.job(existing);
           if (["discovered", "matched"].includes(existing.status) && employerForm(j) && !employerForm(old)) {

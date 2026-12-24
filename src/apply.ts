@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import type { Config } from "./config.ts";
@@ -88,12 +88,16 @@ interface FormResult {
  */
 async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: boolean): Promise<FormResult> {
   const msg = applicationEmail(job, ctx.pool.contact.name, packet.coverText, packet.resumePath, packet.coverPath);
-  writeFileSync(join(packet.dir, "email.txt"), `To: ${msg.to}\nSubject: ${msg.subject}\nAttachments: ${msg.attachments.map((a) => a.split(/[\\/]/).pop()).join(", ")}\n\n${msg.text}\n`);
+  const file = join(packet.dir, "email.txt");
+  const draft = `To: ${msg.to}\nSubject: ${msg.subject}\nAttachments: ${msg.attachments.map((a) => a.split(/[\\/]/).pop()).join(", ")}\n\n${msg.text}\n`;
+  const shown = existsSync(file) && readFileSync(file, "utf8") === draft;
+  writeFileSync(file, draft);
   ctx.ledger.setChannel(job.id, "email");
   if (hasSendInstructions(job)) {
     return { status: "needs_human", detail: `the posting has its own instructions for email applications; check the draft in ${join(packet.dir, "email.txt")}` };
   }
   if (!submit) return { status: "ready", detail: `email application drafted to ${msg.to}` };
+  if (ctx.cfg.submit === "review" && !shown) return { status: "ready", detail: `not sent yet: look over the email to ${msg.to} in ${file}, then run the same command again to send it` };
   if (!ctx.mailbox) return { status: "needs_human", detail: "email is not configured; the draft is in email.txt" };
   if (unfinished(msg.text, [job.title, job.company])) return { status: "needs_human", detail: `the email has unfinished text; check the draft in ${join(packet.dir, "email.txt")}` };
   ctx.ledger.sending(job.id, packet.dir);

@@ -200,6 +200,8 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
     const near = relevance(job, targetsFor(row.origin), keywords);
     return row.origin === FROM_INDEX ? PICKED + (1 - PICKED) * near : near;
   };
+  // Only so many postings are judged in a run, so those Resumetron can apply to itself go first.
+  const placeInLine = (score: number, job: Job) => Math.round(score * (canSend(job, cfg) ? 100 : 75));
   const keywords = broad ? [...new Set([...goalKeywords(goal), ...poolTags(ctx.pool)])] : goalKeywords(goal);
   const hits = new Map<number, number>();
   ledger.batch(() => {
@@ -215,7 +217,7 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
         continue;
       }
       if (row.screened_at) continue;
-      ledger.setStatus(row.id, "matched", { fit: Math.round(scoreOf(row, ledger.job(row)) * 100) });
+      ledger.setStatus(row.id, "matched", { fit: placeInLine(scoreOf(row, job), job) });
     }
     for (const row of ledger.byStatus("discovered")) {
       const job = ledger.job(row);
@@ -236,7 +238,7 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
       if (why) ledger.setStatus(row.id, "rejected", { reason: why });
       else if (!broad && score < cfg.matching.minKeywordScore) ledger.setStatus(row.id, "rejected", { reason: `low keyword match (${score.toFixed(2)})` });
       else {
-        ledger.setStatus(row.id, "matched", { fit: Math.round(score * 100), reason: "keyword match" });
+        ledger.setStatus(row.id, "matched", { fit: placeInLine(score, job), reason: "keyword match" });
         continue;
       }
       bump("rejected");

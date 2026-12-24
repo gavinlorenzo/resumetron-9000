@@ -233,3 +233,30 @@ test("an application is emailed only to an address on the employer's own domain"
   assert.equal(ownAddress({ company: "Delta Dental", description: "To apply, send your resume to jobs@delta.com." }), null);
   assert.equal(ownAddress({ company: "First Student", description: "To apply, send your resume to jobs@first.com." }), null);
 });
+
+test("an email from another employer never changes an application with the same title", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rt-mail-"));
+  dirs.push(root);
+  const ledger = new Ledger(join(root, "ledger.db"));
+  ledgers.push(ledger);
+  ledger.addJobs([{ id: "f", source: "t", company: "Finch Care", title: "Program Coordinator", location: "", remote: false, url: "f", applyUrl: "f", description: "", autoApplicable: true }], "q:1");
+  ledger.setStatus("f", "unconfirmed", { force: true });
+  const mail = (uid: number, name: string) => ({ uid, messageId: `<m${uid}>`, inReplyTo: [], from: "no-reply@ashbyhq.com", subject: `Application received for ${name} Program Coordinator`, date: "", text: `Thank you for applying to ${name}.` });
+  const logs: string[] = [];
+  await syncInbox(fakeMailbox([mail(1, "Beta Labs")]), ledger, { limit: 50, log: (s) => void logs.push(s) });
+  assert.equal(ledger.get("f")!.status, "unconfirmed");
+  assert.match(logs.join(" "), /not that employer/);
+  await syncInbox(fakeMailbox([mail(2, "Finch")]), ledger, { limit: 50, log: () => {} });
+  assert.equal(ledger.get("f")!.status, "submitted", "a shortened name still counts");
+});
+
+test("a job turned down for its town doesn't hide the same job in another town", () => {
+  const ledger = new Ledger(":memory:");
+  const at = (id: string, location: string): Job => ({ id, source: "t", company: "Acme", title: "Program Coordinator", location, remote: false, url: `https://x.example/${id}`, applyUrl: `https://x.example/${id}`, description: "", autoApplicable: true });
+  ledger.addJobs([at("ny", "New York, NY")], "b:1");
+  assert.equal(ledger.addJobs([at("chi", "Chicago, IL")], "b:1").fresh, 0, "one application at a time for the same title");
+  ledger.setStatus("ny", "rejected", { reason: "location: New York, NY" });
+  assert.equal(ledger.addJobs([at("chi", "Chicago, IL")], "b:1").fresh, 1);
+  assert.equal(ledger.addJobs([at("chi", "Chicago, IL"), at("ny", "New York, NY")], "b:1").fresh, 0);
+  ledger.close();
+});
