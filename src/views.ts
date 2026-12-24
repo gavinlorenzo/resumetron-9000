@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
+import { FIRST_STEP } from "./apply.ts";
 import { matchesWaiting } from "./email.ts";
 import { type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { knownAt } from "./network.ts";
@@ -47,7 +48,10 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
     `Questions only you can answer (resumetron answer)`,
     questions.map((q) => `  ${q.id}  ${q.label.slice(0, 110)}${q.options.length ? `  [${q.options.slice(0, 6).join(" / ")}]` : ""}  (${q.jobs.length} application${q.jobs.length > 1 ? "s" : ""})`),
   );
-  section("Ready for your approval (resumetron apply <id>)", ledger.byStatus("ready").map(line));
+  const ready = ledger.byStatus("ready");
+  const started = ready.filter((r) => r.reason?.includes(FIRST_STEP));
+  section("Ready for your approval (resumetron apply <id>)", ready.filter((r) => !started.includes(r)).map(line));
+  section("First step filled in, with more to come (resumetron apply <id> fills in the rest and shows it to you)", started.map(line));
   section("Waiting for a person to pass the site's check (resumetron finish opens each one, filled in)", person.map(line));
   const listed = new Set([...asked, ...person.map((r) => r.id)]);
   section(

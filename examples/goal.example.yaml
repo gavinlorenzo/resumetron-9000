@@ -22,7 +22,7 @@ eligibility:
   usCitizen: true
   clearance: null        # none | eligible | active
   yearsExperience: 1
-  degree: bachelor       # none | associate | bachelor | master | doctorate
+  degree: bachelor       # the highest you have finished: none | associate | bachelor | master | doctorate
   languages: []
 # Standing instructions from reviewing packets. Tailoring, letters and screening follow them.
 lessons:

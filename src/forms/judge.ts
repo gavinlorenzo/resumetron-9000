@@ -4,6 +4,7 @@ import { docToText } from "../resume/compose.ts";
 import type { AnswerBank, Goal, Job, Pool } from "../schema.ts";
 import { collapse, normalize, shortHash } from "../util.ts";
 import type { FormField } from "./extract.ts";
+import { statedDegree } from "./resolve.ts";
 
 // Forms ask the same things in endless wordings, and a small difference turns a true answer into
 // a false one: "without sponsorship", "in Canada", "and free of contractual restrictions". So a
@@ -51,6 +52,7 @@ export const availability = (bank: AnswerBank) =>
 export function statements({ pool, bank, goal }: Applicant): string[] {
   const e = goal?.eligibility;
   const c = pool.contact;
+  const degree = statedDegree({ pool, goal });
   const orgs = pool.sections.flatMap((s) => (s.type === "experience" ? s.entries.map((x) => `${x.org} (${x.roles.map((r) => r.dates).join("; ")})`) : []));
   const schools = pool.sections.flatMap((s) => (s.type === "education" ? s.entries.map((x) => `${x.degree}, ${x.school}, ${x.date}`) : []));
   const where = goal ? [...(goal.remoteOk || goal.remoteOnly ? ["remotely, from home"] : []), ...(goal.remoteOnly ? [] : goal.locations)] : [];
@@ -63,7 +65,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
     ...(typeof e?.usCitizen === "boolean" ? [`They are ${e.usCitizen ? "" : "not "}a US citizen.`] : []),
     ...(e?.clearance === "active" ? ["They hold an active security clearance."] : e?.clearance ? ["They hold no security clearance."] : []),
     ...(typeof e?.yearsExperience === "number" ? [`They put their relevant work experience at about ${e.yearsExperience} year${e.yearsExperience === 1 ? "" : "s"}. For one field or one tool, count it from the jobs and dates in their background.`] : []),
-    ...(e?.degree ? [`Highest degree they have finished: ${e.degree === "none" ? "none" : `${e.degree}'s`.replace("doctorate's", "doctorate")}.`] : []),
+    ...(degree ? [`Highest degree they have finished: ${degree === "none" ? "none" : `${degree}'s`.replace("doctorate's", "doctorate")}.`] : []),
     ...(e?.languages.length ? [`Languages they work in: ${e.languages.join(", ")}.`] : []),
     ...(goal?.minSalary ? [`The least they would accept is $${goal.minSalary.toLocaleString("en-US")} a year for full-time work, which is $${(goal.minSalary / 2080).toFixed(2)} an hour. Pay that reaches this is acceptable to them.`] : []),
     `Their own contact details: full legal name ${c.name}${[["email", c.email], ["mobile phone", c.phone], ["street address", c.address], ["city", c.city], ["state", c.state], ["ZIP code", c.zip], ["country", c.country], ["links", c.links.join(" ")]].map(([k, v]) => (v ? `; ${k} ${v}` : "")).join("")}.`,

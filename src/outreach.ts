@@ -246,10 +246,10 @@ const PURPOSE = {
   interest: "They haven't applied yet, and will apply through the employer's own form: this email introduces them and says they are interested. Don't say they have applied or are applying by this email.",
 };
 
-/** An email to one person with the resume attached. */
 /** The connection broke while an email was going out, so it may have arrived. */
 class MaybeSent extends Error {}
 
+/** An email to one person with the resume attached. */
 async function writeTo(ctx: OutreachCtx, row: JobRow, job: Job, packet: Packet, to: Reachable, purpose: keyof typeof PURPOSE): Promise<void> {
   const { pool, ledger } = ctx;
   if (!packet.resumeText.trim()) throw new Error("the resume's text is missing");

@@ -172,7 +172,7 @@ test("a page that thanked you before you applied doesn't count as a confirmation
     await page.unroute("http://apply.test/**");
     return r.outcome;
   };
-  assert.equal(await show("<p>We could not process your application.</p>"), "unconfirmed");
+  assert.equal(await show("<p>We could not process your application.</p>"), "failed");
   assert.equal(await show("<p>Thank you for applying!</p>"), "submitted");
   await page.close();
 });
@@ -487,6 +487,7 @@ test("a thank-you that also says it failed is not a confirmation", async () => {
   assert.equal(await says("Thank you for your application. Please confirm your address or your application will not be reviewed."), "unconfirmed");
   assert.equal(await says("Thank you for your application. Now tell us about your work history.<input required><input required>"), "unconfirmed", "it still asks for things");
   for (const text of ["Thank you for applying. Your draft has been saved.", "Your session has expired. Thank you for your application.", "Thank you for applying. Unfortunately this position is closed and we are not accepting applications."]) assert.equal(await says(text), "unconfirmed", text);
+  for (const text of ["Thank you for your application. We could not accept it because the file is too large.", "Thank you for submitting. Your application was flagged as possible spam."]) assert.equal(await says(text), "failed", text);
   assert.equal(await says("Thank you for applying. We are unable to reply to everyone, and we will contact you if we would like to go ahead."), "submitted");
   await page.close();
 });

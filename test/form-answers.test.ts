@@ -157,3 +157,29 @@ test("New Mexico is not Mexico", async () => {
   assert.equal(at("Help Desk Technician - New Mexico"), null);
   assert.match(at("Help Desk Technician - Mexico")!, /Mexico/);
 });
+
+test("a degree someone is still studying for never counts as finished, whatever the goal says", async () => {
+  const { formInputs, examplePool } = await import("./helpers.ts");
+  const { resolveFields } = await import("../src/forms/resolve.ts");
+  const { statements } = await import("../src/forms/judge.ts");
+  const { Goal } = await import("../src/schema.ts");
+  const goal = Goal.parse({ eligibility: { degree: "bachelor" } });
+  const student = examplePool();
+  for (const s of student.sections) if (s.type === "education") Object.assign(s.entries[0], { degree: "Bachelor of Arts", date: "Expected May 2028" });
+  const inputs = formInputs(student, []);
+  const field = { rtId: "a", kind: "text" as const, label: "Highest level of education completed", required: true, options: [] };
+  const [r] = await resolveFields([field], { ...inputs, applicant: { ...inputs.applicant, goal } });
+  assert.equal(r.status === "fill" && r.value, "Some College");
+  assert.ok(!statements({ pool: student, bank: { answers: [] }, goal }).some((s) => /Highest degree/.test(s)));
+});
+
+test("a requirement the posting waives, or a range that starts low, turns nobody away", async () => {
+  const { checkGates } = await import("../src/gates.ts");
+  const { Goal } = await import("../src/schema.ts");
+  const el = Goal.parse({ eligibility: { degree: "none", yearsExperience: 1 } }).eligibility;
+  const rejects = (description: string) => Boolean(checkGates({ title: "Clerk", description }, el).reject);
+  assert.equal(rejects("A bachelor's degree is not required for this role."), false);
+  assert.equal(rejects("A bachelor's degree is required for this role."), true);
+  assert.equal(rejects("Minimum of three to 5 years of experience."), false);
+  assert.equal(rejects("Minimum of five to 7 years of experience."), true);
+});

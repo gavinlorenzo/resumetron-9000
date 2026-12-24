@@ -1,6 +1,6 @@
 import { availability } from "./forms/judge.ts";
 import { join } from "node:path";
-import { Gone, TurnedAway, applicant, checkForm, processForm } from "./apply.ts";
+import { FIRST_STEP, Gone, TurnedAway, applicant, checkForm, processForm } from "./apply.ts";
 import { addAlerts, type CampaignCtx, FROM_INDEX, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
 import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
@@ -267,8 +267,9 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
     // A good match from an aggregator can go out once the employer's own form is found.
     // Each lookup is a web search, the dearest step there is: the best matches first, and only until this run has enough to send.
     const short = cfg.quota.maxPerRun - run.sendable().length;
-    const formless = short <= 0 ? [] : ledger.screened(Math.min(70, run.minFit + 10)).sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg));
-    const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless, short);
+    // With enough to send already, only the very best still get a search.
+    const formless = ledger.screened(short <= 0 ? 75 : Math.min(70, run.minFit + 10)).sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg)).slice(0, short <= 0 ? 3 : undefined);
+    const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless, Math.max(short, 3));
     if (found.length) {
       log(`Found employers' own postings: ${found.join(", ")}`);
       const more = await sweepNewBoards(run.camp);
@@ -354,8 +355,9 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
         }
       }
       ledger.setStatus(p.job.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: ready?.dir ?? dir });
-      bump(result.status);
-      log(`  ${result.status}: ${result.detail}`);
+      const started = result.status === "ready" && result.detail.includes(FIRST_STEP);
+      bump(started ? "started" : result.status);
+      log(`  ${started ? "started" : result.status}: ${result.detail}`);
       if (blocked?.status === "needs_human") unwritten ??= p;
       if (result.status === "ready") finished = true;
       if (["ready", "submitted", "unconfirmed"].includes(result.status)) room--;

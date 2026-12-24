@@ -108,6 +108,9 @@ async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: bool
   return { status: "submitted", detail: `emailed to ${msg.to}` };
 }
 
+/** Said of a form with steps that can only be read once the resume is uploaded, so more questions may follow. */
+export const FIRST_STEP = " is filled in.";
+
 /** The site didn't show the form this time. That says nothing about the job, so it's tried again later. */
 export class TurnedAway extends Error {
   readonly host: string;
@@ -320,7 +323,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
     fields = await extractFields(page);
   }
   const steps = isPaylocityUrl(job.applyUrl);
-  if (!upload && steps) return { status: "ready", detail: `${(await stepOf(page)).toLowerCase() || "the first step"} is filled in. When you approve it, the other steps are filled in and shown to you before anything is sent` };
+  if (!upload && steps) return { status: "ready", detail: `${(await stepOf(page)).toLowerCase() || "the first step"}${FIRST_STEP} When you approve it, the other steps are filled in and shown to you before anything is sent` };
   const toShow = opts.submit && ctx.cfg.submit === "review" ? unseen(all, job) : undefined;
   if (toShow) return toShow;
   const letterLeft = packet.coverPath && coverRequested(job) && !all.some((r) => isCoverField(r.field) && r.status === "fill");

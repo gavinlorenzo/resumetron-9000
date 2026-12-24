@@ -194,6 +194,14 @@ export function attained(p: Pool, now = new Date()): string | undefined {
   return entries.length ? "Some College" : undefined;
 }
 
+/** The highest finished degree they gave, unless their own background shows it is still unfinished: people name the one they are studying for. */
+export function statedDegree({ pool, goal }: Pick<Applicant, "pool" | "goal">): NonNullable<Applicant["goal"]>["eligibility"]["degree"] {
+  const said = goal?.eligibility.degree ?? null;
+  const at = ["associate", "bachelor", "master", "doctorate"].indexOf(said ?? "");
+  const same = pool.sections.flatMap((s) => (s.type === "education" ? s.entries : [])).filter((e) => at >= 0 && LEVELS[at].test(degreeLevel(e.degree) ?? ""));
+  return same.length && same.every((e) => inProgress(e.date) || unfinishedDegree(e)) ? null : said;
+}
+
 const school = (p: Pool) => {
   for (const s of p.sections) if (s.type === "education" && s.entries[0]) return s.entries[0];
   return undefined;
@@ -484,7 +492,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   // Your contact details fill a box that names one, unless you answered that very question yourself.
   const detail = f.history ? undefined : fieldFor(label);
   // What they said about their highest degree comes before what their resume seems to say.
-  const degree = inp.applicant.goal?.eligibility.degree;
+  const degree = statedDegree(inp.applicant);
   const stated = detail === attained && degree ? { none: attained(pool) === "Some College" ? "Some College" : undefined, associate: "Associate's Degree", bachelor: "Bachelor's Degree", master: "Master's Degree", doctorate: "Doctor of Philosophy (Ph.D.)" }[degree] : detail?.(pool);
   const value = stated;
   const s = school(pool);

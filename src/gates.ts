@@ -20,7 +20,7 @@ interface GateResult {
 
 const NUMBERS = "one two three four five six seven eight nine ten".split(" ");
 /** "Five years" and "five (5) years" are read as "5 years". */
-const YEARS_IN_WORDS = new RegExp(String.raw`\b(${NUMBERS.join("|")})(?:\s*\(\d+\))?(?=\s*(?:\+|plus|or more)?\s*years?\b)`, "gi");
+const YEARS_IN_WORDS = new RegExp(String.raw`\b(${NUMBERS.join("|")})(?:\s*\(\d+\))?(?=\s*(?:(?:-|–|to|or)\s*(?:\d{1,2}|${NUMBERS.join("|")})\s*)?(?:\+|plus|or more)?\s*years?\b)`, "gi");
 
 /** Clauses of the posting: sentence parts split at "but", "however", and semicolons, so a negation in one doesn't cancel another. */
 function clauses(text: string): string[] {
@@ -34,6 +34,8 @@ function clauses(text: string): string[] {
 
 const EEO = /regardless of|without regard to|equal (employment )?opportunity|protected (veteran|class)|national origin|discriminat/i;
 const NEGATED = /\b(no|not|without|n't|never|nor|isn't|aren't|optional)\b/i;
+/** "A bachelor's degree is not required", "no degree needed". */
+const NOT_NEEDED = /\b(not|n['’]t|never)\b[^.,]{0,15}\b(required?|requirement|necessary|needed|need|mandatory)\b|\bno\b[^.,]{0,25}\b(degree|diploma|experience)\b[^.,]{0,15}\b(required|necessary|needed)\b/i;
 const SOFT = /\b(prefer(red|ably)?|nice to have|a plus|bonus|ideally|desired|desirable|helpful|advantage(ous)?|beneficial|a benefit|welcomed?|encouraged|an asset|valued|appreciated)\b/i;
 
 /** First clause matching `re` that isn't negated (when `neg`) or EEO boilerplate. */
@@ -106,7 +108,7 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
   }
 
   const OURS = /\bcombined\b|\b(our|the) (team|company|firm|staff|founders?|organization)\b|\bwe (have|bring|offer)\b|^with (more than |over |nearly |almost )?\d+\+? years\b[^,]*, (?!you\b|candidates?\b|applicants?\b)/i;
-  const yearClauses = cls.map((c) => ({ c, m: c.match(YEARS) })).filter((x) => x.m && REQUIRED.test(x.c) && !SOFT.test(x.c) && !EEO.test(x.c) && !OURS.test(x.c));
+  const yearClauses = cls.map((c) => ({ c, m: c.match(YEARS) })).filter((x) => x.m && REQUIRED.test(x.c) && !NOT_NEEDED.test(x.c) && !SOFT.test(x.c) && !EEO.test(x.c) && !OURS.test(x.c));
   // Postings list several paths ("a Bachelor's and 5 years, or a Master's and 2") and years for single
   // skills. Only the easiest one can turn someone away; the rest are for the model to weigh.
   const least = Math.min(...cls.flatMap((c) => (OURS.test(c) ? [] : [c.match(YEARS)].flatMap((m) => (m ? [Number(m[1])] : [])))));
@@ -122,7 +124,7 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
   }
 
   for (const c of cls) {
-    if (!/\b(degree|diploma)\b|\b(ph\.?d|mba|doctorate)\b/i.test(c) || !REQUIRED.test(c) || SOFT.test(c) || EQUIVALENT.test(c) || STUDYING.test(c)) continue;
+    if (!/\b(degree|diploma)\b|\b(ph\.?d|mba|doctorate)\b/i.test(c) || !REQUIRED.test(c) || NOT_NEEDED.test(c) || SOFT.test(c) || EQUIVALENT.test(c) || STUDYING.test(c)) continue;
     if (/\bor\b/i.test(c) && YEARS.test(c)) continue; // "a master's degree or 2 years of experience": the model weighs the choice
     // "Bachelor's or Master's degree required" is met by the lower one.
     const level = Math.min(...DEGREE.filter(([re]) => re.test(c)).map(([, n]) => n));

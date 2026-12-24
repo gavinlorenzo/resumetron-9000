@@ -425,12 +425,14 @@ test("a posting that breaks a stated limit is rejected only when it really says 
   const { Goal } = await import("../src/schema.ts");
   const w = { requirements: 1, experience: 1, education: 1, domain: 1, goals: 1 };
   const jobs = ["Weekend shifts required. $15.00 per hour.", "Weekdays only."].map((description, i) => ({ job: { ...job(description), id: `s${i}` }, notes: [] }));
-  const reply = { postings: [1, 2].map((n) => ({ n, factors: { requirements: 0.9, experience: 0.9, education: 0.9, domain: 0.9, goals: 0.9 }, conflict: { limit: "no weekends", quote: "Weekend shifts required" }, reason: "ok" })) };
+  const reply = { postings: [1, 2].map((n) => ({ n, factors: { requirements: 0.9, experience: 0.9, education: 0.9, domain: 0.9, goals: 0.9 }, conflict: { limit: "no weekends", said: "no weekends", quote: "Weekend shifts required" }, reason: "ok" })) };
   const llm = { complete: async () => ({ text: JSON.stringify(reply), usage: { input: 1, output: 1, cached: 0 } }) };
-  const [a, b] = await screenJobs(llm, jobs, Goal.parse({}), "", [], w as any);
+  const [a, b] = await screenJobs(llm, jobs, Goal.parse({ dealbreakers: ["no weekends"] }), "", [], w as any);
   assert.ok(a!.dealbreaker);
   assert.match(a!.reason, /no weekends.*Weekend shifts required/);
   assert.equal(b!.dealbreaker, false, "an invented quote rejects nothing");
+  const [never] = await screenJobs(llm, jobs, Goal.parse({}), "", [], w as any);
+  assert.equal(never!.dealbreaker, false, "neither does a limit they never set");
 });
 
 test("a job that came back without its posting text works, and gets the text when it is seen again", async () => {

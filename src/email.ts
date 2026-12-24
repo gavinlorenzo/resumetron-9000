@@ -214,13 +214,13 @@ export async function sendToEmployer(mailbox: Mailbox, m: OutboundMessage, job: 
   return mailbox.send(m);
 }
 
-/** Whether Resumetron can send this application itself: a form it fills, or an email address the posting gives. */
 /** Where to email an application, when the address is on the employer's own domain. On a job site, anyone can post any address, so others are left to the person. */
 export const ownAddress = (job: Pick<Job, "description" | "company">): string | null => {
   const to = applyByEmailAddress(job);
-  return to && sentFrom(to, job.company) ? to : null;
+  return to && sentFrom(to, job.company, true) ? to : null;
 };
 
+/** Whether Resumetron can send this application itself: a form it fills, or an email address the posting gives. */
 export const canSend = (job: Job, cfg: Pick<Config, "email" | "workday">) =>
   (employerForm(job) && (!isWorkdayUrl(job.applyUrl) || workdayReady(cfg))) || Boolean(cfg.email?.send && ownAddress(job));
 
@@ -288,7 +288,8 @@ const domainOf = (addr: string) => addr.split("@")[1]?.toLowerCase() ?? "";
 
 const PERSONAL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|msn|aol|icloud|me|proton|protonmail|gmx|comcast|att|verizon)$/;
 /** Whether an address belongs to this employer, by the way companies shorten their names: "acmerobotics.com", "acme.io" and "nlc.org". */
-export function sentFrom(from: string, company: string): boolean {
+/** Whether an address is on a company's domain. `whole`: its first word alone isn't enough, since delta.com isn't Delta Dental. */
+export function sentFrom(from: string, company: string, whole = false): boolean {
   const parts = domainOf(from).split(".");
   const name = (parts.at(-2)?.length ?? 0) <= 3 && parts.length > 2 && (parts.at(-1)?.length ?? 0) === 2 ? parts.at(-3)! : (parts.at(-2) ?? ""); // acme.co.uk
   const domain = name.replace(/[^a-z0-9]/g, "");
@@ -298,7 +299,7 @@ export function sentFrom(from: string, company: string): boolean {
   const initials = normalize(company).split(" ").filter((w) => !/^(of|and|the|for|in|a)$/.test(w)).map((w) => w[0]).join("");
   // "first.com" isn't First Student: a common word alone names nobody.
   const alone = !/^(first|american?|national|united|city|state|county|global|general|international|universal|advanced|premier|central|southern|northern|eastern|western|pacific|atlantic|modern|smart|community|public|home|health|family|people|world|best|next|open|direct|professional|university|college|school|bank|care)$/.test(domain);
-  return domain === joined || (domain.length >= 4 && (words.some((_, i) => (i > 0 || alone) && words.slice(0, i + 1).join("") === domain) || (domain.startsWith(joined) && /^(hq|inc|careers?|jobs|corp|group|co|usa?|llc|health|team|labs|app|online)$/.test(domain.slice(joined.length))))) || (words.length >= 3 && domain === initials);
+  return domain === joined || (domain.length >= 4 && (words.some((_, i) => (i > 0 || (alone && !whole)) && words.slice(0, i + 1).join("") === domain) || (domain.startsWith(joined) && /^(hq|inc|careers?|jobs|corp|group|co|usa?|llc|health|team|labs|app|online)$/.test(domain.slice(joined.length))))) || (words.length >= 3 && domain === initials);
 }
 const ONE_TIME_CODE = /\b(security|verification|confirmation|one.?time|access|sign.?in|login) (pass)?code\b|\bverify your (e-?mail|account|identity)\b/i;
 /** A subject that sounds like an invitation. Such mail is only pointed out when it can't be tied to an application, never opened. */
