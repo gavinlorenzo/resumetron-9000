@@ -256,7 +256,9 @@ const isChoice = (f: FormField) => ["select", "radio", "combobox", "checkbox-gro
 
 export function settle(field: FormField, answer: string | string[], source: AnswerSource, because?: string): Resolution {
   if (field.kind === "checkbox") {
-    const yes = /^(y|yes|true|1|checked|agree|i agree)$/i.test(String(answer).trim());
+    const said = normalize(String(answer));
+    // The answer may be the box's own words: "I have read and accept the terms".
+    const yes = /^(y|yes|true|1|checked|agree|i agree)$/.test(said) || field.options.some((o) => normalize(o) === said && !/^(no|i do not|i don t)\b/.test(said));
     return { field, status: "fill", value: yes ? "true" : "false", source, because };
   }
   if (isChoice(field)) {
@@ -352,6 +354,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   payAmounts(fields, out);
   return fields.map((f) => {
     const r = out.get(f)!; // page order
+    if (r.status === "fill" && f.kind === "checkbox" && f.required && r.value === "false") return missing(f, "the form only goes out with this box ticked, and nothing you've said agrees to it");
     return r.status === "fill" && malformed(f, r.value) ? missing(f, "your answers don't hold this contact detail") : r;
   });
 }

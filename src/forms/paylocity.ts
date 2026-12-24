@@ -41,7 +41,10 @@ export async function nextStep(page: Page): Promise<{ moved: true } | { moved: f
   for (let i = 0; i < 30; i++) {
     await page.waitForTimeout(500);
     const now = await stepOf(page);
-    if (now && now !== before) return { moved: true };
+    if (now && now !== before) {
+      await page.waitForTimeout(1500); // the new step is still being drawn
+      return { moved: true };
+    }
   }
   const wants = await page.locator('[role=alert], [class*="error"], [class*="invalid"]').filter({ visible: true }).allInnerTexts().catch(() => []);
   return { moved: false, last: false, wants: [...new Set(wants.map((w) => w.replace(/\s+/g, " ").trim()).filter(Boolean))].slice(0, 5).join("; ") };
