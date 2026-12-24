@@ -12,7 +12,7 @@ import { checkGates } from "./gates.ts";
 import { companyKey, type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
-import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, pickTitles, relevance, screenJobs } from "./match.ts";
+import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, pickTitles, relevance, screenJobs, worthApplying } from "./match.ts";
 import { followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
 import { packetDir, packetIn } from "./packets.ts";
 import type { Home } from "./places.ts";
@@ -427,7 +427,7 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
       for (const [k, s] of r.value.entries()) {
         if (!s) continue;
         const { row } = batches[i][k];
-        const passed = !s.dealbreaker && s.fit >= minFit;
+        const passed = worthApplying(s, minFit);
         ledger.setScreen(row.id, { ...screenOf(row), factors: s.factors, gaps: s.gaps, strengths: s.strengths });
         ledger.setTrack(row.id, tracks.some((t) => t.id === s.track) ? s.track! : originTrack(ledger, row.origin));
         ledger.setStatus(row.id, passed ? "matched" : "rejected", { fit: s.fit, reason: `screened: ${s.reason}`, screened: true });
@@ -435,7 +435,7 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
         if (!passed) bump("rejected");
       }
     }
-    const good = results.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).filter((x) => x && !x.dealbreaker && x.fit >= minFit).length;
+    const good = results.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).filter((x) => x && worthApplying(x, minFit)).length;
     log(`  judged ${open.length}: ${good} good match${good === 1 ? "" : "es"}`);
     const failure = results.find((r) => r.status === "rejected")?.reason;
     if (failure instanceof BudgetExceededError) return undefined;

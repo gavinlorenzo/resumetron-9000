@@ -142,6 +142,7 @@ Run the install command again first, then `resumetron skill`: they update the to
 - **Too few jobs.** Look at `resumetron searches`. Loosen a dealbreaker, a place or `titleExclude` with them, or add a search with `resumetron search "<words>"`.
 - **News from outside email,** such as a phone call: `resumetron outcome <job id> interview` (or `rejected`, `offer`).
 - **New directions.** `resumetron review` proposes new bets, and `resumetron track approve <id>` starts one. Leave a bet alone while its verdict is "too early" or "inconclusive".
+- **Jobs turned down.** `turnedDown` in `resumetron queue --json` lists jobs that scored well but broke one of their limits, with the reason. Name the best one or two. If they want one, run `resumetron restore <id>`. If the reason was wrong, correct the limit in `goal.yaml` or `answers.yaml`.
 - **People they know.** With LinkedIn's data export, `resumetron connections Connections.csv` shows who they know at each employer. A referral beats a cold application, so offer to draft that message.
 
 ## Interviews and offers

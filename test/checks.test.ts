@@ -7,7 +7,7 @@ import { checkGates } from "../src/gates.ts";
 import { postingSignals, payTransparencyPlace } from "../src/legitimacy.ts";
 import { CLOSED_TEXT } from "../src/liveness.ts";
 import { Ledger } from "../src/ledger.ts";
-import { excerpt, excludedWord, fitFrom, tooSenior } from "../src/match.ts";
+import { excerpt, excludedWord, fitFrom, screenJobs, tooSenior, worthApplying } from "../src/match.ts";
 import { sameEmployer } from "../src/sources.ts";
 import { coverRequested } from "../src/posting.ts";
 import { Eligibility, Goal, type Job } from "../src/schema.ts";
@@ -313,6 +313,10 @@ test("answers your pool states outright: latest employer and title, school, degr
 
 test("option lists name things in full", async () => {
   const { matchOption } = await import("../src/forms/resolve.ts");
+  assert.equal(matchOption("No", ["Yes", "Not sure"]), undefined);
+  assert.equal(matchOption("Yes", ["Yes, with sponsorship", "No"]), undefined);
+  assert.equal(matchOption("Asian", ["Asian Indian", "White"]), undefined);
+  assert.equal(matchOption("Asian", ["Asian (Not Hispanic or Latino)", "White (Not Hispanic or Latino)"]), "Asian (Not Hispanic or Latino)");
   assert.equal(matchOption("The University of Springfield", ["University of Springfield", "University of Springfield at Shelbyville"]), "University of Springfield");
   assert.equal(matchOption("Athens, GA", ["Athens, Georgia, United States", "Athens, Ohio, United States"]), "Athens, Georgia, United States");
   assert.equal(matchOption("Springfield, IL", ["Springfield, Illinois, United States", "Springfield, Missouri, United States"]), "Springfield, Illinois, United States");
@@ -577,6 +581,31 @@ test("ordinary wording is never mistaken for a requirement or a scam", () => {
     "Requires 4+ years of experience.\nAn associate's degree with at least 1 year of experience is also accepted.",
   ]) assert.equal(checkGates(posting(text), junior).reject, null, text);
   const long = "x ".repeat(300);
-  for (const text of ["Purchase supplies and equipment for after-school programs.", "Deposit cash and check payments daily.", "Process each application fee."]) assert.deepEqual(postingSignals(job(`${long} ${text}`)).severe, [], text);
+  for (const text of ["Purchase supplies and equipment for after-school programs.", "Deposit cash and check payments daily.", "Process each application fee.", "You will cash a check for customers at the teller window.", "Package inspection duties on the packing line.", "You will buy equipment for client labs.", "Employees must purchase their own uniform shoes."]) assert.deepEqual(postingSignals(job(`${long} ${text}`)).severe, [], text);
   assert.match(postingSignals(job(`${long} You must pay a $50 registration fee.`)).severe.join(), /fee/);
+});
+
+test("a high average doesn't carry a job they don't want, and one turned down can be put back", () => {
+  const s = (goals: number, requirements = 0.8) => ({ fit: 60, factors: { goals, requirements }, dealbreaker: false, reason: "", gaps: [], strengths: [] });
+  assert.equal(worthApplying(s(0.5), 50), true);
+  assert.equal(worthApplying(s(0.1), 50), false);
+  assert.equal(worthApplying(s(0.9, 0.1), 50), false);
+  const ledger = new Ledger(":memory:");
+  ledger.addJobs([job("Text")], "q:1");
+  const id = ledger.byStatus("discovered")[0].id;
+  ledger.setStatus(id, "matched");
+  ledger.setStatus(id, "rejected", { fit: 70, reason: "screened: it breaks your limit", screened: true });
+  assert.equal(ledger.turnedDown(50).length, 1);
+  ledger.restore(ledger.must(id), "The posting");
+  assert.equal(ledger.screened(50)[0].id, id);
+  assert.equal(ledger.job(ledger.must(id)).description, "The posting");
+  ledger.close();
+});
+
+test("a posting that starts immediately doesn't turn away someone who gives two weeks' notice", async () => {
+  const verdict = (limit: string, quote: string) => ({ complete: async () => ({ text: JSON.stringify({ postings: [{ n: 1, factors: { requirements: 0.9, experience: 0.9, education: 0.9, domain: 0.9, goals: 0.9 }, dealbreaker: false, wrongPlace: false, conflict: { limit, quote }, reason: "good", gaps: [], strengths: [] }] }), usage: { input: 1, output: 1, cached: 0 } }) });
+  const weights = { requirements: 1, experience: 1, education: 1, domain: 1, goals: 1 };
+  const screen = async (limit: string, quote: string) => (await screenJobs(verdict(limit, quote), [{ job: job("This job starts immediately. Weekend shifts required."), notes: [] }], Goal.parse({}), "x", [], weights))[0]!.dealbreaker;
+  assert.equal(await screen("start date: Two weeks after an offer", "starts immediately"), false);
+  assert.equal(await screen("no weekends", "Weekend shifts required"), true);
 });

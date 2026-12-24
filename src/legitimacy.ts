@@ -24,15 +24,17 @@ const NEGATED = /\b(never|not|no|nor|won'?t|will not|does ?n[o']?t|do not|don'?t
 const sentenceBefore = (text: string, at: number) => text.slice(Math.max(0, at - 200), at).split(/[.!?\n]/).pop() ?? "";
 
 const SCAM: [RegExp, string][] = [
-  [/\b(you|candidates?|applicants?|new hires?|employees?|must|required|need|your own|own expense)\b[^.]{0,30}\b(pay|purchase|buy|cover the cost of)\b[^.]{0,40}\b(training|starter kit|registration|certification|background check|equipment|software license|uniform)\b(?![^.]{0,40}\b(reimburs|provided|covered|paid for by))/i, "asks you to pay for something to start"],
+  [/\b(you|candidates?|applicants?|new hires?|employees?|must|required|need|your own|own expense)\b[^.]{0,30}\b(pay|purchase|buy|cover the cost of)\b[^.]{0,40}\b(training|starter kit|registration|background check)\b(?![^.]{0,40}\b(reimburs|provided|covered|paid for by))/i, "asks you to pay for something to start"],
   [/\b(pay|charged?|charges|refundable|requires? an?|there is an?|\$ ?\d+)\b[^.]{0,30}\b(application|registration|processing|onboarding|placement) fee\b|\b(application|registration|processing|onboarding|placement) fee\b[^.]{0,30}(\brequired|\brefundable|\$ ?\d|\bmust be paid|\bapplies)/i, "charges an application or placement fee"],
-  [/\b(deposit|cash)\b[^.]{0,20}\b(a|the|this|our) (check|cheque)\b(?! payment)|\b(check|cheque) to deposit\b|\b(check|cheque)\b[^.]{0,60}\b(wire|gift cards?|(buy|purchase) (supplies|equipment)|send (back|the (rest|remainder)))\b/i, "involves depositing checks: a common fake-job scam"],
+  [/\b(mail|send|email|receive)\b[^.]{0,30}\b(check|cheque)\b[^.]{0,30}\b(deposit|cash)\b|\b(check|cheque)\b[^.]{0,60}\b(gift cards?|send (back|the (rest|remainder)))\b/i, "involves depositing checks: a common fake-job scam"],
   // Moving money is the scam; a fintech job that mentions gift cards or crypto as products is not.
   [/\b(pay|send|buy|purchase|reimburs\w*|deposit)\b[^.]{0,30}\b(gift cards?|via wire|by wire|wire transfers?|western union|moneygram|bitcoin|crypto(currency)?)\b|\b(gift cards?|bitcoin|western union|moneygram)\b[^.]{0,30}\b(to (us|the company|your (manager|supervisor))|as payment|for (supplies|equipment))\b/i, "asks you to move money by gift card, wire, or crypto"],
-  [/\b(reship(ping)?|package (forwarding|inspection)|receive packages at (your|their) home)\b/i, "package reshipping: a common fake-job scam"],
+  [/\b(reship(ping)?|package forwarding|receive packages at (your|their) home)\b/i, "package reshipping: a common fake-job scam"],
 ];
 
 const WARN: [RegExp, string][] = [
+  [/\b(you|employees?|must|your own|own expense)\b[^.]{0,30}\b(pay for|purchase|buy)\b[^.]{0,40}\b(certification|equipment|software license|uniform)\b(?![^.]{0,40}\b(reimburs|provided|covered|paid for by))/i, "may ask you to buy something for the job"],
+  [/\bpackage inspection\b[^.]{0,60}\b(home|remote)\b/i, "package inspection from home: often a fake job"],
   [/\b(commission[- ]only|100% commission|uncapped commission(?! plus)|unlimited earning potential|be your own boss)\b/i, "commission-only or income-opportunity language"],
   [/\b(recruit (others|your own team|friends)|build your (own )?team of|multi-?level|network marketing|downline)\b/i, "multi-level marketing language"],
   [/\b(our client(?![\s/]*(candidate|journey|success|base|services?|experience|support|teams?|relations))|on behalf of (our|a|an) (client|partner)|staffing (agency|firm)|recruiting (agency|firm)|third[- ]party recruiter)\b/i, "posted by a staffing agency for an unnamed employer"],

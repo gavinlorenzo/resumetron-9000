@@ -13,6 +13,7 @@ import type { Goal } from "./schema.ts";
 
 const log = (s: string) => console.log(s);
 
+const minFit = (cfg: Config, breadth: Goal["breadth"]) => (breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit);
 const droppedByAnswers = (ledger: Ledger) => ledger.byStatus("skipped").filter((r) => r.stop === "ruled_out");
 
 /** The queue for an assistant to read: every question in full. */
@@ -26,6 +27,7 @@ export function queueData(ledger: Ledger, cfg: Config, breadth: Goal["breadth"])
     waitingForHumanCheck: person.map(brief),
     stopped: ledger.byStatus("needs_human").filter((r) => r.stop !== "human_check").map(brief),
     droppedByAnswers: droppedByAnswers(ledger).map(brief),
+    turnedDown: ledger.turnedDown(minFit(cfg, breadth)).map(brief),
   };
 }
 
@@ -54,6 +56,11 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
   section(
     "Dropped because of your answers (resumetron apply <id> applies anyway)",
     droppedByAnswers(ledger).map((r) => `${line(r)}\n            ${r.reason!.slice(0, 200)}`),
+  );
+  section(
+    "Turned down this week, but close (resumetron restore <id> applies after all)",
+    ledger.turnedDown(minFit(cfg, breadth)).map((r) => `${line(r)}\n            ${(r.reason ?? "").replace(/^screened: /, "").slice(0, 200)}`),
+    5,
   );
   section("Sent, latest first", ledger.sentApplications().map((a) => `  ${a.id.slice(0, 8)}  ${a.submitted_at.slice(0, 10)}  ${a.company} | ${a.title}${a.outcome && a.outcome !== "none" ? `  (${a.outcome})` : ""}`));
   section(`${cfg.submit === "auto" ? "Next to go out" : "Next to be prepared for you"} (${queued.length})`, queued.map(line), 5);

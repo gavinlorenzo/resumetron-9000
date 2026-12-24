@@ -472,6 +472,17 @@ export class Ledger {
     this.setStatus(id, "unconfirmed", { reason: "it was being sent when Resumetron stopped, so it may have arrived", packet_dir: packetDir, force: true });
   }
 
+  /** Jobs that scored high enough but were turned down for another reason this past week, best first. */
+  turnedDown(minFit: number): JobRow[] {
+    return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND screened_at IS NOT NULL AND fit >= ? AND reason LIKE 'screened:%' AND COALESCE(updated_at, discovered_at) >= ? ORDER BY fit DESC").all(minFit, daysAgo(7)) as unknown as JobRow[];
+  }
+
+  /** Puts a turned-down job back in line because the person wants it. */
+  restore(row: JobRow, description: string): void {
+    this.db.prepare("UPDATE jobs SET job_json = json_set(job_json, '$.description', ?) WHERE id = ?").run(description, row.id);
+    this.setStatus(row.id, "matched", { fit: 100, reason: "you asked for this one", screened: true, force: true });
+  }
+
   /** Applications sent, or prepared for you to approve, in the last 24 hours: the daily quota. */
   usedToday(): number {
     const row = this.db
@@ -485,7 +496,6 @@ export class Ledger {
     return this.byStatus("matched").filter((r) => r.screened_at && (r.fit ?? 0) >= minFit);
   }
 
-  /** Applications to one employer in the last 30 days; `prepared` also counts those waiting for an answer from you. */
   /** The rows that can still go out before an employer has had its limit of applications for the month, in the order given. */
   underCompanyLimit(rows: JobRow[], max: number): JobRow[] {
     const used = new Map<string, number>();
@@ -503,6 +513,7 @@ export class Ledger {
     return rows.filter((r) => companyKey(r.company) === companyKey(company)).map((r) => `${r.title}${r.submitted_at ? `, on ${r.submitted_at.slice(0, 10)}` : ""}`);
   }
 
+  /** Applications to one employer in the last 30 days; `prepared` also counts those waiting for an answer from you. */
   companyCount30d(company: string, prepared = false): number {
     const rows = this.db
       .prepare(`SELECT company FROM jobs WHERE (status IN ${ATTEMPTED}${prepared ? " OR status = 'needs_human'" : ""}) AND COALESCE(submitted_at, prepared_at) >= ?`)

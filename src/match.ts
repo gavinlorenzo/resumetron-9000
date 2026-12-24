@@ -138,11 +138,6 @@ export interface Screen {
 /** Postings judged in one model call. The seeker's background is sent once for all of them. */
 export const SCREEN_BATCH = 5;
 
-/**
- * Judges a batch of postings in one model call: is each worth applying to, given the goal and
- * the background? Also says which strategy track (if any) each belongs to. The result lines up
- * with `items`; a posting the model left out is undefined and stays unscreened.
- */
 const DECIDES = /requir|must|minimum|at least|qualif|degree|experience|licen[sc]e|certif|\bhours?\b|schedule|shift|weekend|full.?time|part.?time|salary|\bpay\b|compensation|\$ ?\d|locat|resid|travel|on.?site|hybrid|sponsor|clearance/i;
 /** A posting as the model reads it: its start, then whatever further down can decide the job, such as pay and requirements. */
 export function excerpt(text: string): string {
@@ -151,6 +146,18 @@ export function excerpt(text: string): string {
   return `${text.slice(0, 5000)}\n[...]\n${rest}`;
 }
 
+/** Being right for the hours and the degree doesn't make up for a job they don't want or can't do. */
+const LEAST = 0.3;
+export const worthApplying = (s: Screen, minFit: number) => !s.dealbreaker && s.fit >= minFit && (s.factors.goals ?? 1) >= LEAST && (s.factors.requirements ?? 1) >= LEAST;
+
+/** "Starts immediately" is how postings say they are hiring. Two weeks' notice doesn't break it. */
+const HIRING_NOW = /\b(immediate(ly)?|as soon as possible|asap|right away|urgent(ly)?)\b/i;
+
+/**
+ * Judges a batch of postings in one model call: is each worth applying to, given the goal and
+ * the background? Also says which strategy track (if any) each belongs to. The result lines up
+ * with `items`; a posting the model left out is undefined and stays unscreened.
+ */
 export async function screenJobs(
   llm: Llm,
   items: { job: Job; notes: string[] }[],
@@ -178,7 +185,7 @@ export async function screenJobs(
         "goals (how well the role matches what they said they want). The software combines the factors into a fit score. " +
         "List up to 4 gaps (requirements they lack, in the posting's terms) and up to 3 strengths. " +
         "A dealbreaker is anything the seeker listed as one, or a hard requirement they clearly lack (a license, clearance, or years of experience far beyond theirs). " +
-        "Check each posting against every limit the seeker set: pay, days and hours, full-time or part-time, place, kinds of work they won't do. When the posting breaks one, give the limit and the posting's exact words in \"conflict\"; the software rejects the job. Hourly pay times 2,080 is a year of full-time work. A posting that doesn't say isn't a conflict, and neither is a range that includes what they want (10 to 40 hours). Set \"wrongPlace\" to true when the job can only be done from a country or place that isn't theirs. " +
+        "Check each posting against every limit the seeker set: pay, days and hours, full-time or part-time, place, kinds of work they won't do. When the posting breaks one, give the limit and the posting's exact words in \"conflict\"; the software rejects the job. Hourly pay times 2,080 is a year of full-time work. A posting that doesn't say isn't a conflict, and neither is a range that includes what they want (10 to 40 hours) or a job that starts immediately when they need to give notice first. Set \"wrongPlace\" to true when the job can only be done from a country or place that isn't theirs. " +
         (goal.breadth === "broad"
           ? "This seeker is casting a wide net: they want to apply anywhere they meet roughly half the requirements and could plausibly learn the rest. Rate a credible stretch around 0.5, higher as the fit tightens, and below 0.5 when they'd be screened out on sight. "
           : "") +
@@ -203,7 +210,7 @@ export async function screenJobs(
     const v = reply.postings.find((p) => p.n === i + 1);
     if (!v) return undefined;
     // The posting has to really say it.
-    const said = v.conflict && normalize(v.conflict.quote).length > 3 && normalize(`${items[i].job.title} ${items[i].job.location} ${items[i].job.description}`).includes(normalize(v.conflict.quote));
+    const said = v.conflict && !(HIRING_NOW.test(v.conflict.quote) && /start|notice|week|availab/i.test(v.conflict.limit)) && normalize(v.conflict.quote).length > 3 && normalize(`${items[i].job.title} ${items[i].job.location} ${items[i].job.description}`).includes(normalize(v.conflict.quote));
     return { ...v, fit: fitFrom(v.factors, weights), ...(v.wrongPlace ? { dealbreaker: true } : {}), ...(said ? { dealbreaker: true, reason: `it breaks your limit (${v.conflict!.limit}): "${v.conflict!.quote}"` } : {}) };
   });
 }

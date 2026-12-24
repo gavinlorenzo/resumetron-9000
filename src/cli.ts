@@ -738,6 +738,19 @@ program
   );
 
 program
+  .command("restore").helpGroup("Every day:")
+  .argument("<id>")
+  .description("put back a job that was turned down: it goes first on the next run")
+  .action((id: string) =>
+    withLedger(async (ledger) => {
+      const row = ledger.must(id);
+      if (row.status !== "rejected" && row.status !== "skipped") throw new Error(`${row.company} | ${row.title} is ${row.status}, so there is nothing to put back`);
+      ledger.restore(row, ledger.job(row).description || (await readPosting(row.url)).description);
+      log(`${row.company} | ${row.title} goes first on the next run.`);
+    }),
+  );
+
+program
   .command("skip").helpGroup("Every day:")
   .argument("<id>")
   .description("pass on an application")

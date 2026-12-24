@@ -187,14 +187,14 @@ export function streetParts(address?: string): [string | undefined, string | und
   return [parts[0], unit];
 }
 
+/** Same answer, other common wording on forms: "Female" is offered as "Woman" on many. */
+const SAME_ANSWER: Record<string, string> = { female: "Woman", woman: "Female", male: "Man", man: "Male" };
+
 /**
  * Picks the option matching an answer: exact, then prefix, then a unique whole-word containment.
  * Also tries the answer without a leading "The" and with a state code spelled out
  * ("Springfield, IL" -> "Springfield, Illinois"), since option lists name things in full.
  */
-/** Same answer, other common wording on forms: "Female" is offered as "Woman" on many. */
-const SAME_ANSWER: Record<string, string> = { female: "Woman", woman: "Female", male: "Man", man: "Male" };
-
 export function matchOption(answer: string, options: string[]): string | undefined {
   const variants = [answer, SAME_ANSWER[normalize(answer)] ?? answer, answer.replace(/^the\s+/i, ""), answer.replace(/,\s*([A-Za-z]{2})\b/, (m, code: string) => (STATES[code.toUpperCase()] ? `, ${STATES[code.toUpperCase()]}` : m))];
   for (const v of [...new Set(variants)]) {
@@ -248,12 +248,15 @@ function matchOne(answer: string, options: string[]): string | undefined {
   const state = STATES[answer.trim().toUpperCase()];
   if (state) return options.find((o) => normalize(o) === normalize(state));
   // "United States" -> "United States +1", not "United States Minor Outlying Islands +1".
+  const starts = (long: string, short: string) => short !== "" && `${long} `.startsWith(`${short} `);
+  // An option that adds a condition or a detail they never gave.
+  const saysMore = (o: string) => (/^(yes|no)$/.test(a) && /\b(with|but|if|only|except|unless|limited|sponsor\w*|require\w*)\b/i.test(o)) || (a === "asian" && /^asian indian/i.test(o));
   const prefix = options
-    .filter((o) => normalize(o).startsWith(a) || a.startsWith(normalize(o)))
+    .filter((o) => starts(normalize(o), a) || starts(a, normalize(o)))
     .sort((x, y) => x.length - y.length);
   // "Yes, I am a citizen" and "Yes, with a visa" both start with yes; which one is yours to say.
   if (prefix.length > 1 && /^(yes|no)$/.test(a)) return undefined;
-  if (prefix.length === 1 || (prefix.length > 1 && prefix[0].length < prefix[1].length)) return prefix[0];
+  if (prefix.length === 1 || (prefix.length > 1 && prefix[0].length < prefix[1].length)) return saysMore(prefix[0]) ? undefined : prefix[0];
   // Whole words only, and not for very short answers: "GA" must never pick "Michigan".
   if (a.length < 3) return undefined;
   const contains = options.filter((o) => ` ${normalize(o)} `.includes(` ${a} `));
