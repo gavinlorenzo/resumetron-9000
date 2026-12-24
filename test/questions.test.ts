@@ -370,13 +370,13 @@ test("an employer's own site is followed to the form for that job and no other",
   };
   const page = async () => {
     const p = await browser.newPage();
-    await p.context().route("https://www.acmerobotics.test/**", (r) => r.fulfill({ contentType: "text/html", body: pages[new URL(r.request().url()).pathname] ?? "" }));
+    await p.context().route("https://www.acmerobotics.com/**", (r) => r.fulfill({ contentType: "text/html", body: pages[new URL(r.request().url()).pathname] ?? "" }));
     return p;
   };
   const host = { newPage: page } as unknown as BrowserHost;
-  const url = "https://www.acmerobotics.test/careers";
-  assert.deepEqual(await findOwnForm(host, { company: "Acme Robotics", title: "Records Clerk (Remote)" }, url, 10_000), { form: "https://www.acmerobotics.test/apply/2" });
-  assert.deepEqual(await findOwnForm(host, { company: "Acme Robotics", title: "Night Guard" }, "https://www.acmerobotics.test/search", 10_000), { form: "https://www.acmerobotics.test/apply/2" }, "through the site's own search");
+  const url = "https://www.acmerobotics.com/careers";
+  assert.deepEqual(await findOwnForm(host, { company: "Acme Robotics", title: "Records Clerk (Remote)" }, url, 10_000), { form: "https://www.acmerobotics.com/apply/2" });
+  assert.deepEqual(await findOwnForm(host, { company: "Acme Robotics", title: "Night Guard" }, "https://www.acmerobotics.com/search", 10_000), { form: "https://www.acmerobotics.com/apply/2" }, "through the site's own search");
   assert.equal(await findOwnForm(host, { company: "Acme Robotics", title: "Data Analyst" }, url, 10_000), undefined);
   assert.equal(await findOwnForm(host, { company: "Other Company", title: "Records Clerk (Remote)" }, url, 10_000), undefined, "only on the company's own domain");
 });
@@ -558,6 +558,7 @@ test("a No to what the job itself asks turns it down, and other Nos don't", asyn
   const no = (label: string) => turnsDown(label, "No");
   assert.ok(no("Are you able to meet the in-office requirement for this role?"));
   assert.ok(no("Can you work the hours listed above?"));
+  assert.ok(no("This is a hybrid role based in Chicago. Are you able to meet this in-office requirement?"));
   assert.ok(!turnsDown("Can you work the hours listed above?", "Yes"));
   for (const label of ["Are you unable to work any of the shifts listed?", "Will you require sponsorship to work in this role?", "Do you have experience working in this position?", "Do you need an accommodation to attend an interview for this role?", "Have you worked here before?"]) assert.ok(!no(label), label);
 });

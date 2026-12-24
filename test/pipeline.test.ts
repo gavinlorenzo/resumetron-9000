@@ -405,23 +405,23 @@ test("an unfinished message never reaches an employer", async () => {
 
 test("a contact's address counts only when the page it was found on shows it", async () => {
   const j = job(1, "Policy Analyst", { company: "Civic Org" });
-  const page = "Civic Org team. Ada Park, Policy Director. ada@civicorg.example, (555) 010-2222";
+  const page = "Civic Org team. Ada Park, Policy Director. ada@civicorg.org, (555) 010-2222";
   const c = (over: object) => ({ name: "Ada Park", title: "Policy Director", source: "https://civic.example.org/team", ...over });
   const r = await verified(
     {
       contacts: [
-        c({ email: "ada@civicorg.example", phone: "+1 555-010-2222" }),
-        c({ name: "Guess", email: "guess@civicorg.example" }),
-        c({ name: "Broker", email: "ada@civicorg.example", source: "https://rocketreach.co/ada" }),
-        c({ name: "Privacy", email: "privacy@civicorg.example" }),
+        c({ email: "ada@civicorg.org", phone: "+1 555-010-2222" }),
+        c({ name: "Guess", email: "guess@civicorg.org" }),
+        c({ name: "Broker", email: "ada@civicorg.org", source: "https://rocketreach.co/ada" }),
+        c({ name: "Privacy", email: "privacy@civicorg.org" }),
         c({ name: "Neighbor", email: "careers@otherbank.example", source: "https://directory.example/employers" }),
       ],
       channels: [{ label: "bad", url: "javascript:alert(1)" }],
     },
     j,
-    async () => `${page} privacy@civicorg.example. Other Bank: careers@otherbank.example`,
+    async () => `${page} privacy@civicorg.org. Other Bank: careers@otherbank.example`,
   );
-  assert.deepEqual(r.contacts.map((x) => [x.name, x.email, x.phone]), [["Ada Park", "ada@civicorg.example", "+1 555-010-2222"]]);
+  assert.deepEqual(r.contacts.map((x) => [x.name, x.email, x.phone]), [["Ada Park", "ada@civicorg.org", "+1 555-010-2222"]]);
   assert.deepEqual(r.channels, []);
 });
 
@@ -575,7 +575,7 @@ test("an email that never left is not counted as an application, and is never fo
   const { preparePacket } = await import("../src/prepare.ts");
   const { dueFollowups } = await import("../src/aftercare.ts");
   ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
-  const j = job(9, "Program Aide", { company: "Lakeside Council", autoApplicable: false, applyUrl: "https://x.example/9", description: "Support community programs. To apply, send your resume to jobs@lakesidecouncil.example." });
+  const j = job(9, "Program Aide", { company: "Lakeside Council", autoApplicable: false, applyUrl: "https://x.example/9", description: "Support community programs. To apply, send your resume to jobs@lakesidecouncil.org." });
   ledger.addJobs([j], "b:1");
   ledger.setStatus("job9", "matched", { fit: 90, screened: true });
   const packet = await preparePacket(ctx, j, "tailored");
@@ -611,7 +611,7 @@ test("in review mode, an application by email is shown before it is sent", async
   const sent: unknown[] = [];
   ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
   ctx.mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async (m) => (sent.push(m), "<a@b>"), verify: async () => {} };
-  const j = job(9, "Program Aide", { company: "Lakeside Council", autoApplicable: false, applyUrl: "https://x.example/9", description: "Support community programs. To apply, send your resume to jobs@lakesidecouncil.example." });
+  const j = job(9, "Program Aide", { company: "Lakeside Council", autoApplicable: false, applyUrl: "https://x.example/9", description: "Support community programs. To apply, send your resume to jobs@lakesidecouncil.org." });
   ledger.addJobs([j], "b:1");
   ledger.setStatus("job9", "matched", { fit: 90, screened: true });
   const packet = await preparePacket(ctx, j, "tailored");

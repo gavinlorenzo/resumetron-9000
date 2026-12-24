@@ -230,6 +230,8 @@ test("an application is emailed only to an address on the employer's own domain"
   assert.equal(to("jobs@civiclabs.org"), "jobs@civiclabs.org");
   assert.equal(to("hiring.dept247@gmail.com"), null);
   assert.equal(to("jobs@otherbank.example"), null);
+  for (const fake of ["hr@civiclabscareers.com", "hr@civiclabsjobs.net", "hr@civiclabs.xyz", "hr@civiclabs-online.com"]) assert.equal(to(fake), null, fake);
+  assert.equal(ownAddress({ company: "Greater Chicago Food Depository", description: "To apply, send your resume to jobs@gcfd.top." }), null);
   assert.equal(ownAddress({ company: "Delta Dental", description: "To apply, send your resume to jobs@delta.com." }), null);
   assert.equal(ownAddress({ company: "First Student", description: "To apply, send your resume to jobs@first.com." }), null);
 });

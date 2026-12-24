@@ -41,7 +41,7 @@ export const mentions = (match: string, label: string) => topic(match).about.spl
 
 /** Questions whose true answer depends on the posting: its schedule, pay, place or requirements, or why they want it. Work authorization is the same for every job. */
 export const aboutThisJob = (label: string) =>
-  /\b(this|the|our) (\w+ )?(role|position|job|posting|opportunity|opening|schedule|shifts?|hours|office|location|salary|pay|compensation|range|requirements?|qualifications?|duties|responsibilities)\b|\b(described|listed|stated|posted|mentioned|outlined|advertised|above|below)\b|\bwhy (are|do|did|would) you\b|\binterest(s|ed)? (you )?(in|about)\b/i.test(label) &&
+  /\b(this|the|our) ([\w-]+ )?(role|position|job|posting|opportunity|opening|schedule|shifts?|hours|office|location|salary|pay|compensation|range|requirements?|qualifications?|duties|responsibilities)\b|\b(described|listed|stated|posted|mentioned|outlined|advertised|above|below)\b|\bwhy (are|do|did|would) you\b|\binterest(s|ed)? (you )?(in|about)\b/i.test(label) &&
   !/\b(citizen\w*|sponsor\w*|visa|authori[sz]\w*|right to work|how did you (hear|find|learn))\b/i.test(label);
 
 /** What they've said about when and where they can work, for judging postings before any form is read. */

@@ -217,7 +217,8 @@ export async function sendToEmployer(mailbox: Mailbox, m: OutboundMessage, job: 
 /** Where to email an application, when the address is on the employer's own domain. On a job site, anyone can post any address, so others are left to the person. */
 export const ownAddress = (job: Pick<Job, "description" | "company">): string | null => {
   const to = applyByEmailAddress(job);
-  return to && sentFrom(to, job.company, true) ? to : null;
+  // Initials are too easy to come by for an address nobody has checked.
+  return to && sentFrom(to, job.company, true) && !lookalike(domainOf(to), job.company) && companyKey(job.company).replace(/ /g, "").startsWith(siteName(domainOf(to))) ? to : null;
 };
 
 /** Whether Resumetron can send this application itself: a form it fills, or an email address the posting gives. */
@@ -286,15 +287,26 @@ export function classifyReply(subject: string, text: string): ReplyKind {
 
 const domainOf = (addr: string) => addr.split("@")[1]?.toLowerCase() ?? "";
 
+/** "acme" for acme.com, mail.acme.com and acme.co.uk. */
+const siteName = (host: string): string => {
+  const parts = host.toLowerCase().split(".");
+  const name = (parts.at(-2)?.length ?? 0) <= 3 && parts.length > 2 && (parts.at(-1)?.length ?? 0) === 2 ? parts.at(-3)! : (parts.at(-2) ?? "");
+  return name.replace(/[^a-z0-9]/g, "");
+};
+/** A name anyone could register to pose as a company: "acmecareers.com" and "acme.xyz" for Acme. Nothing personal goes there without the person. */
+export function lookalike(host: string, company: string): boolean {
+  const name = siteName(host);
+  const joined = companyKey(company).replace(/ /g, "");
+  return !/\.(com|org|net|edu|gov|mil|us|io|ai|co|[a-z]{2}\.us|ca|co\.uk|org\.uk|com\.au)$/i.test(host) || (name !== joined && name.startsWith(joined) && !/^(inc|corp|llc|hq|usa?)$/.test(name.slice(joined.length)));
+}
+
 const PERSONAL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|msn|aol|icloud|me|proton|protonmail|gmx|comcast|att|verizon)$/;
 /** Whether an address belongs to this employer, by the way companies shorten their names: "acmerobotics.com", "acme.io" and "nlc.org". */
 /** "first.com" isn't First Student: a common word alone names nobody. */
 const COMMON_WORD = /^(first|american?|national|united|city|state|county|global|general|international|universal|advanced|premier|central|southern|northern|eastern|western|pacific|atlantic|modern|smart|community|public|home|health|family|people|world|best|next|open|direct|professional|university|college|school|bank|care)$/;
 /** Whether an address is on a company's domain. `whole`: its first word alone isn't enough, since delta.com isn't Delta Dental. */
 export function sentFrom(from: string, company: string, whole = false): boolean {
-  const parts = domainOf(from).split(".");
-  const name = (parts.at(-2)?.length ?? 0) <= 3 && parts.length > 2 && (parts.at(-1)?.length ?? 0) === 2 ? parts.at(-3)! : (parts.at(-2) ?? ""); // acme.co.uk
-  const domain = name.replace(/[^a-z0-9]/g, "");
+  const domain = siteName(domainOf(from));
   if (domain.length < 3 || PERSONAL.test(domain)) return false;
   const words = companyKey(company).split(" ").filter(Boolean);
   const joined = words.join("");
@@ -478,6 +490,8 @@ export async function syncInbox(
       if (kind === "rejected" || kind === "acknowledged") continue;
     }
     if (arrived && ledger.must(hit.app.id).status === "unconfirmed" && hit.by !== "one of several") ledger.setStatus(hit.app.id, "submitted", { reason: "the employer's email confirms it arrived" });
+    // "Finish your application" is no sign that they have it.
+    if (!arrived && NOT_SENT_YET.test(`${m.subject}\n${m.text}`)) continue;
     if (ledger.setOutcome(hit.app.id, kind === "action" || kind === "unclear" ? "acknowledged" : kind)) outcomes.push(`${hit.app.company} | ${hit.app.title}: ${kind}`);
   }
   if (headers.length) ledger.setMeta("imapUid", String(Math.max(after, ...headers.map((m) => m.uid))));

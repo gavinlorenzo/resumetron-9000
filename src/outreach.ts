@@ -6,7 +6,7 @@ import { z } from "zod";
 import { draftFollowup, dueFollowups, emailTarget, followupsFor, markSent } from "./aftercare.ts";
 import type { Config } from "./config.ts";
 import { ownSite } from "./campaign.ts";
-import { type Mailbox, type Reply, neverLeft, sendToEmployer, sentFrom } from "./email.ts";
+import { type Mailbox, type Reply, lookalike, neverLeft, sendToEmployer, sentFrom } from "./email.ts";
 import { checkProse, unfinished } from "./guard.ts";
 import { type JobRow, type Ledger, SENT, companyKey, employerForm } from "./ledger.ts";
 import { type Llm, type Meter, completeJson, createLlm } from "./llm/index.ts";
@@ -96,7 +96,7 @@ export async function verified(found: z.infer<typeof Found>, job: Job, read: (ur
     const aboutThem = Boolean(source) && ` ${normalize(source)} `.includes(` ${companyKey(job.company)} `);
     const email = c.email?.trim().toLowerCase();
     // A directory lists many employers' addresses, so it has to be on the employer's domain or their own site.
-    const theirs = Boolean(email) && (sentFrom(email!, job.company) || ownSite(`https://${email!.split("@")[1]}`, job.company) || (Boolean(source) && ownSite(c.source!, job.company)));
+    const theirs = Boolean(email) && ((sentFrom(email!, job.company) && !lookalike(email!.split("@")[1], job.company)) || (Boolean(source) && ownSite(c.source!, job.company)));
     const linkedin = c.linkedin?.match(/^https:\/\/([a-z]+\.)?linkedin\.com\/in\/[\w%-]+/)?.[0];
     const contact: Contact = {
       name: c.name.trim(),

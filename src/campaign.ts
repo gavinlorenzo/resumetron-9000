@@ -1,4 +1,4 @@
-import { type Alert, resting } from "./email.ts";
+import { type Alert, lookalike, resting } from "./email.ts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey, employerForm, sameJob, screenOf } from "./ledger.ts";
@@ -429,7 +429,7 @@ const lookupKey = (j: Pick<Job, "company" | "title">) => `form ${j.company} ${j.
 export function ownSite(url: string, company: string): boolean {
   const domain = new URL(url).hostname.split(".").slice(-2)[0].replace(/[^a-z0-9]/g, "");
   const key = companyKey(company).replace(/[^a-z0-9]/g, "");
-  return domain.length >= 4 && key.length >= 4 && (key.startsWith(domain) || domain.startsWith(key));
+  return domain.length >= 4 && key.length >= 4 && !lookalike(new URL(url).hostname, company) && (key.startsWith(domain) || domain.startsWith(key));
 }
 
 /** Links a job to the first proposed URL that leads to its posting on a fillable board; otherwise names the system it's on. */
