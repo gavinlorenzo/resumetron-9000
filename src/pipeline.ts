@@ -15,7 +15,7 @@ import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, pickTitles, relevance, screenJobs, worthApplying } from "./match.ts";
 import { findOwnForm } from "./ownform.ts";
 import { followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
-import { packetDir, packetIn } from "./packets.ts";
+import { packetDir, packetIn, readFields, writeFieldsFile } from "./packets.ts";
 import type { Home } from "./places.ts";
 import { preparePacket } from "./prepare.ts";
 import { releaseAnswered } from "./questions.ts";
@@ -307,6 +307,8 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
   const { cfg, ledger, log } = ctx;
   let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday());
   if (room <= 0) log("Today's quota is used; the rest wait for the next run.");
+  let finished = false;
+  let unwritten: Candidate | undefined; // the best match that stopped before its resume was written
   const refusing = new Map<string, number>(); // site -> its other jobs left for the next run
   for (const p of orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg)), room, mode)) {
     if (room <= 0) break;
@@ -342,6 +344,8 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
       ledger.setStatus(p.job.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: ready?.dir ?? dir });
       bump(result.status);
       log(`  ${result.status}: ${result.detail}`);
+      if (blocked?.status === "needs_human") unwritten ??= p;
+      if (result.status === "ready") finished = true;
       if (["ready", "submitted", "unconfirmed"].includes(result.status)) room--;
       if (sending && result.status === "submitted") await sleep(cfg.quota.minDelaySeconds * 1000);
     } catch (e) {
@@ -357,12 +361,7 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
         ledger.setScreen(p.job.id, { ...known, turnedAway: times });
         if (times >= 3) ledger.setStatus(p.job.id, "needs_human", { reason: `${e.message} on ${times} runs; open it yourself` });
         log(`  ${e.message}; ${times >= 3 ? "it's in your queue" : "trying again next run"}`);
-        // A trial run should still have something to show for its best match.
-        if (dryRun && refusing.size === 1) {
-          const shown = await preparePacket(ctx, p.job, mode, p.standard);
-          ledger.setStatus(p.job.id, "matched", { packet_dir: shown.dir });
-          log(`  its resume is written: ${shown.resumePath}`);
-        }
+        unwritten ??= p;
         continue;
       }
       if (ledger.must(p.job.id).status === "unconfirmed") {
@@ -376,6 +375,15 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
       ledger.setStatus(p.job.id, "needs_human", { reason: `preparation error: ${errorMessage(e)}` });
       bump("needs_human");
     }
+  }
+  // A trial run should still have something to show for its best match.
+  if (dryRun && !finished && unwritten) {
+    const { job, standard } = unwritten;
+    log(`\n> ${job.company} | ${job.title}: writing its resume, so you have one to look at`);
+    const { dir, resumePath, resumeText, coverText } = await preparePacket(ctx, job, mode, standard);
+    writeFieldsFile(dir, { fields: [], ...readFields(dir), resumeText, coverText });
+    ledger.setStatus(job.id, ledger.must(job.id).status, { packet_dir: dir, stop: ledger.must(job.id).stop ?? undefined });
+    log(`  ${resumePath}`);
   }
   for (const [host, n] of refusing) if (n) log(`\n${n} more job(s) on ${host} wait for the next run, because it isn't opening.`);
 }

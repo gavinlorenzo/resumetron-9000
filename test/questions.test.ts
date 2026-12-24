@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { BrowserHost } from "../src/browser.ts";
 import { extractFields } from "../src/forms/extract.ts";
 import { declineCookies, fillForm } from "../src/forms/fill.ts";
-import { resolveFields } from "../src/forms/resolve.ts";
+import { type Resolution, resolveFields } from "../src/forms/resolve.ts";
 import { examplePool, formInputs } from "./helpers.ts";
 
 const browser = new BrowserHost({ headless: true });
@@ -381,5 +381,25 @@ test("a notice over the form is read in full, and a form that was scrolled down 
   assert.deepEqual((await extractFields(page)).map((f) => f.label), ["First name", "City"]);
   await page.setContent('<div role="dialog"><p>We use cookies.</p><button>Close</button></div>');
   assert.equal(await noticeOver(page), undefined);
+  await page.close();
+});
+
+test("a site that changes an address box when it is opened again doesn't change what gets sent", async () => {
+  const { overwritten } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  // Opening the filled-in box picks its own first suggestion, and that rewrites the city too.
+  await page.setContent(`<form><label for="a">Address</label><input id="a" role="combobox" aria-expanded="false" aria-controls="l"><ul id="l" role="listbox"></ul>
+    <label for="c">City</label><input id="c">
+    <script>a.onclick = () => { if (a.value) { a.value = "9 Other Rd"; c.value = "Elsewhere"; } }</script></form>`);
+  const fields = await extractFields(page);
+  const answers: Resolution[] = [
+    { field: fields[0], status: "fill", value: "401 S 2nd St", source: "identity" },
+    { field: fields[1], status: "fill", value: "Springfield", source: "identity" },
+  ];
+  assert.deepEqual(await fillForm(page, answers), []);
+  await extractFields(page, new Set(fields.map((f) => f.rtId)));
+  assert.deepEqual(await overwritten(page, answers), [], "reading the form again leaves known boxes closed");
+  await page.locator("#a").click();
+  assert.deepEqual((await overwritten(page, answers)).map((r) => r.field.label), ["Address", "City"], "and a change by the site is noticed");
   await page.close();
 });

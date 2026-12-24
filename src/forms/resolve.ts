@@ -13,8 +13,9 @@ import { type Applicant, judge, mentions } from "./judge.ts";
 /** bank: something you said settles it. identity: your contact details, jobs and schools. llm: written or read from your background. saved: your answer to this one form. */
 export type AnswerSource = "file" | "bank" | "identity" | "cover" | "llm" | "saved";
 
+/** `shown` is what a list displayed once its answer was chosen, for a last look before sending. */
 export type Resolution = { field: FormField } & (
-  | { status: "fill"; value: string | string[]; source: AnswerSource; because?: string; rulesOut?: boolean }
+  | { status: "fill"; value: string | string[]; source: AnswerSource; because?: string; rulesOut?: boolean; shown?: string }
   | { status: "skip" | "needs_human" | "draft"; reason: string }
 );
 

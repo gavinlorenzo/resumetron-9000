@@ -25,8 +25,11 @@ export interface FormField {
   history?: boolean;
 }
 
-/** Reads the application form on the page into a list of labeled fields. */
-export async function extractFields(page: Page): Promise<FormField[]> {
+/**
+ * Reads the application form on the page into a list of labeled fields. Lists already in `known`
+ * stay closed: opening an address box again can make it swap the address for its own suggestion.
+ */
+export async function extractFields(page: Page, known: ReadonlySet<string> = new Set()): Promise<FormField[]> {
   const fields: FormField[] = await page.evaluate(() => {
     // Boxes above the window's top edge count as hidden, so a form that was scrolled down is read from its start.
     for (const e of [document.scrollingElement, ...document.querySelectorAll("*")]) if (e && e.scrollTop > 0) e.scrollTop = 0;
@@ -286,7 +289,7 @@ export async function extractFields(page: Page): Promise<FormField[]> {
   });
 
   // Custom dropdowns only reveal their options when opened.
-  for (const f of fields.filter((x) => x.kind === "combobox")) {
+  for (const f of fields.filter((x) => x.kind === "combobox" && !known.has(x.rtId))) {
     try {
       await openCombo(page, f.rtId);
       await page.waitForTimeout(300);

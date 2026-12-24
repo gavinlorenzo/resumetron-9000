@@ -610,3 +610,20 @@ test("a posting that starts immediately doesn't turn away someone who gives two 
   assert.equal(await screen("start date: Two weeks after an offer", "starts immediately"), false);
   assert.equal(await screen("no weekends", "Weekend shifts required"), true);
 });
+
+test("reading a resume leaves out invented skills and numbers, and points out a title that isn't in it", async () => {
+  const { importPool } = await import("../src/onboard.ts");
+  const pool = {
+    contact: { name: "Alex Rivera", email: "alex@example.com" },
+    sections: [
+      { key: "education", heading: "Education", type: "education", entries: [{ id: "e", degree: "B.A. Political Science", date: "May 2026", school: "Example State", left: ["GPA: 3.9"] }] },
+      { key: "work", heading: "Work", type: "experience", entries: [{ id: "w", org: "City of Springfield", roles: [{ id: "r", title: "Senior Policy Director", dates: "2025", bullets: [{ id: "b", text: "Wrote memos" }] }] }] },
+      { key: "skills", heading: "Skills", type: "inline", entries: [{ id: "s", label: "Tools", items: [{ id: "x", text: "Excel" }, { id: "p", text: "Python" }] }] },
+    ],
+  };
+  const llm = { complete: async () => ({ text: JSON.stringify(pool), usage: { input: 1, output: 1, cached: 0 } }) };
+  const text = "Alex Rivera. B.A. Political Science, Example State, May 2026, GPA 3.5. Policy Intern, City of Springfield, 2025: wrote memos. Skills: Ex cel";
+  const got = await importPool(llm, [{ name: "resume.txt", text }]);
+  assert.deepEqual(got.doubtful, ["Senior Policy Director"]);
+  assert.deepEqual(got.dropped.map((d) => d.split(" [")[0]), ["GPA: 3.9", "Python"]);
+});

@@ -130,11 +130,12 @@ async function importFiles(w: Workspace, files: string[], replace = false): Prom
     for (const f of files) sources.push({ name: basename(f), text: await readSource(f) });
     const existing = !replace && existsSync(w.pool) ? loadPool(w) : undefined;
     log(`Reading ${files.length} document(s)${existing ? " into your existing pool" : ""}. This takes a minute or two...`);
-    const { pool, dropped } = await importPool(llmFor(w, ledger), sources, existing);
+    const { pool, dropped, doubtful } = await importPool(llmFor(w, ledger), sources, existing);
     if (existsSync(w.pool)) copyFileSync(w.pool, `${w.pool}.bak`);
     writeYaml(w.pool, pool);
     log(`Wrote ${w.pool}: ${pool.sections.length} sections, ${[...bullets(pool)].length} bullets, ${pool.facts.length} facts.`);
     for (const d of dropped) log(`  dropped (unverifiable): ${d}`);
+    for (const d of doubtful) log(`  check this, it isn't worded that way in your documents: ${d}`);
     log("Read it over: resumes are written only from what it says.");
   }, w);
 }
@@ -745,7 +746,9 @@ program
     withLedger(async (ledger) => {
       const row = ledger.must(id);
       if (row.status !== "rejected" && row.status !== "skipped") throw new Error(`${row.company} | ${row.title} is ${row.status}, so there is nothing to put back`);
-      ledger.restore(row, ledger.job(row).description || (await readPosting(row.url)).description);
+      const text = ledger.job(row).description || (await readPosting(row.url).catch(() => undefined))?.description;
+      if (!text) throw new Error(`${row.company} | ${row.title}: its posting can't be read any more, so no resume can be written for it. If it's still open, apply at ${row.url}`);
+      ledger.restore(row, text);
       log(`${row.company} | ${row.title} goes first on the next run.`);
     }),
   );

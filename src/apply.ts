@@ -6,7 +6,7 @@ import type { Ctx } from "./context.ts";
 import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, sendToEmployer } from "./email.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
-import { declineCookies, fillForm, noticeOver, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
+import { declineCookies, fillForm, noticeOver, overwritten, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { isPaylocityUrl, nextStep, passResumePopup, stepOf } from "./forms/paylocity.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
@@ -220,6 +220,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
   for (let step = 1; ; step++) {
     if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode);
     const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, opts.mode));
+    const stepStart = all.length;
     all.push(...resolutions);
     writeFields(ctx, packet, all);
     const out = ruledOut(resolutions);
@@ -255,7 +256,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
     // Some answers bring up further questions ("Which job board?"), so the form is read again until it asks nothing new.
     const read = new Set(fields.map((f) => f.rtId));
     for (let round = 0; round < 4 && !unresolved.length && !failed.length; round++) {
-      const more = (await extractFields(page)).filter((f) => !read.has(f.rtId) && !f.value);
+      const more = (await extractFields(page, read)).filter((f) => !read.has(f.rtId) && !f.value);
       if (!more.length) break;
       for (const f of more) read.add(f.rtId);
       const answers = await resolveFields(more, resolveInputs(ctx, job, packet, opts.mode));
@@ -264,6 +265,12 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
       if (no && !opts.insist && !opts.handoff) return no;
       unresolved.push(...answers.filter(needsHuman));
       failed.push(...(await fillForm(page, upload ? answers : answers.filter((r) => r.field.kind !== "file"))));
+    }
+    // The last look: what the page shows now has to be what was answered.
+    if (!unresolved.length && !failed.length) {
+      const changed = await overwritten(page, all.slice(stepStart));
+      if (changed.length) await fillForm(page, changed);
+      failed.push(...(await overwritten(page, changed)).map((r) => r.field.label));
     }
     writeFields(ctx, packet, all);
     await screenshotForm(page, packet);

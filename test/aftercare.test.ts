@@ -53,10 +53,14 @@ test("follow-ups come on a cadence, at most twice, and stop once there's a real 
   assert.deepEqual(dueFollowups(ledger, policy).map((d) => d.row.id).sort(), ["b", "c"]);
 
   await draftFollowup(undefined, ledger, examplePool(), ledger.get("c")!, 1, 30);
-  assert.deepEqual(dueFollowups(ledger, policy).map((d) => [d.row.id, d.n]), [["c", 2], ["b", 1]], "30 days covers the second one too");
+  assert.deepEqual(dueFollowups(ledger, policy).map((d) => d.row.id), ["b"], "the second one waits a week after the first, however old the application is");
+  ledger.db.prepare("UPDATE followups SET drafted_at = ? WHERE job_id = 'c'").run(new Date(Date.now() - 8 * 86_400_000).toISOString());
+  assert.deepEqual(dueFollowups(ledger, policy).map((d) => [d.row.id, d.n]), [["c", 2], ["b", 1]]);
   await draftFollowup(undefined, ledger, examplePool(), ledger.get("c")!, 2, 30);
   assert.deepEqual(dueFollowups(ledger, policy).map((d) => d.row.id), ["b"], "no third follow-up");
   assert.equal(followupsFor(ledger, "c").length, 2);
+  ledger.db.prepare("INSERT INTO outreach (email, job_id, name, sent_at) VALUES ('dana@acme.example', 'b', 'Dana', ?)").run(new Date().toISOString());
+  assert.deepEqual(dueFollowups(ledger, policy), [], "nobody gets a follow-up on the day they are first written to");
 });
 
 test("a drafted follow-up can't claim what the application didn't", async () => {

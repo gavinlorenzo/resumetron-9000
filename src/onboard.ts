@@ -3,6 +3,7 @@ import { extname } from "node:path";
 import type { Interface } from "node:readline/promises";
 import { z } from "zod";
 import { quantities, unbackedNumbers } from "./guard.ts";
+import { normalize } from "./util.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import { AnswerEntry, Goal, Pool } from "./schema.ts";
@@ -125,7 +126,7 @@ export async function importPool(
   llm: Llm,
   sources: { name: string; text: string }[],
   existing?: Pool,
-): Promise<{ pool: Pool; dropped: string[] }> {
+): Promise<{ pool: Pool; dropped: string[]; doubtful: string[] }> {
   const docs = sources.map((s) => `<document name="${s.name}">\n${s.text}\n</document>`).join("\n\n");
   const pool = await completeJson(
     llm,
@@ -143,18 +144,46 @@ export async function importPool(
     Pool,
     POOL_SHAPE,
   );
-  // Any number the source material never mentioned is treated as invented.
-  const allowed = quantities(`${docs}\n${existing ? JSON.stringify(existing) : ""}`);
+  // Any number or skill the source material never mentioned is treated as invented and left out.
+  // A title, school or date can't be left out, so one that isn't in the documents is pointed out.
+  const source = `${docs}\n${existing ? JSON.stringify(existing) : ""}`;
+  const allowed = quantities(source);
+  const words = new Set(normalize(source).split(" "));
+  const run = normalize(source).replace(/ /g, ""); // a PDF can split a word in two
+  const missing = (text: string) => normalize(text).split(" ").filter((w) => w && !words.has(w) && !(w.length > 4 && run.includes(w)));
   const dropped: string[] = [];
+  const doubtful: string[] = [];
+  const counted = (text: string) => {
+    const bad = unbackedNumbers(text, allowed);
+    if (bad.length) dropped.push(`${text} [numbers not in your documents: ${bad.join(", ")}]`);
+    return bad.length === 0;
+  };
+  const check = (...texts: (string | undefined)[]) => {
+    for (const t of texts) if (t && missing(t).length) doubtful.push(t);
+  };
   for (const s of pool.sections) {
-    if (s.type !== "experience") continue;
-    for (const e of s.entries)
-      for (const r of e.roles)
-        r.bullets = r.bullets.filter((b) => {
-          const bad = unbackedNumbers(b.text, allowed);
-          if (bad.length) dropped.push(`${b.text} [numbers not in your documents: ${bad.join(", ")}]`);
+    if (s.type === "experience") {
+      for (const e of s.entries) {
+        check(e.org);
+        for (const r of e.roles) {
+          check(r.title, r.dates);
+          r.bullets = r.bullets.filter((b) => counted(b.text));
+        }
+      }
+    } else if (s.type === "education") {
+      for (const e of s.entries) {
+        check(e.degree, e.date, e.school);
+        e.left = e.left.filter(counted);
+        e.right = e.right.filter(counted);
+      }
+    } else {
+      for (const e of s.entries)
+        e.items = e.items.filter((i) => {
+          const bad = missing(i.text);
+          if (bad.length) dropped.push(`${i.text} [not in your documents: ${bad.join(", ")}]`);
           return bad.length === 0;
         });
+    }
   }
-  return { pool, dropped };
+  return { pool, dropped, doubtful };
 }

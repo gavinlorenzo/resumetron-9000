@@ -10,10 +10,12 @@ const el = (page: Page, id: string) => page.locator(`[data-rt-id="${id}"]`);
 async function shows(box: Locator, option: string): Promise<boolean> {
   for (let i = 0; i < 5; i++) {
     const now = await box.evaluate((e) => {
+      const value = (e as HTMLInputElement).value;
+      if (typeof value === "string" && value.trim()) return value;
       let wrap: Element = e;
       for (let d = 0; d < 4 && wrap.parentElement; d++) wrap = wrap.parentElement;
-      return `${(e as HTMLInputElement).value ?? ""} ${(wrap as HTMLElement).innerText}`;
-    }).catch(() => option); // the box was redrawn, which only happens when a choice is taken
+      return (wrap as HTMLElement).innerText;
+    }, undefined, { timeout: 2000 }).catch(() => option); // the box was redrawn, which only happens when a choice is taken
     if (normalize(now).includes(normalize(option)) || /^\W*\+\d/.test(now.trim())) return true;
     await box.page().waitForTimeout(200);
   }
@@ -51,6 +53,7 @@ async function pickSuggestion(page: Page, loc: Locator, value: string): Promise<
 }
 
 type Filled = Extract<Resolution, { status: "fill" }>;
+const TYPED = ["text", "textarea", "email", "tel", "url", "number", "date"];
 const isTicked = (r: Resolution) => ["radio", "checkbox", "checkbox-group"].includes(r.field.kind);
 
 const DECLINE = /^((decline|reject|refuse|deny)( all| optional| non-essential)*( cookies)?|(use )?(only )?(necessary|essential)( cookies)?( only)?)$/i;
@@ -102,7 +105,6 @@ async function chosen(page: Page, r: Filled): Promise<boolean> {
   return true;
 }
 
-/** Writes resolved values into the form. Returns labels that could not be filled. */
 /** A pop-up that wants an agreement before the form goes on: its text, and the button that agrees. */
 export async function noticeOver(page: Page): Promise<{ text: string; agree: Locator } | undefined> {
   const box = page.locator("[role=dialog], [aria-modal=true]").filter({ visible: true }).last();
@@ -116,6 +118,28 @@ export async function noticeOver(page: Page): Promise<{ text: string; agree: Loc
   return { text, agree };
 }
 
+/** The answers the page no longer shows as given: a site can overwrite a box after it was filled in. */
+export async function overwritten(page: Page, resolutions: Resolution[]): Promise<Filled[]> {
+  const out: Filled[] = [];
+  for (const r of resolutions) {
+    if (r.status !== "fill" || r.field.kind === "file" || !String(r.value)) continue;
+    if (isTicked(r)) {
+      if (!(await chosen(page, r))) out.push(r);
+      continue;
+    }
+    const loc = el(page, r.field.rtId);
+    if (r.shown !== undefined) {
+      if (!(await shows(loc, r.shown))) out.push(r);
+      continue;
+    }
+    if (!TYPED.includes(r.field.kind)) continue;
+    const now = await loc.inputValue({ timeout: 2000 }).catch(() => undefined);
+    if (now !== undefined && !holds(now, String(r.value))) out.push(r);
+  }
+  return out;
+}
+
+/** Writes resolved values into the form. Returns labels that could not be filled. */
 export async function fillForm(page: Page, resolutions: Resolution[]): Promise<string[]> {
   const failed: string[] = [];
   const refused = (r: Resolution) => {
@@ -149,7 +173,10 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           // An option that is on show already is simply clicked.
           await page.waitForTimeout(300);
           const listed = matchOption(value, (await comboOptions(page, f.rtId).allInnerTexts()).map((t) => t.trim()).filter(Boolean));
-          if (listed && (await comboOptions(page, f.rtId).pick(listed).catch(() => false)) && (await shows(loc, listed))) break;
+          if (listed && (await comboOptions(page, f.rtId).pick(listed).catch(() => false)) && (await shows(loc, listed))) {
+            r.shown = listed;
+            break;
+          }
           // Typing filters the menu; a few characters keep option text intact for matching. It starts from an empty box.
           if (typing && (await loc.inputValue())) await loc.fill("");
           if (typing) await loc.pressSequentially(value.replace(/^the\s+/i, "").replace(/,.*$/, "").slice(0, 24), { delay: 15 }).catch(() => {});
@@ -165,7 +192,8 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
             await loc.press("Tab");
             await page.waitForTimeout(500);
             if (!holds(await loc.inputValue(), value)) throw new Error("no matching option");
-          }
+            r.shown = await loc.inputValue();
+          } else if (await shows(loc, pick)) r.shown = pick;
           break;
         }
         case "prompt":
@@ -193,7 +221,7 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
   }
   // Some boxes empty themselves unless one of their own suggestions is picked, so what the page
   // shows is read back: an answer that didn't stick is never reported as given.
-  const typed = resolutions.filter((r) => r.status === "fill" && ["text", "textarea", "email", "tel", "url", "number", "date"].includes(r.field.kind) && String(r.value));
+  const typed = resolutions.filter((r) => r.status === "fill" && TYPED.includes(r.field.kind) && String(r.value));
   if (typed.length) {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.waitForTimeout(500);

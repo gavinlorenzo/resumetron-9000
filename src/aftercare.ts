@@ -28,7 +28,7 @@ export function followupsFor(ledger: Ledger, jobId: string, kind = "followup"): 
 
 /**
  * Applications due a follow-up: sent, no reply beyond an automatic acknowledgement, and quiet
- * for `afterDays` (then every `everyDays`), at most `max` follow-ups each. Silence after that is an answer.
+ * for `afterDays` since the application or the last note about it (then every `everyDays`), at most `max` follow-ups each. Silence after that is an answer.
  */
 export function dueFollowups(ledger: Ledger, p: FollowupPolicy, now = Date.now()): { row: JobRow; n: number; days: number }[] {
   const rows = ledger.db
@@ -36,10 +36,11 @@ export function dueFollowups(ledger: Ledger, p: FollowupPolicy, now = Date.now()
     .all() as unknown as JobRow[];
   const out: { row: JobRow; n: number; days: number }[] = [];
   for (const row of rows) {
-    const done = followupsFor(ledger, row.id).length;
-    if (done >= p.max) continue;
-    const days = Math.floor((now - Date.parse(row.submitted_at!)) / DAY);
-    if (days >= p.afterDays + done * p.everyDays) out.push({ row, n: done + 1, days });
+    const done = followupsFor(ledger, row.id);
+    if (done.length >= p.max) continue;
+    const since = (at: string) => Math.floor((now - Date.parse(at)) / DAY);
+    const quiet = Math.min(...[row.submitted_at!, ...ledger.outreachFor(row.id).map((o) => o.sent_at), ...done.map((f) => f.sent_at ?? f.drafted_at)].map(since));
+    if (quiet >= (done.length ? p.everyDays : p.afterDays)) out.push({ row, n: done.length + 1, days: since(row.submitted_at!) });
   }
   return out.sort((a, b) => b.days - a.days);
 }

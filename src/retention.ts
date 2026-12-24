@@ -29,10 +29,12 @@ export function prune(ws: Workspace, ledger: Ledger, r: Config["retention"]): Pr
   const report: PruneReport = { slimmed: 0, deletedJobs: 0, backlogDropped: 0, packetsDeleted: 0, screenshotsDeleted: 0, logsDeleted: 0 };
 
   // 1. Finished jobs keep only what dedupe, quotas, and history need: the posting text goes.
+  // A job the model turned down keeps its text for the week the queue offers to put it back.
   report.slimmed = Number(
     db
-      .prepare(`UPDATE jobs SET job_json = json_remove(job_json, '$.description') WHERE status IN ${FINISHED} AND json_extract(job_json, '$.description') IS NOT NULL`)
-      .run().changes,
+      .prepare(`UPDATE jobs SET job_json = json_remove(job_json, '$.description') WHERE status IN ${FINISHED} AND json_extract(job_json, '$.description') IS NOT NULL
+         AND NOT (status = 'rejected' AND screened_at IS NOT NULL AND reason LIKE 'screened:%' AND COALESCE(updated_at, discovered_at) >= ?)`)
+      .run(daysAgo(7)).changes,
   );
 
   // 2. Old rejections and skips are deleted outright. Sent applications stay as history.

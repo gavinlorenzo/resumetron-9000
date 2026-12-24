@@ -307,12 +307,17 @@ test("after a promising application: a note to a published address, a summary to
   const sentDaysAgo = (d: number) => ledger.db.prepare("UPDATE jobs SET submitted_at = ? WHERE status = 'submitted'").run(new Date(Date.now() - d * 86_400_000).toISOString());
   sentDaysAgo(8);
   await run(ctx);
+  assert.equal(sent.length, 2, "someone written to today isn't followed up with today, however old the application is");
+  const weekAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  ledger.db.prepare("UPDATE outreach SET sent_at = ?").run(weekAgo);
+  await run(ctx);
   assert.equal(sent.length, 3);
   assert.equal(sent[2].to, "ada@civic.example.org");
   assert.equal(sent[2].inReplyTo, "<m1@example.com>");
   assert.match(sent[2].subject, /^Re: /);
 
   sentDaysAgo(15);
+  ledger.db.prepare("UPDATE followups SET sent_at = ?, drafted_at = ?").run(weekAgo, weekAgo);
   inbox.push({ uid: 1, messageId: "<r1>", inReplyTo: ["<m1@example.com>"], from: "ada@civic.example.org", subject: "Re: hello", date: "", text: "Thanks, I passed this on." });
   await run(ctx);
   assert.equal(sent.length, 3, "a reply ends the follow-ups");

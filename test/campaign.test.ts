@@ -267,6 +267,8 @@ test("retention keeps the workspace bounded", () => {
   ledger.setStatus("j0", "rejected", { reason: "screened: no", screened: true });
   ledger.db.prepare("UPDATE jobs SET updated_at = '2020-01-01' WHERE id = 'j0'").run();
   ledger.setStatus("j1", "submitted", { reason: "ok" });
+  ledger.addJobs([mk(30)], "q:1");
+  ledger.setStatus("j30", "rejected", { fit: 70, reason: "screened: breaks a limit", screened: true });
   for (let i = 0; i < 10; i++) ledger.note("run", `entry ${i}`);
 
   const old = (p: string) => utimesSync(p, new Date("2020-01-01"), new Date("2020-01-01"));
@@ -283,6 +285,7 @@ test("retention keeps the workspace bounded", () => {
   assert.equal(ledger.get("j20")!.status, "discovered", "an unjudged posting waits for the free filters");
   assert.equal(ledger.get("j21")!.status, "matched", "a screened match stays");
   assert.equal(ledger.job(ledger.get("j1")!).description, "", "finished jobs drop the posting text");
+  assert.notEqual(ledger.job(ledger.get("j30")!).description, "", "a job turned down this week can still be put back");
   assert.ok(ledger.get("j1"), "sent applications stay as history");
   assert.equal(ledger.journal(100).length, 3);
   assert.ok(!existsSync(join(ws.applications, "preview-old")));
