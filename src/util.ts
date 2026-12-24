@@ -74,12 +74,12 @@ export async function politeFetch(url: string, init: RequestInit = {}): Promise<
     if (refusing.has(host)) throw new HttpError(429, host);
     const res = await fetch(url, { ...init, headers: { "User-Agent": "resumetron-9000", ...init.headers }, signal: AbortSignal.timeout(30_000) });
     if (res.ok) return res;
-    if ((res.status !== 429 && res.status !== 503) || tries === 3) {
+    const asked = Number(res.headers.get("retry-after"));
+    if ((res.status !== 429 && res.status !== 503) || tries === 3 || asked > 60) {
       if (res.status === 429) refusing.add(host);
       throw new HttpError(res.status, host);
     }
-    const asked = Number(res.headers.get("retry-after"));
-    await sleep(Math.min(asked > 0 ? asked * 1000 : tries * 5000, 30_000));
+    await sleep(asked > 0 ? asked * 1000 : tries * 5000);
   }
 }
 

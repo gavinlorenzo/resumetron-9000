@@ -218,7 +218,7 @@ async function workableListing(url: string, company: string, title: string, loca
   const name = (s: string) => companyKey(s).replace(/ /g, "");
   const country = location.replace(/ \(\+.*$/, "").split(",").pop()!.trim(); // "Remote, United States (+4 more)"
   const search = new URLSearchParams({ query: title, location: country, ...(isRemote(location) ? { workplace: "remote" } : {}) });
-  for (let page = 1; page <= 4; page++) {
+  for (let page = 1; page <= 3; page++) {
     const found = await fetchJson(`https://jobs.workable.com/api/v1/jobs?${search}`);
     const j = found.jobs.find((x: any) => name(x.company.title) === name(company) && sameJob(x.title, title));
     if (j) {
@@ -600,17 +600,25 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDi
       return hit ? readOpening(hit[3], hit[0], hit[1], hit[2]).catch(() => null) : null;
     },
     openings: directory && (async (limit, pick, skip) => {
-      const found = await directory.next(limit, pick, skip);
+      const site = (url: string) => new URL(url).hostname.split(".").slice(-2).join(".");
       const jobs: Job[] = [];
       const unanswered: Opening[] = [];
-      while (found.length) {
-        const read = found.splice(0, READ_AT_ONCE).map((o) =>
-          readOpening(o[3], o[0], o[1], o[2]).catch((e) => {
-            if (!/HTTP 4(04|10)/.test(errorMessage(e))) unanswered.push(o);
-            return null;
-          }),
-        );
-        jobs.push(...(await Promise.all(read)).filter((j) => j !== null));
+      const refusing = new Set<string>(); // the rest of a site that doesn't answer waits, and other sites' openings go first
+      for (;;) {
+        const found = await directory.next(limit, pick, (url) => refusing.has(site(url)) || Boolean(skip?.(url)));
+        const before = unanswered.length;
+        while (found.length) {
+          const read = found.splice(0, READ_AT_ONCE).map(async (o) => {
+            if (refusing.has(site(o[3]))) return void unanswered.push(o);
+            return readOpening(o[3], o[0], o[1], o[2]).catch((e) => {
+              if (/HTTP 4(04|10)/.test(errorMessage(e))) return;
+              unanswered.push(o);
+              if (/HTTP 429/.test(errorMessage(e))) refusing.add(site(o[3]));
+            });
+          });
+          jobs.push(...(await Promise.all(read)).filter((j) => j != null));
+        }
+        if (jobs.length || unanswered.length === before) break;
       }
       if (unanswered.length) await directory.putBack(unanswered);
       return jobs;
