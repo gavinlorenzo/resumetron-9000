@@ -9,7 +9,7 @@ import { coverRequested } from "../posting.ts";
 import { STATES, fullState } from "../places.ts";
 import { escapeRegex, normalize } from "../util.ts";
 import type { FormField } from "./extract.ts";
-import { type Applicant, judge, mentions } from "./judge.ts";
+import { type Applicant, judge, mentions, sentStatement } from "./judge.ts";
 
 /** bank: something you said settles it. identity: your contact details, jobs and schools. llm: written or read from your background. saved: your answer to this one form. */
 export type AnswerSource = "file" | "bank" | "identity" | "cover" | "llm" | "saved";
@@ -92,6 +92,7 @@ const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["country phone code|phone country code|country code", (p) => p.contact.country],
   ["(primary |personal |contact |preferred |best |home )?(phone|telephone|mobile|cell|cell phone|mobile phone|contact)( phone)? number|(primary |personal |home )?(phone|telephone|mobile|mobile phone|cell phone)", PHONE],
   ["(link to |url (of|to|for) )?linked ?in(( or)? (profile|url|link|address|page|account))*", linkTo(/linkedin/i)],
+  ["(the )?(link|url|address) (of|to|for) (the |your )?linked ?in\\b.{0,60}", linkTo(/linkedin/i)],
   ["(please )?(provide|enter|share|include|add|paste|what is|what s)\\b.{0,40}\\blinked ?in\\b.{0,60}", linkTo(/linkedin/i)],
   ["(link to |url (of|to|for) )?github( profile)?( url| link| address| page)?", linkTo(/github/i)],
   ["(online )?portfolio( or website| website)?( url| link)?|(personal )?(website|site)( or portfolio)?( url| link)?|other (website|link)s?( url)?", (p) => p.contact.links.find((l) => !/linkedin/i.test(l))],
@@ -249,13 +250,16 @@ const meaningOf = (s: string) => {
   return MEANINGS.find(([, re]) => re.test(n))?.[0];
 };
 
+const UNDERWAY = /\b(in progress|not completed|incomplete|pursuing|currently enrolled)\b/i;
+
 function sameMeaning(answer: string, options: string[]): string | undefined {
   const m = meaningOf(answer);
   if (!m) return undefined;
-  const same = options.filter((o) => meaningOf(o) === m);
+  const same = options.filter((o) => meaningOf(o) === m && (UNDERWAY.test(o) === UNDERWAY.test(answer)));
   return same.length === 1 ? same[0] : undefined;
 }
 
+const QUALIFIED = /\b(in progress|not completed|incomplete|pursuing|enrolled|expected|with|and|but|except|unless)\b/;
 const NEGATIVE = /\b(no|not|non|never|none|neither|nor|without|cannot|(don|doesn|isn|aren|wasn|haven|can|won) t)\b/;
 
 function matchOne(answer: string, options: string[]): string | undefined {
@@ -268,14 +272,17 @@ function matchOne(answer: string, options: string[]): string | undefined {
   if (state) return options.find((o) => normalize(o) === normalize(state));
   // "United States" -> "United States +1", not "United States Minor Outlying Islands +1".
   const starts = (long: string, short: string) => short !== "" && `${long} `.startsWith(`${short} `);
-  // An option that adds a condition or a detail they never gave.
-  const saysMore = (o: string) => (/^(yes|no)$/.test(a) && /\b(with|but|if|only|except|unless|limited|sponsor\w*|require\w*)\b/i.test(o)) || (a === "asian" && /^asian indian/i.test(o));
+  const rest = (o: string) => (starts(normalize(o), a) ? normalize(o).slice(a.length) : "");
+  // An option that adds a condition or a detail they never gave: "in progress", "with a disability".
+  const saysMore = (o: string) => QUALIFIED.test(rest(o)) || (/\b(hispanic|latin\w*)\b/i.test(rest(o)) && !/\b(not|non)\b/i.test(rest(o))) || (/^(yes|no)$/.test(a) && /\b(with|but|if|only|except|unless|limited|sponsor\w*|require\w*)\b/i.test(o)) || (a === "asian" && /^asian indian/i.test(o));
   const prefix = options
     .filter((o) => starts(normalize(o), a) || starts(a, normalize(o)))
     .sort((x, y) => x.length - y.length);
   // "Yes, I am a citizen" and "Yes, with a visa" both start with yes; which one is yours to say.
   if (prefix.length > 1 && /^(yes|no)$/.test(a)) return undefined;
-  if (prefix.length === 1 || (prefix.length > 1 && prefix[0].length < prefix[1].length)) return saysMore(prefix[0]) ? undefined : prefix[0];
+  const plain = prefix.filter((o) => !saysMore(o));
+  if (plain.length === 1 || (plain.length > 1 && plain[0].length < plain[1].length)) return plain[0];
+  if (prefix.length) return undefined;
   // Whole words only, and not for very short answers: "GA" must never pick "Michigan".
   if (a.length < 3) return undefined;
   // "Veteran" must never pick "I am not a protected veteran".
@@ -350,8 +357,13 @@ export const ruledOutReason = (label: string, answer: string | string[]) => `the
 /** The same field on a second reading. Two fields can share a label: Ashby calls both the number and the consent to text it "Phone". */
 const sameField = (k: Known, f: FormField) => k.label === f.label && k.kind === f.kind && (k.options ?? []).join("|") === f.options.join("|");
 
+/** A day to start work that has already gone by. */
+const passed = (f: FormField, value: string | string[]) =>
+  (f.kind === "date" || Boolean(f.format)) && !f.history && !f.section && /\b(start|available|availability|begin)\b/i.test(f.label) && Date.parse(String(value)) < Date.now() - 86_400_000;
+
 /** An email, phone or link box holding something else: never sent, whatever it was read from. */
 const malformed = (f: FormField, value: string | string[]) => {
+  if (passed(f, value)) return true;
   if (f.kind === "number" && !/\d/.test(String(value))) return true;
   const asks = ["text", "email", "tel"].includes(f.kind) && !f.history ? fieldFor(f.label) : undefined;
   if (f.kind === "url") return !/\w\.\w/.test(String(value)); // "None" is refused when the form is sent
@@ -377,7 +389,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else out.set(f, { field: f, status: "skip", reason: "optional" });
   }
 
-  const verdicts = await judge(inp.llm, open.map((f) => asked(f, pool)), inp.applicant, inp.job.company, (label) => SENSITIVE.test(label), [inp.job], inp.sentBefore);
+  const verdicts = await judge(inp.llm, open.map((f) => asked(f, pool)), inp.applicant, inp.job.company, (label) => SENSITIVE.test(label), [inp.job], [sentStatement(inp.job.company, inp.sentBefore ?? [])]);
   for (const [i, v] of verdicts.entries()) {
     const f = open[i];
     if (v.verdict === "write" && f.required) toWrite.push(f);
@@ -401,13 +413,18 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   return fields.map((f) => {
     const r = out.get(f)!; // page order
     if (r.status === "fill" && f.kind === "checkbox" && f.required && r.value === "false") return missing(f, "the form only goes out with this box ticked, and nothing you've said agrees to it");
-    return r.status === "fill" && malformed(f, r.value) ? missing(f, f.kind === "url" ? "it only takes a link" : "your answers don't hold this contact detail") : r;
+    return r.status === "fill" && malformed(f, r.value) ? missing(f, f.kind === "url" ? "it only takes a link" : passed(f, r.value) ? "the date has already passed" : "your answers don't hold this contact detail") : r;
   });
 }
 
 const PAY_PERIOD = / \(pay period\)$/;
 
 /** A pay box that takes only a number, with its period in a list beside it: "$15 an hour" fills in 15 and Hourly. */
+const money = (n: string) => Number.parseFloat(n.replace(/,/g, "")) * (/k$/i.test(n) ? 1000 : 1);
+/** The top of a stated range that starts at `least`: 55000 for "$48,000 to $55,000" and 48000. */
+const topOfRange = (text: string, least: number) =>
+  [...text.matchAll(/(\d[\d,]*(?:\.\d+)?\s*k?)\s*(?:-|–|to)\s*\$?\s*(\d[\d,]*(?:\.\d+)?\s*k?)/gi)].map((m) => [money(m[1].replace(/\s/g, "")), money(m[2].replace(/\s/g, ""))]).map(([low, high]) => [low < 1000 && high >= 10_000 ? low * 1000 : low, high]).find(([low, high]) => low === least && high > low)?.[1];
+
 function payAmounts(fields: FormField[], out: Map<FormField, Resolution>): void {
   for (const period of fields.filter((f) => PAY_PERIOD.test(f.label))) {
     const amount = fields.find((f) => f !== period && f.label === period.label.replace(PAY_PERIOD, ""));
@@ -423,7 +440,9 @@ function payAmounts(fields: FormField[], out: Map<FormField, Resolution>): void 
       pay > 0 && pay < 300 ? "Hourly" : pay >= 10_000 ? "Yearly" : chosen?.status === "fill" ? String(chosen.value) : undefined;
     if (pay && per) {
       out.set(amount, { ...said, value: String(pay) });
-      if (most) out.set(most, { ...said, field: most, value: String(/\d\s*k?\s*(-|–|to)\s*\$?\d/i.test(text) ? figures[1] : pay) });
+      // The model gives one figure; the range they stated, when that figure starts it, holds the other.
+      const upTo = topOfRange(text, pay) ?? topOfRange(said.because ?? "", pay) ?? pay;
+      if (most) out.set(most, { ...said, field: most, value: String(upTo) });
       out.set(period, settle(period, per, said.source, said.because));
     } else {
       out.set(amount, { field: amount, status: "needs_human", reason: pay ? `it needs the pay period too, and your answer is "${text}"` : `it only takes a number, and your answer is "${text}"` });
@@ -463,7 +482,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     if (settled.status === "fill") return settled;
   }
   if (known?.status === "skip") return { field: f, status: "skip", reason: known.reason };
-  if (known?.status === "fill") {
+  if (known?.status === "fill" && !passed(f, known.value)) {
     const again = settle(f, known.value, known.source, known.because);
     if (again.status === "fill") return again;
   }

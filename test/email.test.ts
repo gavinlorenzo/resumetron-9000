@@ -171,3 +171,25 @@ test("an email application that needs more than a resume waits for a person", as
   assert.equal(asks("Send your resume to jobs@civic.org. Subject: Analyst 2027"), true);
   assert.equal(asks("Send your resume and salary requirements to jobs@civic.org."), true);
 });
+
+test("a receipt that names only the company says nothing about which of several applications arrived", async () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  for (const [id, title, status] of [["j1", "Clerk", "submitted"], ["j2", "Analyst", "unconfirmed"]] as const) {
+    ledger.addJobs([{ id, source: "t", company: "Acme", title, location: "", remote: false, url: id, applyUrl: id, description: "", autoApplicable: true } as Job], "q:1");
+    ledger.setStatus(id, status, { force: true });
+  }
+  const mail = (uid: number, text: string): InboundMessage => ({ uid, messageId: `<${uid}>`, inReplyTo: [], from: "jobs@acme.example", subject: "Your Acme application", date: "", text });
+  await syncInbox(fakeMailbox([mail(1, "Thank you for applying to Acme.")]), ledger, { limit: 50, log: () => {} });
+  assert.equal(ledger.get("j2")!.status, "unconfirmed");
+  const r = await syncInbox(fakeMailbox([mail(2, "Unfortunately we have decided to move forward with other candidates.")]), ledger, { limit: 50, log: () => {} });
+  assert.deepEqual([ledger.get("j1")!.outcome, ledger.get("j2")!.outcome].map((o) => o ?? "none"), ["none", "none"]);
+  assert.match(r.outcomes.join(), /doesn't say which/);
+  await syncInbox(fakeMailbox([mail(3, "Thank you for applying for the Analyst position at Acme.")]), ledger, { limit: 50, log: () => {} });
+  assert.equal(ledger.get("j2")!.status, "submitted", "one that names the job confirms it");
+});
+
+test("an application goes only to the one address a sentence gives for it", () => {
+  assert.equal(applyByEmailAddress({ description: "Contact Jane at jane@vendor.com, or email your resume to jobs@acme.com." }), null);
+  assert.equal(applyByEmailAddress({ description: "Resumes emailed to info@acme.com will be discarded." }), null);
+});

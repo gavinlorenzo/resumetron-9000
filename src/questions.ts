@@ -1,4 +1,4 @@
-import { type Applicant, applicantKey, judge } from "./forms/judge.ts";
+import { type Applicant, applicantKey, judge, sentStatement } from "./forms/judge.ts";
 import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import type { JobRow, Ledger } from "./ledger.ts";
@@ -90,7 +90,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
     const fields = [...again.values()];
     for (let i = 0; i < fields.length; i += 25) {
       const batch = fields.slice(i, i + 25);
-      const verdicts = await judge(llm, batch.map((f) => ({ ...f, label: `${f.label} [asked by ${f.row.company}]` })), applicant, "several; each question names its own", (label) => SENSITIVE.test(label), [...new Set(batch.map((f) => f.row))].map((r) => ledger.job(r)));
+      const verdicts = await judge(llm, batch.map((f) => ({ ...f, label: `${f.label} [asked by ${f.row.company}]` })), applicant, "several; each question names its own", (label) => SENSITIVE.test(label), [...new Set(batch.map((f) => f.row))].map((r) => ledger.job(r)), [...new Set(batch.map((f) => f.row.company))].map((c) => sentStatement(c, ledger.sentTo(c))));
       for (const [k, v] of verdicts.entries()) {
         const none = v.verdict === "ask" ? declines(batch[k]) : undefined;
         if (none) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: "llm", value: none, because: "you haven't said, so it declines to answer" });
@@ -101,7 +101,9 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
   const answerTo = (row: JobRow, f: FieldRecord) => (isOpen(f) ? (decided.get(keyOf(f)) ?? judged.get(at(row, f))) : undefined);
   let released = 0;
   for (const { row, file } of waiting) {
-    const fields = file.fields.map((f): FieldRecord => {
+    // Answers decided before something they said changed are dropped, and decided again when the form is next read.
+    const stale = Boolean(llm) && file.key !== key(row);
+    const fields = file.fields.filter((f) => !stale || isOpen(f) || (f.status === "fill" && ["saved", "identity", "file", "cover"].includes(f.source))).map((f): FieldRecord => {
       const r = answerTo(row, f);
       return r ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill", source: r.source, value: r.value, because: r.because } : f;
     });

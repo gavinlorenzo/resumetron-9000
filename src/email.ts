@@ -155,7 +155,7 @@ const APPLYING = /\b(resum[eé]s?|résumés?|cvs?|cover letters?|letters? of int
 const SEND = /\b(send|submit|e-?mail(ed|ing)?|forward|apply|sent|submitted)\b/i;
 /** Addresses given for another reason, or that ask people not to write. */
 const OTHER_REASON =
-  /\b(accommodat\w*|accessib\w*|disabilit\w*|assistance|not|don['’]t|never|no longer|cannot|can['’]t|unsolicited|agenc(y|ies)|recruiters?|vendors?|questions?|inquir\w*|enquir\w*|concerns?|issues?|problems?|trouble|difficult\w*|help|status|report\w*|fraud\w*|scams?|fake|phishing|suspicious|verify|legitima\w*|privacy|personal (data|information)|delete|unsubscribe|opt out)\b/i;
+  /\b(accommodat\w*|accessib\w*|disabilit\w*|assistance|not|don['’]t|never|no longer|cannot|can['’]t|unsolicited|discard\w*|ignored?|disregard\w*|deleted|rejected|agenc(y|ies)|recruiters?|vendors?|questions?|inquir\w*|enquir\w*|concerns?|issues?|problems?|trouble|difficult\w*|help|status|report\w*|fraud\w*|scams?|fake|phishing|suspicious|verify|legitima\w*|privacy|personal (data|information)|delete|unsubscribe|opt out)\b/i;
 
 /**
  * The address a posting asks applications to be sent to, if it plainly asks for one. An application
@@ -165,8 +165,10 @@ export function applyByEmailAddress(job: Pick<Job, "description">): string | nul
   // An address's own dots don't end a sentence: only a mark followed by a space does.
   const sentences = job.description.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
   for (const [i, s] of sentences.entries()) {
-    const addr = s.match(EMAIL)?.[0].replace(/\.$/, "");
-    if (!addr || /no-?reply|donotreply|privacy|accommodation|accessibility|security|abuse|fraud|legal/i.test(addr)) continue;
+    const found = s.match(EMAIL) ?? [];
+    const addr = found[0]?.replace(/\.$/, "");
+    // Two addresses in a sentence have two purposes, and which is which is a person's call.
+    if (!addr || found.length > 1 || /no-?reply|donotreply|privacy|accommodation|accessibility|security|abuse|fraud|legal/i.test(addr)) continue;
     // "Need an accommodation? Email hr@..." gives the reason one sentence earlier.
     if (OTHER_REASON.test(`${sentences[i - 1] ?? ""} ${s}`.replace(EMAIL, " "))) continue;
     const words = s.replace(EMAIL, " ");
@@ -303,7 +305,7 @@ function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentAppl
   }
   // Several applications at one company: prefer the one whose title is mentioned, else the latest.
   const titled = named.find((a) => hay.includes(` ${normalize(a.title)} `));
-  return { app: titled ?? named[0], by: titled ? "company+title" : "company" };
+  return { app: titled ?? named[0], by: titled ? "company+title" : named.length === 1 ? "company" : "one of several" };
 }
 
 const Classified = z.object({ kind: z.enum(["acknowledged", "rejected", "interview", "offer", "action", "unclear", "unrelated"]) });
@@ -423,7 +425,13 @@ export async function syncInbox(
     if (afterInterview) outcomes.push(`${hit.app.company} | ${hit.app.title}: turned down after the interview`);
     if (kind !== "acknowledged" && (kind !== "rejected" || afterInterview)) replies.push({ jobId: hit.app.id, kind, from: m.from, subject: m.subject, text: m.text });
     // Any answer from the employer proves the application arrived, whatever the site showed.
-    if (ledger.must(hit.app.id).status === "unconfirmed") ledger.setStatus(hit.app.id, "submitted", { reason: "the employer's email confirms it arrived" });
+    // When they have several there and the email names none, it says nothing about any one of them.
+    if (hit.by === "one of several") {
+      if (kind !== "acknowledged") outcomes.push(`${hit.app.company}: ${kind}, for one of your applications there; the email doesn't say which`);
+      if (kind === "rejected") replies.push({ jobId: hit.app.id, kind, from: m.from, subject: m.subject, text: m.text });
+      if (kind === "rejected" || kind === "acknowledged") continue;
+    }
+    if (ledger.must(hit.app.id).status === "unconfirmed" && hit.by !== "one of several") ledger.setStatus(hit.app.id, "submitted", { reason: "the employer's email confirms it arrived" });
     if (ledger.setOutcome(hit.app.id, kind === "action" || kind === "unclear" ? "acknowledged" : kind)) outcomes.push(`${hit.app.company} | ${hit.app.title}: ${kind}`);
   }
   if (headers.length) ledger.setMeta("imapUid", String(Math.max(after, ...headers.map((m) => m.uid))));

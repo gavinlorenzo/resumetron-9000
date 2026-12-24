@@ -91,6 +91,10 @@ const toolMaySay = (label: string, cited: string[], answer: string) =>
   (/\brefer(red|ral|rer)\b/i.test(label) && !/relat(ed|ive)|family|friend|know/i.test(label) && cited.includes(UNREFERRED) && NO.test(answer)) ||
   (/\bhow (did|have) you (first )?(hear|heard|find|found|learn)/i.test(label) && cited.includes(FOUND) && /\b(board|website|site|page|online|internet|search|other)\b/i.test(answer));
 
+/** What the record of sent applications says about an employer. That nothing was sent from here settles a question only along with what they've said. */
+export const sentStatement = (employer: string, sent: string[]) => (sent.length ? `They have applied to ${employer} before: ${sent.join("; ")}.` : `This tool has never sent ${employer} an application for them.`);
+const NOT_SENT = /^This tool has never sent /;
+
 /** Subjects the tool's own wording never settles, whatever the model says. */
 const THEIRS =
   /\b(fired|terminat\w*|dismiss\w*|let go|laid off|disciplin\w*|resign\w*|asked to leave|lift\w*|pounds|lbs?|physical\w*|standing|transport\w*|vehicle|car|drive|driving|vaccin\w*|immuni[sz]\w*|accommodat\w*|medical|health condition|weekends?|holidays?|overnight|nights?|on.?call|overtime|hours|internet|home office|workspace|credit (check|history)|bankrupt\w*|lawsuit|litigation|bond(ed|able))\b/i;
@@ -139,9 +143,9 @@ const asList = (a: string | string[]) => (Array.isArray(a) ? a : [a]);
  * Decides each question in one call. `personal` marks questions that only the applicant's own
  * statements may settle, never something read out of their resume.
  */
-export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" | "options" | "format">[], applicant: Applicant, employer: string, personal: (label: string) => boolean, postings: Pick<Job, "company" | "title" | "location" | "description">[] = [], sentBefore: string[] = []): Promise<Verdict[]> {
+export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" | "options" | "format">[], applicant: Applicant, employer: string, personal: (label: string) => boolean, postings: Pick<Job, "company" | "title" | "location" | "description">[] = [], history: string[] = []): Promise<Verdict[]> {
   if (!fields.length) return [];
-  const said = [...statements(applicant), ...(sentBefore.length ? [`They have applied to ${employer} before: ${sentBefore.join("; ")}.`] : [])];
+  const said = [...statements(applicant), ...history];
   const background = docToText(applicant.pool);
   const res = await completeJson(
     llm,
@@ -170,7 +174,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const cited = [...(r.basis ?? "").matchAll(/\bS(\d+)\b/g)].map((m) => said[Number(m[1]) - 1]);
     const quote = normalize(collapse(r.basis ?? ""));
     const quoted = !cited.length && quote.length >= 6 && ` ${normalize(background)} `.includes(` ${quote} `);
-    if (cited.some((s) => !s) || (!cited.length && !quoted) || ((personal(f.label) || (THEIRS.test(f.label) && !quoted)) && (quoted || (cited.every((s) => ASSUMED.includes(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
+    if (cited.some((s) => !s) || (!cited.length && !quoted) || ((personal(f.label) || (THEIRS.test(f.label) && !quoted)) && (quoted || (cited.every((s) => ASSUMED.includes(s) || NOT_SENT.test(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
     const from = cited.length ? "bank" : "llm";
     const rulesOut = r.rulesOut ? { rulesOut: true } : {};
     const because = cited.length ? cited.join(" ") : r.basis!;

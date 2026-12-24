@@ -82,6 +82,15 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       }
       return undefined;
     };
+    /** The heading over a block about someone else ("Professional reference 1"), so its "Name" isn't taken for the applicant's. */
+    const headings = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")];
+    const someoneElse = (el: Element): string => {
+      const legend = el.closest("fieldset")?.querySelector("legend") ?? null;
+      const above = headings.filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop() ?? null;
+      for (const t of [textOf(legend), textOf(above)])
+        if (t.length <= 80 && /\b(references?|referees?|referred by|referral|emergency|next of kin|supervisor|manager'?s?|spouse|partner|parent|guardian|dependents?|relatives?)\b/i.test(t) && !/\b(position|job|role|apply|application|opening)\b/i.test(t)) return t;
+      return "";
+    };
     const seenVideo = new Set<Element>();
     const questionLabel = (el: Element): string => {
       const titled = textOf(entryTitle(el));
@@ -236,7 +245,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       // Paylocity repeats "City" and "Zip Code" for each past job and school, and only the box's id says which.
       const [, past, nth] = el.id.match(/(work-?history|educationHistory)\D*(\d+)/i) ?? [];
       const about = past ? `${/^edu/i.test(past) ? (nth === "0" ? "Your latest school" : `School ${Number(nth) + 1}`) : nth === "0" ? "Your latest job" : `Job ${Number(nth) + 1}, counting back from the latest`}: ` : "";
-      const raw = pay ?? `${about}${questionLabel(el)}${payPeriod ? " (pay period)" : ""}`;
+      const other = about ? "" : someoneElse(el);
+      const raw = pay ?? `${about || (other && `${other}: `)}${questionLabel(el)}${payPeriod ? " (pay period)" : ""}`;
       const isPrompt = el.getAttribute("data-uxi-widget-type") === "selectinput" || Boolean(el.closest('[data-automation-id="multiselectInputContainer"]'));
       const list = el.getAttribute("aria-autocomplete") === "list" ? el.closest('[aria-haspopup="listbox"]') : null; // a typing box inside a custom list
       const isCombo = el.getAttribute("role") === "combobox" || el.tagName === "BUTTON" || Boolean(list);

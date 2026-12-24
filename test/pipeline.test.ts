@@ -528,3 +528,20 @@ test("an email to someone hiring leaves a job with its own form to be finished t
   assert.equal(ledger.get("job9")!.status, "matched", "a general address takes no applications");
   ledger.close();
 });
+
+test("a corrected answer replaces the old one on an application already waiting", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto", answers: [{ match: "authorized to work", answer: "Yes" }, { match: "sponsorship", answer: "No" }] });
+  await run(ctx);
+  const waiting = ledger.byStatus("needs_human").filter((r) => r.packet_dir);
+  assert.ok(waiting.length, "stopped on the privacy notice");
+  ctx.bank = { answers: [{ match: "authorized to work", answer: "Yes" }, { match: "sponsorship", answer: "Yes" }, { match: "privacy policy", answer: "Yes" }] };
+  const before = board.submissions.length;
+  await run(ctx);
+  const sent = board.submissions.slice(before);
+  assert.ok(sent.length);
+  assert.doesNotMatch(JSON.stringify(sent), /sponsorship[^,]*no/i);
+  const { readFields } = await import("../src/packets.ts");
+  const answers = waiting.map((r) => readFields(r.packet_dir!)!.fields.find((f) => /sponsor/i.test(f.label)));
+  assert.ok(answers.every((f) => f?.status === "fill" && f.value === "Yes"), JSON.stringify(answers));
+  ledger.close();
+});

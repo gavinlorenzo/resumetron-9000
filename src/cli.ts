@@ -588,8 +588,9 @@ program
     return withLedger(async (ledger) => {
       if (existsSync(w.pool)) await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
       if (!o.json) warnOfFailure(ledger);
-      if (o.json) return log(JSON.stringify(queueData(ledger, cfg, loadGoal(w).breadth), null, 2));
-      printQueue(ledger, cfg, loadGoal(w).breadth);
+      const { breadth } = existsSync(w.goal) ? loadGoal(w) : Goal.parse({});
+      if (o.json) return log(JSON.stringify(queueData(ledger, cfg, breadth), null, 2));
+      printQueue(ledger, cfg, breadth);
     }, w);
   });
 
@@ -601,7 +602,12 @@ program
 
 /** One application in a visible window for the person to finish. One they don't send stays as it was. */
 async function handOff(ctx: Ctx, row: JobRow, job: Job, packet: Packet, createAccount?: boolean): Promise<string> {
-  const result = await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode, handoff: true, createAccount });
+  acquireRunLock(ctx.ws.root)(); // a run in progress may be about to send this very one
+  // While the window is open, a scheduled run must not send it too.
+  const inLine = row.status === "matched" || row.status === "ready";
+  if (inLine) ctx.ledger.setStatus(row.id, "needs_human", { reason: "open in a window for you to finish", stop: "human_check", packet_dir: packet.dir });
+  const result = await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode, handoff: true, createAccount }).catch((e: unknown): { status: "needs_human"; detail: string } => ({ status: "needs_human", detail: errorMessage(e) }));
+  if (inLine && result.status === "needs_human") ctx.ledger.setStatus(row.id, row.status, { reason: row.reason ?? undefined, stop: row.stop ?? undefined, packet_dir: packet.dir });
   if (result.status !== "needs_human" && result.status !== "ready") ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, packet_dir: packet.dir });
   return result.status;
 }

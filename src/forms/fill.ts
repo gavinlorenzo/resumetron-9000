@@ -376,18 +376,20 @@ async function challenged(page: Page): Promise<boolean> {
   return false;
 }
 
-/** Visitor counters and error reporters, which every page talks to. */
-const TRACKERS = /google-analytics|googletagmanager|doubleclick|google\.com\/(ccm|pagead|recaptcha)|analytics|facebook|linkedin|licdn|segment\.|sentry|bugsnag|hotjar|clarity\.ms|datadog|browser-intake|newrelic|nr-data|fullstory|amplitude|mixpanel|heap|hcaptcha|challenges\.cloudflare|cdn-cgi|intercom|hubspot\.com\/(__ptq|collected)|tiktok|bing\.com|snowplow|cookie|onetrust/i;
+/** Visitor counters, error reporters and human checks, by host alone: an address can hold an employer's name. */
+const TRACKERS =
+  /(^|\.)(google-analytics\.com|googletagmanager\.com|doubleclick\.net|googleadservices\.com|google\.com|gstatic\.com|facebook\.com|ads\.linkedin\.com|segment\.(io|com)|sentry\.io|bugsnag\.com|hotjar\.(io|com)|clarity\.ms|browser-intake-[\w-]+\.com|nr-data\.net|fullstory\.com|amplitude\.com|mixpanel\.com|heapanalytics\.com|hcaptcha\.com|recaptcha\.net|challenges\.cloudflare\.com|cloudflareinsights\.com|analytics\.tiktok\.com|bat\.bing\.com|cookielaw\.org|onetrust\.com)$/i;
 
 /** Clicks submit once and reports what the page did. Never retries, never works around a CAPTCHA. */
 export async function submitForm(page: Page): Promise<Sent> {
   const button = await submitButton(page);
   if (!button) return { outcome: "failed", detail: "no submit button found" };
   const before = await pageState(page);
+  const home = new URL(before.url).hostname;
   let sent = false;
   const watch = (r: Request) => {
     // Some employers' forms post to another company's server, so anything that isn't a tracker may be the application.
-    if (["POST", "PUT"].includes(r.method()) && ["document", "fetch", "xhr"].includes(r.resourceType()) && !TRACKERS.test(r.url())) sent = true;
+    if (["POST", "PUT"].includes(r.method()) && ["document", "fetch", "xhr"].includes(r.resourceType()) && (new URL(r.url()).hostname === home || !TRACKERS.test(new URL(r.url()).hostname))) sent = true;
   };
   page.on("request", watch);
   try {

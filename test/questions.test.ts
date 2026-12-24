@@ -441,3 +441,26 @@ test("a page partway through a form is not a sent application", async () => {
     assert.equal(await waiting, false, text);
   }
 });
+
+test("a box under someone else's heading is never filled with the applicant's own details", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><h2>Your details</h2><label for="a">Name</label><input id="a">
+    <h3>Professional reference 1</h3><label for="b">Name</label><input id="b"><label for="c">Email</label><input id="c" type="email">
+    <fieldset><legend>Emergency contact</legend><label for="d">Phone number</label><input id="d"></fieldset></form>`);
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.map((f) => f.label), ["Name", "Professional reference 1: Name", "Professional reference 1: Email", "Emergency contact: Phone number"]);
+  const { resolveFields: resolve } = await import("../src/forms/resolve.ts");
+  const llm = { complete: async () => ({ text: '{"questions": []}', usage: { input: 1, output: 1, cached: 0 } }) };
+  const r = await resolve(fields.map((f) => ({ ...f, required: true })), formInputs(pool, [], { llm }));
+  assert.deepEqual(r.map((x) => x.status), ["fill", "needs_human", "needs_human", "needs_human"]);
+  await page.close();
+});
+
+test("a tracker is known by its host, never by a word in the address", async () => {
+  const { submitForm } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  await page.route("**/*", (route) => (route.request().method() === "GET" ? route.fulfill({ contentType: "text/html", body: `<form onsubmit="event.preventDefault(); fetch('/datadog/apply', { method: 'POST', body: 'x' })"><input type="email"><button type="submit">Submit application</button></form>` }) : route.fulfill({ body: "ok" })));
+  await page.goto("http://boards.test/datadog/jobs/1");
+  assert.equal((await submitForm(page)).outcome, "unconfirmed");
+  await page.close();
+});

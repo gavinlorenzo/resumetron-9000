@@ -97,3 +97,22 @@ test("a job they have left is their most recent one, never their current one", a
   assert.equal(await ask("Current company"), "needs_human");
   assert.equal(await ask("Most recent job title"), "Policy Intern");
 });
+
+test("an option that says more than the answer is never picked", async () => {
+  const { matchOption } = await import("../src/forms/resolve.ts");
+  assert.equal(matchOption("Bachelor's Degree", ["High School", "Bachelor's degree (in progress)"]), undefined);
+  assert.equal(matchOption("Bachelor's Degree", ["Bachelor's degree (in progress)", "Bachelor's degree (completed)"]), "Bachelor's degree (completed)");
+  assert.equal(matchOption("White", ["White (Hispanic)", "Asian"]), undefined);
+  assert.equal(matchOption("White", ["White (Not Hispanic or Latino)", "Asian"]), "White (Not Hispanic or Latino)");
+  assert.equal(matchOption("Veteran", ["Veteran with disability", "Other"]), undefined);
+});
+
+test("the top of a stated pay range fills the box for the most", async () => {
+  const { formInputs, examplePool } = await import("./helpers.ts");
+  const { resolveFields } = await import("../src/forms/resolve.ts");
+  const box = (label: string, options: string[] = []) => ({ rtId: label, kind: options.length ? ("select" as const) : ("text" as const), label, required: true, options });
+  const { exactMatch } = await import("../src/forms/resolve.ts");
+  const fields = [box("Desired pay"), box("Desired pay (up to)"), box("Desired pay (pay period)", ["Hourly", "Yearly"])];
+  const r = await resolveFields(fields, formInputs(examplePool(), fields.map((f) => ({ match: exactMatch(f.label), answer: f.options.length ? "Yearly" : "$48,000 to $55,000 a year" }))));
+  assert.deepEqual(r.map((x) => x.status === "fill" && x.value), ["48000", "55000", "Yearly"]);
+});
