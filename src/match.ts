@@ -19,9 +19,12 @@ const TOO_SENIOR: [years: number, title: RegExp][] = [
 ];
 /** Early-career jobs with a senior word in the title: "Case Manager", "Staff Assistant", "Lead Generation Rep". */
 const NOT_SENIOR = /\b((account|case|community|social media|office|content|assistant|shift) manager|staff (assistant|accountant|associate|writer|nurse|support)|(shift|team) lead|lead gen(eration)?|(executive|administrative|personal) assistant\b.*|assistant to\b.*|senior (services?|cent(er|re)s?|living|care|citizens?|housing|communit(y|ies)|home|adults?|nutrition|activities))\b/gi;
+/** "Project Manager I", "Junior Project Manager": the title itself says it is a first step. */
+const FIRST_STEP = /\b(junior|jr|entry[- ]level|trainee|intern|apprentice)\b|\b(i|1)$/i;
 /** Whether a title asks for more years than they have. Their own target roles never do. */
 export const tooSenior = (title: string, goal: Goal) =>
   goal.eligibility.yearsExperience !== null &&
+  !FIRST_STEP.test(title.replace(/\W*(\(.*\))?\W*$/, "")) &&
   TOO_SENIOR.some(([most, re]) => goal.eligibility.yearsExperience! <= most && re.test(title.replace(NOT_SENIOR, ""))) &&
   !goal.targetRoles.some((t) => phraseIn(t, title));
 

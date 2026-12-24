@@ -552,7 +552,7 @@ test("a posting that accepts the lower degree, or a student, turns nobody away",
 
 test("early-career titles with a senior word in them are kept, and so are target roles", () => {
   const goal = Goal.parse({ targetRoles: ["Program Manager"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } });
-  for (const title of ["Case Manager", "Staff Assistant", "Assistant Account Manager", "Lead Generation Rep", "Program Manager", "Assistant to the Director", "Senior Services Coordinator", "Executive Assistant to the CEO and Vice President"]) assert.equal(tooSenior(title, goal), false, title);
+  for (const title of ["Case Manager", "Staff Assistant", "Project Manager I", "Project Manager I (Remote)", "Junior Product Manager", "Assistant Account Manager", "Lead Generation Rep", "Program Manager", "Assistant to the Director", "Senior Services Coordinator", "Executive Assistant to the CEO and Vice President"]) assert.equal(tooSenior(title, goal), false, title);
   for (const title of ["Product Manager", "Staff Engineer", "Lead Analyst", "Senior Account Manager", "Assistant Director"]) assert.equal(tooSenior(title, goal), true, title);
   assert.equal(excludedWord("Senior Center Activities Aide", goal), undefined);
   assert.equal(excludedWord("Sr. Analyst", goal), "Senior");

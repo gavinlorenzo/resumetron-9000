@@ -13,6 +13,7 @@ import { type InboundMessage, type OutboundMessage, matchesWaiting } from "../sr
 import { verified } from "../src/outreach.ts";
 import { answerQuestion, openQuestions } from "../src/questions.ts";
 import { Contact, Goal, type Job } from "../src/schema.ts";
+import { safeFileName } from "../src/util.ts";
 import { loadAnswers, workspaceAt, writeYaml } from "../src/workspace.ts";
 import { type FakeBoard, examplePool, fakeBoard, mockLlm } from "./helpers.ts";
 
@@ -199,6 +200,17 @@ test("missing standing answers park the application for a human", async () => {
   assert.match(row.reason!, /authorized to work/);
   assert.match(row.reason!, /sponsorship/);
   ledger.close();
+});
+
+test("a trial run ends with a resume to look at, even when every form has a question only you can answer", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto", answers: [] });
+  const before = board.submissions.length;
+  await run(ctx, { dryRun: true });
+  const waiting = ledger.byStatus("needs_human");
+  assert.ok(waiting.length >= 1);
+  assert.equal(waiting.filter((r) => existsSync(join(r.packet_dir!, `${safeFileName(ctx.pool.contact.name)}_Resume.pdf`))).length, 1, "one resume, for the best match");
+  assert.equal(board.submissions.length, before);
+  assert.ok(openQuestions(ledger).length, "its questions are still asked");
 });
 
 test("a provider outage stops the run and leaves every job where it was", async () => {
