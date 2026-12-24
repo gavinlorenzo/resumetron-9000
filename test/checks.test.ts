@@ -419,7 +419,7 @@ test("a posting that breaks a stated limit is rejected only when it really says 
   const { Goal } = await import("../src/schema.ts");
   const w = { requirements: 1, experience: 1, education: 1, domain: 1, goals: 1 };
   const jobs = ["Weekend shifts required. $15.00 per hour.", "Weekdays only."].map((description, i) => ({ job: { ...job(description), id: `s${i}` }, notes: [] }));
-  const reply = { postings: [1, 2].map((n) => ({ n, factors: { requirements: 0.9, experience: 0.9, education: 0.9, domain: 0.9, goals: 0.9 }, dealbreaker: false, conflict: { limit: "no weekends", quote: "Weekend shifts required" }, reason: "ok" })) };
+  const reply = { postings: [1, 2].map((n) => ({ n, factors: { requirements: 0.9, experience: 0.9, education: 0.9, domain: 0.9, goals: 0.9 }, conflict: { limit: "no weekends", quote: "Weekend shifts required" }, reason: "ok" })) };
   const llm = { complete: async () => ({ text: JSON.stringify(reply), usage: { input: 1, output: 1, cached: 0 } }) };
   const [a, b] = await screenJobs(llm, jobs, Goal.parse({}), "", [], w as any);
   assert.ok(a!.dealbreaker);
@@ -604,7 +604,7 @@ test("a high average doesn't carry a job they don't want, and one turned down ca
 });
 
 test("a posting that starts immediately doesn't turn away someone who gives two weeks' notice", async () => {
-  const verdict = (limit: string, quote: string) => ({ complete: async () => ({ text: JSON.stringify({ postings: [{ n: 1, factors: { requirements: 0.9, experience: 0.9, education: 0.9, domain: 0.9, goals: 0.9 }, dealbreaker: false, wrongPlace: false, conflict: { limit, quote }, reason: "good", gaps: [], strengths: [] }] }), usage: { input: 1, output: 1, cached: 0 } }) });
+  const verdict = (limit: string, quote: string) => ({ complete: async () => ({ text: JSON.stringify({ postings: [{ n: 1, factors: { requirements: 0.9, experience: 0.9, education: 0.9, domain: 0.9, goals: 0.9 }, wrongPlace: false, conflict: { limit, quote }, reason: "good", gaps: [], strengths: [] }] }), usage: { input: 1, output: 1, cached: 0 } }) });
   const weights = { requirements: 1, experience: 1, education: 1, domain: 1, goals: 1 };
   const screen = async (limit: string, quote: string) => (await screenJobs(verdict(limit, quote), [{ job: job("This job starts immediately. Weekend shifts required."), notes: [] }], Goal.parse({}), "x", [], weights))[0]!.dealbreaker;
   assert.equal(await screen("start date: Two weeks after an offer", "starts immediately"), false);

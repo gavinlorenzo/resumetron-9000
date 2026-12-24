@@ -106,7 +106,6 @@ const Factor = z.number().min(0).max(1);
 const Verdict = z.object({
   n: z.number(),
   factors: z.object({ requirements: Factor, experience: Factor, education: Factor, domain: Factor, goals: Factor }),
-  dealbreaker: z.boolean(),
   wrongPlace: z.boolean().nullish(),
   conflict: z.object({ limit: z.string(), quote: z.string() }).nullish(),
   reason: z.string(),
@@ -184,8 +183,7 @@ export async function screenJobs(
         "education (degree and field against what's asked), domain (their familiarity with this field, sector, or mission), " +
         "goals (how well the role matches what they said they want). The software combines the factors into a fit score. " +
         "List up to 4 gaps (requirements they lack, in the posting's terms) and up to 3 strengths. " +
-        "A dealbreaker is anything the seeker listed as one, or a hard requirement they clearly lack (a license, clearance, or years of experience far beyond theirs). " +
-        "Check each posting against every limit the seeker set: pay, days and hours, full-time or part-time, place, kinds of work they won't do. When the posting breaks one, give the limit and the posting's exact words in \"conflict\"; the software rejects the job. Hourly pay times 2,080 is a year of full-time work. A posting that doesn't say isn't a conflict, and neither is a range that includes what they want (10 to 40 hours) or a job that starts immediately when they need to give notice first. Set \"wrongPlace\" to true when the job can only be done from a country or place that isn't theirs. " +
+        "Check each posting against every limit the seeker set: pay, days and hours, full-time or part-time, place, dealbreakers, kinds of work they won't do. Check its hard requirements too: a license, a clearance, or years of experience far beyond theirs. When the posting plainly breaks one, give the limit and the posting's exact words in \"conflict\"; the software rejects the job. A guess is not a conflict: when the hours or the pay aren't stated, or the wording only suggests something, name it in the gaps and leave \"conflict\" null. Hourly pay times 2,080 is a year of full-time work. A posting that doesn't say isn't a conflict, and neither is a range that includes what they want (10 to 40 hours) or a job that starts immediately when they need to give notice first. Set \"wrongPlace\" to true when the job can only be done from a country or place that isn't theirs. " +
         (goal.breadth === "broad"
           ? "This seeker is casting a wide net: they want to apply anywhere they meet roughly half the requirements and could plausibly learn the rest. Rate a credible stretch around 0.5, higher as the fit tightens, and below 0.5 when they'd be screened out on sight. "
           : "") +
@@ -204,14 +202,14 @@ export async function screenJobs(
       ],
     },
     Verdicts,
-    `{"postings": [{"n": <posting number>, "factors": {"requirements": 0-1, "experience": 0-1, "education": 0-1, "domain": 0-1, "goals": 0-1}, "dealbreaker": boolean, "wrongPlace": boolean, "conflict": {"limit": "", "quote": "<copied from the posting>"} or null, "reason": "one sentence", "gaps": [], "strengths": []${tracks.length ? `, "track": <track id or null>` : ""}}]}`,
+    `{"postings": [{"n": <posting number>, "factors": {"requirements": 0-1, "experience": 0-1, "education": 0-1, "domain": 0-1, "goals": 0-1}, "wrongPlace": boolean, "conflict": {"limit": "", "quote": "<copied from the posting>"} or null, "reason": "one sentence", "gaps": [], "strengths": []${tracks.length ? `, "track": <track id or null>` : ""}}]}`,
   );
   return items.map((_, i) => {
     const v = reply.postings.find((p) => p.n === i + 1);
     if (!v) return undefined;
     // The posting has to really say it.
     const said = v.conflict && !(HIRING_NOW.test(v.conflict.quote) && /start|notice|week|availab/i.test(v.conflict.limit)) && normalize(v.conflict.quote).length > 3 && normalize(`${items[i].job.title} ${items[i].job.location} ${items[i].job.description}`).includes(normalize(v.conflict.quote));
-    return { ...v, fit: fitFrom(v.factors, weights), ...(v.wrongPlace ? { dealbreaker: true } : {}), ...(said ? { dealbreaker: true, reason: `it breaks your limit (${v.conflict!.limit}): "${v.conflict!.quote}"` } : {}) };
+    return { ...v, fit: fitFrom(v.factors, weights), dealbreaker: Boolean(v.wrongPlace), ...(said ? { dealbreaker: true, reason: `it breaks your limit (${v.conflict!.limit}): "${v.conflict!.quote}"` } : {}) };
   });
 }
 
