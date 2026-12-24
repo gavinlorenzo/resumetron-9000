@@ -199,9 +199,11 @@ export const canSend = (job: Job, cfg: Pick<Config, "email" | "workday">) =>
 export const workdayReady = (cfg: Pick<Config, "workday">) => cfg.workday.createAccounts && Boolean(process.env[cfg.workday.passwordEnv]);
 
 /** Screened matches waiting their turn, best fit first, split by who can send the application. */
-export function matchesWaiting(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]): { queued: JobRow[]; yours: JobRow[] } {
+export function matchesWaiting(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]): { queued: JobRow[]; held: number; yours: JobRow[] } {
   const rows = ledger.screened(breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit);
-  return { queued: rows.filter((r) => canSend(ledger.job(r), cfg)), yours: rows.filter((r) => !canSend(ledger.job(r), cfg)) };
+  const sendable = rows.filter((r) => canSend(ledger.job(r), cfg));
+  const queued = ledger.underCompanyLimit(sendable, cfg.quota.maxPerCompanyPer30Days);
+  return { queued, held: sendable.length - queued.length, yours: rows.filter((r) => !canSend(ledger.job(r), cfg)) };
 }
 
 // ---------------- reading replies ----------------

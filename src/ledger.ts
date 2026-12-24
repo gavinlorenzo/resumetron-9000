@@ -473,6 +473,17 @@ export class Ledger {
   }
 
   /** Applications to one employer in the last 30 days; `prepared` also counts those waiting for an answer from you. */
+  /** The rows that can still go out before an employer has had its limit of applications for the month, in the order given. */
+  underCompanyLimit(rows: JobRow[], max: number): JobRow[] {
+    const used = new Map<string, number>();
+    return rows.filter((r) => {
+      const key = companyKey(r.company);
+      const n = used.get(key) ?? this.companyCount30d(r.company, true);
+      used.set(key, n + 1);
+      return n < max;
+    });
+  }
+
   companyCount30d(company: string, prepared = false): number {
     const rows = this.db
       .prepare(`SELECT company FROM jobs WHERE (status IN ${ATTEMPTED}${prepared ? " OR status = 'needs_human'" : ""}) AND COALESCE(submitted_at, prepared_at) >= ?`)

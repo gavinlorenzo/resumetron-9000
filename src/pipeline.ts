@@ -8,7 +8,7 @@ import { canSend, syncInbox } from "./email.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { checkGates } from "./gates.ts";
-import { type JobRow, type Ledger, screenOf } from "./ledger.ts";
+import { companyKey, type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, relevance, screenJobs } from "./match.ts";
@@ -75,7 +75,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
     enough: cfg.quota.maxPerDay * STOCK_DAYS,
-    sendable: () => ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg) && !resting(ledger, ledger.job(row).applyUrl)),
+    sendable: () => ledger.underCompanyLimit(ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg) && !resting(ledger, ledger.job(row).applyUrl)), cfg.quota.maxPerCompanyPer30Days),
     async rejectIfClosed(job) {
       if (!cfg.matching.checkLiveness || !camp.sources.alive) return undefined;
       const live = await camp.sources.alive(job);
@@ -348,11 +348,14 @@ async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClos
   const lookup = cfg.sources.lookup;
   const researcher = ctx.researcher ?? (lookup?.type === "command" ? webResearcher(lookup, ctx.meter) : undefined);
   const formless: JobRow[] = [];
+  const employers = new Set<string>(); // one job each per run, so an employer with a posting in every state leaves room for the others
   const stopped = ledger.byStatus("needs_human").filter((r) => r.stop === "human_check");
   for (const row of [...stopped, ...ledger.screened(minFit).filter((r) => !canSend(ledger.job(r), cfg))]) {
     if (formless.length >= cfg.quota.maxPerRun) break;
-    if (row.outreach_at || (row.fit ?? 0) < cfg.outreach.minFit) continue;
-    if (!(await rejectIfClosed(ledger.job(row)))) formless.push(row);
+    if (row.outreach_at || (row.fit ?? 0) < cfg.outreach.minFit || employers.has(companyKey(row.company))) continue;
+    if (await rejectIfClosed(ledger.job(row))) continue;
+    formless.push(row);
+    employers.add(companyKey(row.company));
   }
   const sent = await reachOut(
     {

@@ -455,3 +455,16 @@ test("while Workday is paused, none of its pages are read", async () => {
   assert.equal(ledger.get("wd1")?.status, "matched", "and the job waits");
   ledger.close();
 });
+
+test("jobs past an employer's monthly limit aren't counted as ready to go out", () => {
+  const { ledger, ctx } = makeCtx({ submit: "auto" });
+  const jobs = ["Billing", "Claims", "Travel"].map((t, i) => ({ id: `c${i}`, source: "greenhouse", company: "Civic Trust, Inc.", title: `${t} Agent`, location: "Remote", url: `https://x.example/${t}`, applyUrl: `https://x.example/${t}`, description: "Answer calls.", remote: true, autoApplicable: true }) as Job);
+  ledger.addJobs(jobs, "b:1");
+  for (const j of jobs) ledger.setStatus(j.id, "matched", { fit: 90, screened: true });
+  const left = () => ledger.underCompanyLimit(ledger.byStatus("matched"), ctx.cfg.quota.maxPerCompanyPer30Days).length;
+  assert.equal(left(), 2);
+  ledger.sending("c0", "x");
+  ledger.setStatus("c0", "submitted", {});
+  assert.equal(left(), 1);
+  ledger.close();
+});
