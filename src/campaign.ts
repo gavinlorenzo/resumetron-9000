@@ -386,7 +386,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       const urls = await sources.lookup(j.company, j.title);
       outcome = urls.length ? await linkForm(ctx, j, urls, found) : "none";
       const row = outcome.startsWith("miss:") ? ledger.get(j.id) : undefined;
-      if (row) ledger.setScreen(row.id, { ...screenOf(row), employerUrl: urls[0] });
+      if (row) ledger.setScreen(row.id, { ...screenOf(row), employerUrl: urls.find((u) => ownSite(u, j.company)) ?? urls[0] });
     } catch (e) {
       log(`  lookup for ${j.company} / ${j.title} failed: ${errorMessage(e)}`);
       continue;

@@ -13,6 +13,7 @@ import { companyKey, type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, pickTitles, relevance, screenJobs, worthApplying } from "./match.ts";
+import { findOwnForm } from "./ownform.ts";
 import { followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
 import { packetDir, packetIn } from "./packets.ts";
 import type { Home } from "./places.ts";
@@ -261,11 +262,34 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
       const more = await sweepNewBoards(run.camp);
       if (more) log(`  read their boards: ${more} more new postings, screened on the next run`);
     }
+    await searchEmployerSites(ctx, run.minFit, cfg.quota.maxPerRun - run.sendable().length);
     for (const row of ledger.screened(run.minFit)) picks.push({ row, job: ledger.job(row) });
   }
   // Forms prepared while every application needed your approval go out once submitting is automatic.
   if (run.sending) for (const row of ledger.byStatus("ready")) picks.unshift({ row, job: ledger.job(row) });
   return picks;
+}
+
+/** Good matches whose employer takes applications on its own website: each site is searched once for the job's form. */
+async function searchEmployerSites(ctx: Ctx, minFit: number, need: number): Promise<void> {
+  const { cfg, ledger, log } = ctx;
+  let found = 0;
+  let left = cfg.campaign.maxLookupsPerRun;
+  for (const row of ledger.screened(minFit)) {
+    if (found >= need || left <= 0) break;
+    const known = screenOf(row);
+    const job = ledger.job(row);
+    if (!known.employerUrl || known.siteSearched || canSend(job, cfg)) continue;
+    left--;
+    try {
+      const form = await findOwnForm(ctx.browser, job, known.employerUrl, cfg.browser.navigationTimeoutMs);
+      ledger.setScreen(row.id, { ...known, siteSearched: true });
+      if (!form) continue;
+      ledger.linkForm(row.id, form);
+      found++;
+      log(`  found the application form on ${job.company}'s own site`);
+    } catch {} // a site that didn't answer is tried again on the next run
+  }
 }
 
 /**

@@ -67,6 +67,8 @@ export interface ScreenDetail {
   turnedAway?: number;
   /** The employer's own page for this job, on a site Resumetron can't fill in. */
   employerUrl?: string;
+  /** The employer's own site was searched for a form. */
+  siteSearched?: boolean;
 }
 
 export const screenOf = (row: Pick<JobRow, "screen">): ScreenDetail => (row.screen ? JSON.parse(row.screen) : {});
@@ -475,6 +477,11 @@ export class Ledger {
   /** Jobs that scored high enough but were turned down for another reason this past week, best first. */
   turnedDown(minFit: number): JobRow[] {
     return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND screened_at IS NOT NULL AND fit >= ? AND reason LIKE 'screened:%' AND COALESCE(updated_at, discovered_at) >= ? ORDER BY fit DESC").all(minFit, daysAgo(7)) as unknown as JobRow[];
+  }
+
+  /** The employer's own form for a job found somewhere else. */
+  linkForm(id: string, applyUrl: string): void {
+    this.db.prepare("UPDATE jobs SET apply_url = ?1, job_json = json_set(job_json, '$.applyUrl', ?1, '$.autoApplicable', json('true')) WHERE id = ?2").run(applyUrl, id);
   }
 
   /** Puts a turned-down job back in line because the person wants it. */

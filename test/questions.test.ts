@@ -349,3 +349,23 @@ test("a BambooHR form is read and filled in like any other", async () => {
   assert.equal(filled[2].status, "fill");
   await page.close();
 });
+
+test("an employer's own site is followed to the form for that job and no other", async () => {
+  const { findOwnForm } = await import("../src/ownform.ts");
+  const form = '<form><label>Full name <input name="n"></label><label>Email <input type="email"></label><label>Resume <input type="file"></label></form>';
+  const pages: Record<string, string> = {
+    "/careers": '<h1>Careers</h1><a href="/jobs/1">Senior Clerk</a><a href="/jobs/2">Records Clerk (Remote)</a>',
+    "/jobs/2": '<h1>Records Clerk (Remote)</h1><a href="/apply/2">Apply now</a>',
+    "/apply/2": form,
+  };
+  const page = async () => {
+    const p = await browser.newPage();
+    await p.context().route("https://www.acmerobotics.test/**", (r) => r.fulfill({ contentType: "text/html", body: pages[new URL(r.request().url()).pathname] ?? "" }));
+    return p;
+  };
+  const host = { newPage: page } as unknown as BrowserHost;
+  const url = "https://www.acmerobotics.test/careers";
+  assert.equal(await findOwnForm(host, { company: "Acme Robotics", title: "Records Clerk (Remote)" }, url, 10_000), "https://www.acmerobotics.test/apply/2");
+  assert.equal(await findOwnForm(host, { company: "Acme Robotics", title: "Data Analyst" }, url, 10_000), undefined);
+  assert.equal(await findOwnForm(host, { company: "Other Company", title: "Records Clerk (Remote)" }, url, 10_000), undefined, "only on the company's own domain");
+});
