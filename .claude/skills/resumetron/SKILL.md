@@ -139,6 +139,8 @@ Run the install command again first, then `resumetron skill`: they update the to
 ## Interviews and offers
 
 - **Prepare.** `resumetron stories` drafts interview stories from the pool, with `[ask: ...]` where only the person knows the detail. `resumetron prep <job id> --stage "phone screen"` writes the likely questions, the best story for each and the gaps they may be asked about.
+- **Look into the employer.** Search the web for recent news, layoffs, lawsuits and what employees say, and read the posting again. Tell them about any warning sign and where you read it, and turn the ones worth raising into questions for the interviewer.
 - **Practice.** Offer a mock interview. Ask one question at a time as the interviewer would, let them finish, then say what worked and what was vague.
-- **Afterward.** `resumetron thanks <job id> --who "<name>" --discussed "<what came up>"` drafts a thank-you note for them to send.
-- **An offer.** Go through the whole package with them and compare it with what they said they needed. Help them ask for more using real reasons, such as another offer or a pay range from a source they can name.
+- **Afterward.** Ask what they were asked, what went well and where they got stuck. Add a true story for any question they had no good answer to, and tell them what the next round is likely to cover. `resumetron thanks <job id> --who "<name>" --discussed "<what came up>"` drafts a thank-you note for them to send.
+- **An offer.** Go through the whole package with them and compare it with what they said they needed. Look up what the job pays in their area, with at least two sources they can name, such as pay ranges in similar postings and the Bureau of Labor Statistics. If there is room to ask for more, write the message with them, using only real reasons.
+- **A contract.** Read it with them clause by clause in everyday words. Point out a non-compete, who owns work they do in their own time, repayment terms, notice, and anything that differs from what they were promised. List what to ask the employer, and say which points need a lawyer.
