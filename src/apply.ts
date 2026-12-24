@@ -236,6 +236,19 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
       }
       failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
     }
+    // Some answers bring up further questions ("Which job board?"), so the form is read again until it asks nothing new.
+    const read = new Set(fields.map((f) => f.rtId));
+    for (let round = 0; round < 4 && !unresolved.length && !failed.length; round++) {
+      const more = (await extractFields(page)).filter((f) => !read.has(f.rtId) && !f.value);
+      if (!more.length) break;
+      for (const f of more) read.add(f.rtId);
+      const answers = await resolveFields(more, resolveInputs(ctx, job, packet, opts.mode));
+      all.push(...answers);
+      const no = ruledOut(answers);
+      if (no && !opts.insist && !opts.handoff) return no;
+      unresolved.push(...answers.filter(needsHuman));
+      failed.push(...(await fillForm(page, upload ? answers : answers.filter((r) => r.field.kind !== "file"))));
+    }
     writeFields(ctx, packet, all);
     await screenshotForm(page, packet);
     if (unresolved.length || failed.length) return { status: "needs_human", detail: needYou(unresolved, failed) };

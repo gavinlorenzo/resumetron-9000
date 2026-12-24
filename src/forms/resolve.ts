@@ -321,7 +321,8 @@ export const declines = (f: Pick<FormField, "label" | "kind" | "required" | "opt
   return f.options.length ? matchOption("Prefer not to say", f.options) : f.kind === "text" ? "Prefer not to say" : undefined;
 };
 
-const HISTORY_DATE = /^(start|end|from|to)( date)? (month|year)\s*\*?$/i;
+/** A date in a past job or school entry. "Start date" there is never the day they can start a new job. */
+export const HISTORY_DATE = /^(start|end|from|to)( date)? (month|year)\s*\*?$/i;
 
 /** Why a job is dropped when an honest answer would turn the application down. */
 export const ruledOutReason = (label: string, answer: string | string[]) => `the form asks "${label.slice(0, 160)}" and your answer is "${answer}"`;
@@ -331,6 +332,7 @@ const sameField = (k: Known, f: FormField) => k.label === f.label && k.kind === 
 
 /** An email, phone or link box holding something else: never sent, whatever it was read from. */
 const malformed = (f: FormField, value: string | string[]) => {
+  if (f.kind === "number" && !/\d/.test(String(value))) return true;
   const asks = ["text", "email", "tel"].includes(f.kind) && !f.history ? fieldFor(f.label) : undefined;
   if (f.kind === "url") return !/\w\.\w/.test(String(value)); // "None" is refused when the form is sent
   if (f.kind === "email" || asks === EMAIL) return !/@/.test(String(value));

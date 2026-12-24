@@ -1,5 +1,5 @@
 import { type Applicant, applicantKey, judge } from "./forms/judge.ts";
-import { AI_CHECK, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
+import { AI_CHECK, HISTORY_DATE, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import type { JobRow, Ledger } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
@@ -85,7 +85,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
     }
   }
   if (llm) {
-    const again = new Map(waiting.filter((w) => w.file.key !== key).flatMap(({ row, file }) => file.fields.filter((f) => isOpen(f) && f.kind !== "file" && !decided.has(keyOf(f))).map((f) => [at(row, f), { ...f, options: f.options ?? [], row }])));
+    const again = new Map(waiting.filter((w) => w.file.key !== key).flatMap(({ row, file }) => file.fields.filter((f) => isOpen(f) && f.kind !== "file" && !HISTORY_DATE.test(f.label.trim()) && !decided.has(keyOf(f))).map((f) => [at(row, f), { ...f, options: f.options ?? [], row }])));
     const fields = [...again.values()];
     for (let i = 0; i < fields.length; i += 25) {
       const batch = fields.slice(i, i + 25);
