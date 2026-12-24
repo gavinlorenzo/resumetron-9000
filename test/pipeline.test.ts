@@ -485,3 +485,16 @@ test("jobs past an employer's monthly limit aren't counted as ready to go out", 
   assert.equal(left(), 1);
   ledger.close();
 });
+
+test("a match whose posting has gone out of date leaves the queue, unless it was asked for", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto" });
+  ctx.sources!.sweep = async () => [];
+  const postedAt = new Date(Date.now() - 45 * 86_400_000).toISOString();
+  ledger.addJobs([21, 22].map((n) => job(n, "Policy Analyst", { postedAt, autoApplicable: false, applyUrl: `https://aggregator.example/${n}` })), "q:1");
+  ledger.setStatus("job21", "matched", { fit: 80, reason: "a good fit", screened: true });
+  ledger.setStatus("job22", "rejected", { reason: "screened: no", screened: true });
+  ledger.restore(ledger.get("job22")!, "Research policy.");
+  await run(ctx);
+  assert.match(ledger.get("job21")!.reason!, /posted 45 days ago/);
+  assert.equal(ledger.get("job22")!.status, "matched");
+});

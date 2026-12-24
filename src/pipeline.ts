@@ -9,10 +9,10 @@ import { canSend, resting, syncInbox } from "./email.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { checkGates } from "./gates.ts";
-import { companyKey, type JobRow, type Ledger, screenOf } from "./ledger.ts";
+import { ASKED_FOR, companyKey, type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
-import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, pickTitles, relevance, screenJobs, worthApplying } from "./match.ts";
+import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, pickTitles, relevance, screenJobs, tooOld, worthApplying } from "./match.ts";
 import { findOwnForm } from "./ownform.ts";
 import { followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
 import { packetDir, packetIn, readFields, writeFieldsFile } from "./packets.ts";
@@ -202,6 +202,13 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
   ledger.batch(() => {
     // Rescore what is still waiting for screening, so the order follows the current scoring.
     for (const row of ledger.byStatus("matched")) {
+      // A match can wait until its posting is out of date. One you asked for stays.
+      const old = row.reason === ASKED_FOR ? null : tooOld(ledger.job(row), cfg);
+      if (old) {
+        ledger.setStatus(row.id, "rejected", { reason: old });
+        bump("expired");
+        continue;
+      }
       if (row.screened_at) continue;
       ledger.setStatus(row.id, "matched", { fit: Math.round(scoreOf(row, ledger.job(row)) * 100) });
     }

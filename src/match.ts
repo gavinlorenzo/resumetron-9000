@@ -45,12 +45,14 @@ export function hardFilter(job: Job, goal: Goal, cfg: Config, home: Home = {}): 
   if (goal.dealbreakers.some((d) => /unpaid|volunteer/i.test(d)) && /\bunpaid\b|^volunteer\b(?! ?(\w+ )?(coordinat|manage|program|service|engage|director|specialist|recruit|relation))|\bvolunteer\)?$/i.test(job.title.trim())) return "unpaid, going by its title";
   if (goal.titleInclude.length && !goal.titleInclude.some((t) => phraseIn(t, job.title))) return "title matches no include term";
   if (goal.minSalary && job.salaryMax && job.salaryMax < goal.minSalary) return `pays up to ${job.salaryMax}`;
-  if (job.postedAt) {
-    const age = (Date.now() - Date.parse(job.postedAt)) / 86_400_000;
-    // An employer's own board still lists it today, so it gets twice as long as a copy on a job site.
-    if (age > cfg.matching.maxAgeDays * (job.autoApplicable ? 2 : 1)) return `posted ${Math.round(age)} days ago`;
-  }
-  return null;
+  return tooOld(job, cfg);
+}
+
+/** Why a posting is past its time, or null. One on the employer's own board is still listed today, so it gets twice as long as a copy on a job site. */
+export function tooOld(job: Job, cfg: Config): string | null {
+  if (!job.postedAt) return null;
+  const age = (Date.now() - Date.parse(job.postedAt)) / 86_400_000;
+  return age > cfg.matching.maxAgeDays * (job.autoApplicable ? 2 : 1) ? `posted ${Math.round(age)} days ago` : null;
 }
 
 /**

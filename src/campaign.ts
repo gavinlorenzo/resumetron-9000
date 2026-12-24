@@ -1,4 +1,4 @@
-import type { Alert } from "./email.ts";
+import { type Alert, resting } from "./email.ts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey, employerForm, sameJob, screenOf } from "./ledger.ts";
@@ -360,7 +360,9 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
   const found: string[] = [];
   const tally: Record<string, number> = {};
   let left = cfg.campaign.maxLookupsPerRun;
-  const waiting = fromJobs.filter((j) => !employerForm(j) && ledger.probe(lookupKey(j)) === undefined).length;
+  /** Its employer is known to use Workday, which is paused, so looking again finds nothing new. */
+  const onPause = (j: Pick<Job, "company">) => resting(ledger, ledger.probe(workdayKey(j.company)) ?? "");
+  const waiting = fromJobs.filter((j) => !employerForm(j) && ledger.probe(lookupKey(j)) === undefined && !onPause(j)).length;
   if (sources.lookup && waiting) log(`Looking for employers' own forms for ${Math.min(waiting, left)} good match(es)...`);
   const lookUp = async (j: (typeof fromJobs)[number]): Promise<void> => {
     const key = lookupKey(j);
@@ -371,7 +373,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       found.push(`${j.company} (${listed.source} posting)`);
       return;
     }
-    if (ledger.probe(key) !== undefined) return;
+    if (ledger.probe(key) !== undefined || onPause(j)) return;
     // An employer whose Workday site is known needs no web search for its next job.
     const site = ledger.probe(workdayKey(j.company));
     if (site) {

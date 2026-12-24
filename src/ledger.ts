@@ -166,6 +166,8 @@ const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
 export const SENT: ReadonlySet<JobStatus> = new Set(["submitted", "unconfirmed"]);
 /** Statuses that count as an application against quotas. */
 const ATTEMPTED = `('ready','submitted','unconfirmed')`;
+/** Why a job is in line after `resumetron restore`. */
+export const ASKED_FOR = "you asked for this one";
 /** Statuses that will never change on their own. Their stored postings can be slimmed. */
 export const FINISHED = `('rejected','skipped','submitted','unconfirmed','failed')`;
 
@@ -492,7 +494,7 @@ export class Ledger {
   /** Puts a turned-down job back in line because the person wants it. */
   restore(row: JobRow, description: string): void {
     this.db.prepare("UPDATE jobs SET job_json = json_set(job_json, '$.description', ?) WHERE id = ?").run(description, row.id);
-    this.setStatus(row.id, "matched", { fit: 100, reason: "you asked for this one", screened: true, force: true });
+    this.setStatus(row.id, "matched", { fit: 100, reason: ASKED_FOR, screened: true, force: true });
   }
 
   /** Applications sent, or prepared for you to approve, in the last 24 hours: the daily quota. */
