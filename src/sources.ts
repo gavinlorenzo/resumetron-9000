@@ -212,7 +212,7 @@ const workableUrl = (account: string, code: string) => `https://apply.workable.c
 async function workablePosting(url: string, company: string): Promise<Job | null> {
   const code = url.match(/\/j\/([A-Z0-9]+)/i)?.[1];
   if (!code) return null;
-  const account = boardFromUrl(url)?.token ?? boardFromUrl((await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(20_000) })).url)?.token;
+  const account = boardFromUrl(url)?.token ?? boardFromUrl((await fetch(url, { signal: AbortSignal.timeout(20_000) })).url)?.token;
   if (!account) return null;
   const j = await fetchJson(`https://apply.workable.com/api/v1/accounts/${encodeURIComponent(account)}/jobs/${code}`);
   if (j.state !== "published") return null;
