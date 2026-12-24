@@ -133,6 +133,7 @@ Finish with what to expect. About 3 to 6 applications in 100 lead to an intervie
 Run the install command again first, then `resumetron skill`: they update the tool and these instructions, and leave their workspace alone. Run `resumetron queue` and `resumetron strategy`, then tell them in a few sentences what went out, what came back and what needs them.
 
 - **Questions.** `resumetron queue --json` gives every question in full with its options, once each, and the applications waiting on it. Group the ones about the same thing, ask the person, then run `resumetron answer <question id> "<answer>"`. That releases every application waiting on it. Add `--only <job id>` when the answer fits only one employer.
+- **A site that asked for a human check.** Workday sometimes shows "Verify you are human" and its jobs wait. With the person at the computer, run `resumetron apply <job id> --handoff`: they pass the check in the window, the form is filled in, and they send it.
 - **Good matches it can't send.** Open the link with them, or run `resumetron apply <job id> --handoff` to open the form filled in as far as possible. When they have sent it, run `resumetron outcome <job id> submitted`.
 - **Something they'd change.** If it applies to every application, add it to `lessons:` in `goal.yaml`.
 - **Too few jobs.** Look at `resumetron searches`. Loosen a dealbreaker, a place or `titleExclude` with them, or add a search with `resumetron search "<words>"`.

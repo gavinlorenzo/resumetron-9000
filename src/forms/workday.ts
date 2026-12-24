@@ -87,7 +87,6 @@ const DEAD = /page you are looking for (does ?n[o']?t|doesn't) exist|no longer (
 const VERIFY = /verify your (account|email)|email has been sent to you|verification (email|link)/i;
 const TRANSIENT = /something went wrong/i;
 
-/** Waits for the advert to render: Workday paints its header long before the posting. */
 /** Opens a posting. "busy" means Workday wants a person to pass a check, or is turning this connection away for now. */
 export async function openAdvert(page: Page, url: string, timeoutMs: number): Promise<"advert" | "dead" | "form" | "blank" | "busy"> {
   let refused = false;
@@ -100,6 +99,18 @@ export async function openAdvert(page: Page, url: string, timeoutMs: number): Pr
 }
 const SECURITY_CHECK = /security check|verify (that )?you are (a )?human/i;
 
+/** With a person at the window: waits while they pass the security check. False when it's still there at the end. */
+export async function personPassed(page: Page, timeoutMs = 600_000): Promise<boolean> {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until && !page.isClosed()) {
+    const text = await bodyText(page).catch(() => ""); // empty while the page reloads
+    if (text && !SECURITY_CHECK.test(text)) return true;
+    await page.waitForTimeout(1000).catch(() => {});
+  }
+  return false;
+}
+
+/** Waits for the advert to render: Workday paints its header long before the posting. */
 async function awaitAdvert(page: Page, timeoutMs: number): Promise<"advert" | "dead" | "form" | "blank"> {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {

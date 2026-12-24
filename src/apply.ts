@@ -9,7 +9,7 @@ import { extractFields } from "./forms/extract.ts";
 import { fillForm, pageState, readOutcome, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
-import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, openAdvert, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
+import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, openAdvert, personPassed, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
 import { unfinished } from "./guard.ts";
 import { notAJob } from "./legitimacy.ts";
 import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packets.ts";
@@ -159,8 +159,13 @@ export async function processForm(
   if (isWorkdayUrl(job.applyUrl)) {
     const page = await ctx.browser.newPage(opts.headless);
     try {
-      const closed = workdayClosed(await openAdvert(page, job.applyUrl, ctx.cfg.browser.navigationTimeoutMs));
-      if (closed && !assisted) return closed;
+      const seen = await openAdvert(page, job.applyUrl, ctx.cfg.browser.navigationTimeoutMs);
+      const closed = workdayClosed(seen);
+      if (closed && !(assisted && seen === "busy")) return closed;
+      if (closed) {
+        ctx.log("Workday wants to know a person is there. Pass its check in the browser window, and the form is filled in after that.");
+        if (!(await personPassed(page))) return closed;
+      }
       return await processWorkday(ctx, page, job, packet, opts.submit ? "submit" : assisted ? "walk" : "check", opts.mode, { create: Boolean(opts.createAccount), signIn: opts.signIn !== false, insist: Boolean(opts.insist) });
     } finally {
       if (!opts.keepOpen) await page.close().catch(() => {});

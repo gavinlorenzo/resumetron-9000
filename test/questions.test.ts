@@ -219,3 +219,13 @@ test("a pay box with a period beside it gets the number and the period that goes
   assert.equal((await answered("Open"))[0].status, "needs_human");
   await page.close();
 });
+
+test("a handoff waits while the person passes Workday's security check", async () => {
+  const { personPassed } = await import("../src/forms/workday.ts");
+  const page = await browser.newPage();
+  await page.setContent("<h1>Security Check</h1><p>Verify you are human</p>");
+  assert.equal(await personPassed(page, 1500), false);
+  await page.evaluate(() => void setTimeout(() => (document.body.innerHTML = "<h1>Customer Service Representative</h1>"), 1500));
+  assert.equal(await personPassed(page, 10_000), true);
+  await page.close();
+});
