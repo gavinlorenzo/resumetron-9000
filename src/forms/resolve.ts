@@ -256,9 +256,7 @@ const isChoice = (f: FormField) => ["select", "radio", "combobox", "checkbox-gro
 
 export function settle(field: FormField, answer: string | string[], source: AnswerSource, because?: string): Resolution {
   if (field.kind === "checkbox") {
-    const said = normalize(String(answer));
-    // The answer may be the box's own words: "I have read and accept the terms".
-    const yes = /^(y|yes|true|1|checked|agree|i agree)$/.test(said) || field.options.some((o) => normalize(o) === said && !/^(no|i do not|i don t)\b/.test(said));
+    const yes = /^(y|yes|true|1|checked|agree|i agree)$/i.test(String(answer).trim());
     return { field, status: "fill", value: yes ? "true" : "false", source, because };
   }
   if (isChoice(field)) {

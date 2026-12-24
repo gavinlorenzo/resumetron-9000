@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { BrowserHost } from "../src/browser.ts";
 import { extractFields } from "../src/forms/extract.ts";
 import { declineCookies, fillForm } from "../src/forms/fill.ts";
-import { resolveFields, settle } from "../src/forms/resolve.ts";
+import { resolveFields } from "../src/forms/resolve.ts";
 import { examplePool, formInputs } from "./helpers.ts";
 
 const browser = new BrowserHost({ headless: true });
@@ -301,10 +301,4 @@ test("a Paylocity pay answer fills the period, the least and the most", async ()
   const fields = (await extractFields(page)).filter((f) => f.kind !== "file");
   assert.deepEqual(fields.map((f) => f.label), ["Desired pay (pay period)", "Desired pay", "Desired pay (up to)"]);
   await page.close();
-});
-
-test("a box answered in its own words is ticked", () => {
-  const box = { rtId: "1", kind: "checkbox" as const, label: "I have read and accept the terms", required: true, options: ["I have read and accept the terms"] };
-  assert.equal((settle(box, "I have read and accept the terms", "llm") as { value: string }).value, "true");
-  assert.equal((settle(box, "No", "llm") as { value: string }).value, "false");
 });

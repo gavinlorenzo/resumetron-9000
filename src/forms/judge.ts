@@ -151,7 +151,11 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const from = cited.length ? "bank" : "llm";
     const rulesOut = r.rulesOut ? { rulesOut: true } : {};
     const because = cited.length ? cited.join(" ") : r.basis!;
-    if (f.kind === "checkbox") return { verdict: "answer", value: /^(yes|true)$/i.test(values[0]) ? "Yes" : "No", because, from, ...rulesOut };
+    if (f.kind === "checkbox") {
+      // The answer may be the box's own words: "I have read and accept the terms".
+      const yes = /^(yes|true)$/i.test(values[0]) || f.options.some((o) => normalize(o) === normalize(values[0]));
+      return { verdict: "answer", value: yes ? "Yes" : "No", because, from, ...rulesOut };
+    }
     if (!f.options.length) return { verdict: "answer", value: values.join(", "), because, from, ...rulesOut };
     const picked = values.map((v) => f.options.find((o) => normalize(o) === normalize(v)));
     if (picked.some((p) => !p)) return { verdict: "ask", reason: `none of the form's options is your answer (${values.join(", ")})` };
