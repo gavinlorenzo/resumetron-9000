@@ -103,6 +103,19 @@ async function chosen(page: Page, r: Filled): Promise<boolean> {
 }
 
 /** Writes resolved values into the form. Returns labels that could not be filled. */
+/** A pop-up that wants an agreement before the form goes on: its text, and the button that agrees. */
+export async function noticeOver(page: Page): Promise<{ text: string; agree: Locator } | undefined> {
+  const box = page.locator("[role=dialog], [aria-modal=true]").filter({ visible: true }).last();
+  if (!(await box.count())) return undefined;
+  const agree = box.locator("button").filter({ hasText: /^\s*(i )?(agree|accept)( and continue)?\s*$/i }).first();
+  if (!(await agree.count())) return undefined;
+  const text = await box.evaluate((e) => {
+    const parts = [...e.querySelectorAll("h1, h2, h3, h4, p, li, label")].filter((x) => !x.closest("button") && !x.querySelector("p, li, label"));
+    return (parts.length ? parts.map((x) => x.textContent ?? "").join(" ") : (e.textContent ?? "")).replace(/\s+/g, " ").trim();
+  });
+  return { text, agree };
+}
+
 export async function fillForm(page: Page, resolutions: Resolution[]): Promise<string[]> {
   const failed: string[] = [];
   const refused = (r: Resolution) => {

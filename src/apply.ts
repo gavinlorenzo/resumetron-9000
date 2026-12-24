@@ -6,7 +6,7 @@ import type { Ctx } from "./context.ts";
 import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, sendToEmployer } from "./email.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
-import { declineCookies, fillForm, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
+import { declineCookies, fillForm, noticeOver, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { isPaylocityUrl, nextStep, passResumePopup, stepOf } from "./forms/paylocity.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
@@ -225,7 +225,23 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
     const out = ruledOut(resolutions);
     if (out && step > 1 && !opts.insist && !opts.handoff) return out; // the first page was checked before the resume was written
     const unresolved = resolutions.filter(needsHuman);
-    const failed = await fillForm(page, upload ? resolutions : resolutions.filter((r) => r.field.kind !== "file"));
+    // Sending the resume can bring up a notice to agree to. It is a question like any other: only their own words settle it.
+    const files = upload ? resolutions.filter((r) => r.field.kind === "file") : [];
+    const failed = await fillForm(page, files);
+    if (files.length) await page.waitForTimeout(1000);
+    const notice = files.length ? await noticeOver(page) : undefined;
+    if (notice) {
+      const [agreed] = await resolveFields([{ rtId: "", kind: "checkbox", label: notice.text, required: true, options: ["I agree"] }], resolveInputs(ctx, job, packet, opts.mode));
+      all.push(agreed);
+      if (agreed.status !== "fill" || agreed.value !== "true") {
+        writeFields(ctx, packet, all);
+        await screenshotForm(page, packet);
+        return { status: "needs_human", detail: needYou([{ field: { label: notice.text }, reason: "it has to be agreed to before the resume is taken" }], []) };
+      }
+      await notice.agree.click();
+      await page.waitForTimeout(2000);
+    }
+    failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
     if (upload && isBreezyUrl(job.applyUrl)) {
       // Breezy turns the uploaded resume into guessed history entries: wait for it, delete them,
       // and put back anything its parser wrote over.

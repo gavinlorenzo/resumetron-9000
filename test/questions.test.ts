@@ -371,3 +371,15 @@ test("an employer's own site is followed to the form for that job and no other",
   assert.equal(await findOwnForm(host, { company: "Acme Robotics", title: "Data Analyst" }, url, 10_000), undefined);
   assert.equal(await findOwnForm(host, { company: "Other Company", title: "Records Clerk (Remote)" }, url, 10_000), undefined, "only on the company's own domain");
 });
+
+test("a notice over the form is read in full, and a form that was scrolled down is read from its start", async () => {
+  const { noticeOver } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  await page.setContent('<form><label>First name <input id="a"></label><div style="height:3000px"></div><label>City <input id="b"></label></form><div role="dialog"><h2>Data Privacy Agreement</h2><p>I agree to receiving job recommendations by email.</p><button>Cancel</button><button>I Agree</button></div>');
+  assert.equal((await noticeOver(page))!.text, "Data Privacy Agreement I agree to receiving job recommendations by email.");
+  await page.evaluate(() => scrollTo(0, 3000));
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), ["First name", "City"]);
+  await page.setContent('<div role="dialog"><p>We use cookies.</p><button>Close</button></div>');
+  assert.equal(await noticeOver(page), undefined);
+  await page.close();
+});
