@@ -34,11 +34,14 @@ export function checkSchedule(spec: ScheduleSpec): string {
   return `${r.stdout}`.split("\n").filter((l) => l.startsWith("FIX")).join("\n") || `${r.stderr}`.trim().slice(-400) || "the check didn't finish";
 }
 
+/** On Windows a console program opens a window at every run. Started this way it has none. */
+const windowless = (cmd: string) => `conhost.exe --headless ${cmd}`;
+
 export function describeSchedule(spec: ScheduleSpec): string {
   const cmd = runCommand(spec);
   if (process.platform === "win32") {
     const when = spec.everyHours ? `/SC HOURLY /MO ${spec.everyHours}` : `/SC DAILY /ST ${spec.at ?? "09:00"}`;
-    return `schtasks /Create /F /TN ${TASK} ${when} /TR "${cmd.replace(/"/g, '\\"')}"`;
+    return `schtasks /Create /F /TN ${TASK} ${when} /TR "${windowless(cmd).replace(/"/g, '\\"')}"`;
   }
   const [h, m] = (spec.at ?? "09:00").split(":");
   const cron = spec.everyHours ? `0 */${spec.everyHours} * * *` : `${Number(m)} ${Number(h)} * * *`;
@@ -51,7 +54,7 @@ export function installSchedule(spec: ScheduleSpec): string {
   if (process.platform === "win32") {
     const cmd = runCommand(spec);
     const when = spec.everyHours ? ["/SC", "HOURLY", "/MO", String(spec.everyHours)] : ["/SC", "DAILY", "/ST", spec.at ?? "09:00"];
-    execFileSync("schtasks", ["/Create", "/F", "/TN", TASK, ...when, "/TR", cmd], { stdio: "pipe" });
+    execFileSync("schtasks", ["/Create", "/F", "/TN", TASK, ...when, "/TR", windowless(cmd)], { stdio: "pipe" });
     return line;
   }
   const current = cronLines().filter((l) => !l.includes(MARK));

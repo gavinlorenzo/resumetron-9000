@@ -117,7 +117,7 @@ function readReport(out: string): LlmResponse | undefined {
 /** Stops a command and whatever it started: the shell alone would leave the assistant running. */
 function stopTree(pid: number | undefined): void {
   if (!pid) return;
-  if (process.platform === "win32") spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+  if (process.platform === "win32") spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
   else process.kill(-pid);
 }
 
@@ -134,7 +134,7 @@ function createCommand(cfg: Extract<ProviderConfig, { type: "command" }>): Llm {
       return new Promise((resolve, reject) => {
         // The command string comes from the user's own config. The prompt, which
         // contains untrusted job text, only ever travels over stdin.
-        const child = spawn((req.fast && cfg.fastCommand) || cfg.command, { shell: true, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+        const child = spawn((req.fast && cfg.fastCommand) || cfg.command, { shell: true, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
         child.stdout.setEncoding("utf8");
         child.stderr.setEncoding("utf8");
         let out = "";

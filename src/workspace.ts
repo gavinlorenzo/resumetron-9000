@@ -79,7 +79,7 @@ export interface FoundProvider {
 
 /** The first model provider this computer is already set up for. */
 export function findProvider(): FoundProvider | undefined {
-  const onPath = (cmd: string) => spawnSync(process.platform === "win32" ? "where" : "which", [cmd], { stdio: "ignore" }).status === 0;
+  const onPath = (cmd: string) => spawnSync(process.platform === "win32" ? "where" : "which", [cmd], { stdio: "ignore", windowsHide: true }).status === 0;
   if (onPath("claude"))
     return {
       name: "your Claude subscription, through Claude Code",

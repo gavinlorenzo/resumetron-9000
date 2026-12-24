@@ -6,7 +6,7 @@ import type { Ctx } from "./context.ts";
 import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, sendToEmployer } from "./email.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
-import { fillForm, pageState, readOutcome, submitForm } from "./forms/fill.ts";
+import { fillForm, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, openAdvert, personPassed, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
@@ -147,71 +147,90 @@ export async function checkForm(ctx: Ctx, job: Job, dir: string, mode: Config["m
   }
 }
 
+interface ApplyOptions {
+  submit: boolean;
+  mode: Config["mode"];
+  /** A person is at the computer: fill in what can be filled in a visible window, on any site, and let them finish and send it. */
+  handoff?: boolean;
+  createAccount?: boolean;
+  signIn?: boolean;
+  /** The person chose this job: an answer that counts against them doesn't stop it. */
+  insist?: boolean;
+}
+
 /** Opens the application form, fills it, and submits only when told to. */
 export async function processForm(
   ctx: Ctx,
   job: Job,
   packet: Packet,
-  opts: { submit: boolean; mode: Config["mode"]; headless?: boolean; keepOpen?: boolean; createAccount?: boolean; signIn?: boolean; /** The person chose this job: an answer that counts against them doesn't stop it. */ insist?: boolean },
+  opts: ApplyOptions,
 ): Promise<FormResult> {
-  // A handoff fills what it can on any site, since you finish and submit it yourself.
-  const assisted = opts.keepOpen && opts.headless === false && !opts.submit;
-  if (isWorkdayUrl(job.applyUrl)) {
-    const page = await ctx.browser.newPage(opts.headless);
-    try {
-      const seen = await openAdvert(page, job.applyUrl, ctx.cfg.browser.navigationTimeoutMs);
-      const closed = workdayClosed(seen);
-      if (closed && !(assisted && seen === "busy")) return closed;
-      if (closed) {
-        ctx.log("Workday wants to know a person is there. Pass its check in the browser window, and the form is filled in after that.");
-        if (!(await personPassed(page))) return closed;
-      }
-      return await processWorkday(ctx, page, job, packet, opts.submit ? "submit" : assisted ? "walk" : "check", opts.mode, { create: Boolean(opts.createAccount), signIn: opts.signIn !== false, insist: Boolean(opts.insist) });
-    } finally {
-      if (!opts.keepOpen) await page.close().catch(() => {});
-    }
-  }
-  if (!job.autoApplicable && !assisted) {
+  const onWorkday = isWorkdayUrl(job.applyUrl);
+  if (!onWorkday && !job.autoApplicable && !opts.handoff) {
     if (ctx.cfg.email?.send && applyByEmailAddress(job)) return emailApplication(ctx, job, packet, opts.submit);
     return { status: "needs_human", detail: `finish on ${new URL(job.applyUrl).host} (resumetron apply ${job.id.slice(0, 8)} --handoff fills what it can); your documents are in ${packet.dir}` };
   }
-  const page = await ctx.browser.newPage(opts.headless);
+  const page = await ctx.browser.newPage(opts.handoff ? false : undefined);
   try {
-    const fields = await openForm(ctx, page, job);
-    if (!fields) {
-      return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}; documents in ${packet.dir}` };
-    }
-    if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode);
-    const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, opts.mode));
-    writeFields(ctx, packet, resolutions);
-    const unresolved = resolutions.filter(needsHuman);
-    // Many sites take a file the moment it is chosen, so a form that isn't being sent gets none.
-    const upload = opts.submit || Boolean(assisted);
-    const failed = await fillForm(page, upload ? resolutions : resolutions.filter((r) => r.field.kind !== "file"));
-    if (upload && isBreezyUrl(job.applyUrl)) {
-      // Breezy turns the uploaded resume into guessed history entries: wait for it, delete them,
-      // and put back anything its parser wrote over.
-      const parse = await clearBreezyParse(page);
-      if (!parse.uploaded) {
-        await screenshotForm(page, packet);
-        return { status: "needs_human", detail: `the resume upload didn't finish on Breezy; documents in ${packet.dir}` };
-      }
-      failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
-    }
-    writeFields(ctx, packet, resolutions);
-    await screenshotForm(page, packet);
-
-    if (unresolved.length || failed.length) return { status: "needs_human", detail: needYou(unresolved, failed) };
-    if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${resolutions.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review` };
-
-    ctx.ledger.sending(job.id, packet.dir);
-    const sent = await submitForm(page);
-    await keepProof(page, packet, sent);
-    if (sent.outcome === "blocked") return { status: "needs_human", detail: sent.detail, stop: sent.stop };
-    return { status: sent.outcome, detail: sent.detail, stop: sent.stop };
+    const result = await (onWorkday ? workdayForm : hostedForm)(ctx, page, job, packet, opts);
+    return opts.handoff && !page.isClosed() && result.status !== "failed" ? await handOver(ctx, page, packet, result) : result;
   } finally {
-    if (!opts.keepOpen) await page.close().catch(() => {});
+    await page.close().catch(() => {});
   }
+}
+
+/** Leaves the filled-in form to the person, and notices when they send it. */
+async function handOver(ctx: Ctx, page: Page, packet: Packet, filled: FormResult): Promise<FormResult> {
+  ctx.log(filled.status === "ready" ? "  Filled in. Look it over and press Submit in the browser window." : `  ${filled.detail}\n  Finish the rest in the browser window and press Submit.`);
+  if (!(await sentByPerson(page))) return { status: "needs_human", detail: "opened for you to finish; no confirmation was seen" };
+  await keepProof(page, packet, { outcome: "submitted", detail: "" });
+  return { status: "submitted", detail: "sent by you" };
+}
+
+async function workdayForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
+  const seen = await openAdvert(page, job.applyUrl, ctx.cfg.browser.navigationTimeoutMs);
+  const closed = workdayClosed(seen);
+  if (closed && !(opts.handoff && seen === "busy")) return closed;
+  if (closed) {
+    ctx.log("Workday wants to know a person is there. Pass its check in the browser window, and the form is filled in after that.");
+    if (!(await personPassed(page))) return closed;
+  }
+  return await processWorkday(ctx, page, job, packet, opts.submit ? "submit" : opts.handoff ? "walk" : "check", opts.mode, { create: Boolean(opts.createAccount), signIn: opts.signIn !== false, insist: Boolean(opts.insist) });
+}
+
+async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
+  const fields = await openForm(ctx, page, job);
+  if (!fields) {
+    return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}; documents in ${packet.dir}` };
+  }
+  if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode);
+  const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, opts.mode));
+  writeFields(ctx, packet, resolutions);
+  const unresolved = resolutions.filter(needsHuman);
+  // Many sites take a file the moment it is chosen, so a form that isn't being sent gets none.
+  const upload = opts.submit || Boolean(opts.handoff);
+  const failed = await fillForm(page, upload ? resolutions : resolutions.filter((r) => r.field.kind !== "file"));
+  if (upload && isBreezyUrl(job.applyUrl)) {
+    // Breezy turns the uploaded resume into guessed history entries: wait for it, delete them,
+    // and put back anything its parser wrote over.
+    const parse = await clearBreezyParse(page);
+    if (!parse.uploaded) {
+      await screenshotForm(page, packet);
+      return { status: "needs_human", detail: `the resume upload didn't finish on Breezy; documents in ${packet.dir}` };
+    }
+    failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
+  }
+  writeFields(ctx, packet, resolutions);
+  await screenshotForm(page, packet);
+
+  if (unresolved.length || failed.length) return { status: "needs_human", detail: needYou(unresolved, failed) };
+  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${resolutions.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review` };
+
+  ctx.ledger.sending(job.id, packet.dir);
+  const sent = await submitForm(page);
+  await keepProof(page, packet, sent);
+  if (sent.outcome === "blocked") return { status: "needs_human", detail: sent.detail, stop: sent.stop };
+  return { status: sent.outcome, detail: sent.detail, stop: sent.stop };
 }
 
 /**

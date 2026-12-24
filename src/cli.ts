@@ -6,7 +6,7 @@ import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import { BrowserHost } from "./browser.ts";
-import { type ExclusionKind, Ledger, type Outcome, SENT, screenOf, employerForm } from "./ledger.ts";
+import { type ExclusionKind, Ledger, type JobRow, type Outcome, SENT, screenOf, employerForm } from "./ledger.ts";
 import { quantities } from "./guard.ts";
 import { importConnections, networkCompanies } from "./network.ts";
 import { draftFollowup, draftStories, draftThanks, dueFollowups, followupsFor, prepPack } from "./aftercare.ts";
@@ -14,7 +14,7 @@ import { buildReport, formatRates } from "./report.ts";
 import { SOURCES } from "./benchmarks.ts";
 import { liveMailbox, matchesWaiting, syncInbox } from "./email.ts";
 import { passOn, sendFollowup, threadsOf } from "./outreach.ts";
-import { packetIn } from "./packets.ts";
+import { type Packet, packetIn } from "./packets.ts";
 import { printApplication, printQueue, queueData } from "./views.ts";
 import { answerQuestion, openQuestions, releaseAnswered } from "./questions.ts";
 import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
@@ -571,7 +571,7 @@ program
     return withLedger(async (ledger) => {
       if (existsSync(w.pool)) await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
       if (!o.json) warnOfFailure(ledger);
-      if (o.json) return log(JSON.stringify(queueData(ledger), null, 2));
+      if (o.json) return log(JSON.stringify(queueData(ledger, cfg, loadGoal(w).breadth), null, 2));
       printQueue(ledger, cfg, loadGoal(w).breadth);
     }, w);
   });
@@ -582,11 +582,18 @@ program
   .description("details and filled-in answers for one application")
   .action((id: string) => withLedger((ledger) => printApplication(ledger, id)));
 
+/** One application in a visible window for the person to finish. One they don't send stays as it was. */
+async function handOff(ctx: Ctx, row: JobRow, job: Job, packet: Packet, createAccount?: boolean): Promise<string> {
+  const result = await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode, handoff: true, createAccount });
+  if (result.status !== "needs_human" && result.status !== "ready") ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, packet_dir: packet.dir });
+  return result.status;
+}
+
 program
   .command("apply").helpGroup("Every day:")
   .argument("<id>")
   .description("submit an application you've reviewed")
-  .option("--handoff", "open a visible browser with everything filled in; you finish and click submit")
+  .option("--handoff", "open it in a visible browser, filled in as far as possible; you finish and press Submit")
   .option("--force", "submit even though it may already have gone out (status submitted or unconfirmed)")
   .option("--create-account", "on a Workday site, register an account for you if signing in fails (uses the password in RESUMETRON_WORKDAY_PASSWORD)")
   .action(async (id: string, o) =>
@@ -609,26 +616,44 @@ program
       }
       const packet = (row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name)) || (await preparePacket(ctx, job, ctx.cfg.mode));
       if (o.handoff) {
-        const filled = await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode, headless: false, keepOpen: true, createAccount: o.createAccount });
-        if (filled.status !== "ready") log(filled.detail);
-        if (!process.stdin.isTTY) {
-          // Run by an assistant: nobody can type an answer here. The window stays open until it is closed.
-          ctx.ledger.setStatus(row.id, "needs_human", { reason: "opened for you to finish", packet_dir: packet.dir });
-          log(`The form is open in a browser window, filled in as far as possible. When it's sent, run: resumetron outcome ${row.id.slice(0, 8)} submitted`);
-          return ctx.browser.closed();
-        }
-        const rl = createInterface({ input: process.stdin, output: process.stdout });
-        const answer = await rl.question("Finish in the browser window. Did you submit it? (y/n) ");
-        rl.close();
-        const done = /^y/i.test(answer.trim());
-        ctx.ledger.setStatus(row.id, done ? "submitted" : "needs_human", { reason: done ? "submitted by you" : "handoff not completed", packet_dir: packet.dir });
-        log(done ? "Recorded as submitted." : "Left in your queue.");
-        return;
+        const result = await handOff(ctx, row, job, packet, o.createAccount);
+        return log(result === "submitted" ? "Sent, and recorded." : `Left in your queue. If you did send it, run: resumetron outcome ${row.id.slice(0, 8)} submitted`);
       }
       const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount, insist: true });
       ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
       log(`${result.status}: ${result.detail}`);
     })),
+  );
+
+program
+  .command("finish").helpGroup("Every day:")
+  .description("send the applications that only need a person: each opens filled in, you pass the site's check and press Submit")
+  .action(() =>
+    withCtx(async (ctx) => {
+      const waiting = matchesWaiting(ctx.ledger, ctx.cfg, ctx.goal.breadth).person;
+      if (!waiting.length) return log("Nothing is waiting on a human check.");
+      log(`${waiting.length} application(s) need a person for a moment. Each opens filled in: pass the site's check, look it over and press Submit. Close a window to skip that one; press Ctrl+C here to stop.`);
+      let sent = 0;
+      for (const [i, row] of waiting.entries()) {
+        log(`\n${i + 1} of ${waiting.length}: ${row.company} | ${row.title}`);
+        try {
+          const job = ctx.ledger.job(row);
+          const live = await checkLiveness(job);
+          if (live.state === "closed") {
+            ctx.ledger.setStatus(row.id, "rejected", { reason: `closed: ${live.detail}` });
+            log(`  closed: ${live.detail}`);
+            continue;
+          }
+          const packet = (row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name)) || (await preparePacket(ctx, job, ctx.cfg.mode));
+          const result = await handOff(ctx, row, job, packet);
+          if (result === "submitted") sent++;
+          log(result === "submitted" ? "  Sent, and recorded." : `  Skipped. If you did send it: resumetron outcome ${row.id.slice(0, 8)} submitted`);
+        } catch (e) {
+          log(`  ${errorMessage(e)}`);
+        }
+      }
+      log(`\n${sent} sent.`);
+    }),
   );
 
 program
@@ -831,7 +856,7 @@ program
       log(`Quota today: ${ledger.usedToday()}/${cfg.quota.maxPerDay} applications`);
       if (existsSync(w.goal)) log(`Ready to go out on the next runs: ${matchesWaiting(ledger, cfg, loadGoal(w).breadth).queued.length}`);
       const paused = ledger.meta("workdayPausedUntil") ?? "";
-      if (paused > new Date().toISOString()) log(`Workday asked for a human check, so its jobs wait until ${new Date(paused).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}. To do one now, pass the check yourself: resumetron apply <id> --handoff`);
+      if (paused > new Date().toISOString()) log(`Workday asked for a human check, so its jobs wait until ${new Date(paused).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}. To send them now, pass the check yourself: resumetron finish`);
       log(`Jobs: ${Object.entries(ledger.counts()).map(([k, v]) => `${k} ${v}`).join(", ") || "none yet"}`);
       log(`Campaign: ${ledger.queries("active").length} active searches, ${ledger.boards("active").length} company boards, ${ledger.exclusions().length} exclusions`);
       log(`Disk: ledger ${formatBytes(dirSize(w.ledger) + dirSize(`${w.ledger}-wal`))}, packets ${formatBytes(dirSize(w.applications))}, logs ${formatBytes(dirSize(join(w.root, "logs")))}`);

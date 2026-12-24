@@ -29,6 +29,7 @@ npm install -g https://github.com/gavinlorenzo/resumetron-9000/releases/latest/d
 resumetron init resume.pdf      # finds your AI provider, reads your resume, asks what you want
 resumetron run --dry-run        # a full pass that sends nothing
 resumetron queue                # what it found and what needs you
+resumetron finish               # send the ones whose site wants to see a person, one after another
 ```
 
 <details>

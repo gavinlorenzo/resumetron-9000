@@ -198,12 +198,26 @@ export const canSend = (job: Job, cfg: Pick<Config, "email" | "workday">) =>
 /** Nearly every employer on Workday wants an account there, so those jobs need a password and your permission to register. */
 export const workdayReady = (cfg: Pick<Config, "workday">) => cfg.workday.createAccounts && Boolean(process.env[cfg.workday.passwordEnv]);
 
-/** Screened matches waiting their turn, best fit first, split by who can send the application. */
-export function matchesWaiting(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]): { queued: JobRow[]; held: number; yours: JobRow[] } {
+/** Workday asked for a person lately, so its jobs wait. */
+export const resting = (ledger: Ledger, url: string) => isWorkdayUrl(url) && (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString();
+
+/**
+ * Applications waiting to go out, best fit first: `queued` go by themselves, `person` need someone
+ * to pass the site's human check, `held` are past the monthly limit for their employer, and `yours`
+ * have no form Resumetron can fill in.
+ */
+export function matchesWaiting(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]): { queued: JobRow[]; person: JobRow[]; held: number; yours: JobRow[] } {
   const rows = ledger.screened(breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit);
   const sendable = rows.filter((r) => canSend(ledger.job(r), cfg));
-  const queued = ledger.underCompanyLimit(sendable, cfg.quota.maxPerCompanyPer30Days);
-  return { queued, held: sendable.length - queued.length, yours: rows.filter((r) => !canSend(ledger.job(r), cfg)) };
+  const allowed = ledger.underCompanyLimit(sendable, cfg.quota.maxPerCompanyPer30Days);
+  const waits = (r: JobRow) => resting(ledger, ledger.job(r).applyUrl);
+  const stopped = ledger.byStatus("needs_human").filter((r) => r.stop === "human_check");
+  return {
+    queued: allowed.filter((r) => !waits(r)),
+    person: [...allowed.filter(waits), ...stopped].sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)),
+    held: sendable.length - allowed.length,
+    yours: rows.filter((r) => !canSend(ledger.job(r), cfg)),
+  };
 }
 
 // ---------------- reading replies ----------------

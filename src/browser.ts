@@ -19,7 +19,6 @@ interface BrowserOptions {
 /** One shared browser for rendering PDFs and filling application forms. */
 export class BrowserHost {
   private browser?: Browser;
-  private visible?: Browser;
   private opts: BrowserOptions;
 
   constructor(opts: BrowserOptions) {
@@ -29,7 +28,7 @@ export class BrowserHost {
   async newPage(headless = this.opts.headless): Promise<Page> {
     if (!headless) {
       // Handoff windows get their own visible browser.
-      const b = (this.visible = await this.launch(false));
+      const b = await this.launch(false);
       const page = await b.newPage();
       page.on("close", () => void b.close());
       return page;
@@ -125,12 +124,6 @@ export class BrowserHost {
     } finally {
       await page.close();
     }
-  }
-
-  /** Resolves when the person closes the browser window. */
-  async closed(): Promise<void> {
-    const b = this.visible;
-    if (b?.isConnected()) await new Promise((done) => b.on("disconnected", done));
   }
 
   async close(): Promise<void> {

@@ -1,6 +1,7 @@
 import type { Locator, Page, Request } from "playwright";
 import { comboOptions } from "./extract.ts";
 import type { Stop } from "../ledger.ts";
+import { normalize } from "../util.ts";
 import { matchOption, type Resolution } from "./resolve.ts";
 
 const el = (page: Page, id: string) => page.locator(`[data-rt-id="${id}"]`);
@@ -108,7 +109,7 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           break;
         }
         case "prompt":
-          if (!(await pickPrompt(page, f.rtId, String(r.value)))) throw new Error("no matching option");
+          r.value = await pickPrompt(page, f.rtId, String(r.value), f.label);
           break;
         default:
           await loc.fill(String(r.value));
@@ -174,32 +175,55 @@ function watchUploads(page: Page) {
   };
 }
 
+/** Other names for "an online job board" in an employer's own list of sources, tried in order. */
+const HEARD = /how did you (hear|find|learn)|where did you (hear|find|see)|\bsource\b/i;
+const HEARD_SEARCHES = ["Job Board", "Website", "Other"];
+const HEARD_OPTION = /^(other )?(online |internet )?(job ?(board|site)s?|((company|corporate|our|career|careers) )*(web ?site|web site|career site|careers page))( other)?$/;
+
 /**
  * Workday's search-and-pick prompts: type the answer, press Enter, and choose the offered option
- * that matches it (one level of nesting, e.g. "Job Board" > "LinkedIn"). False if nothing matches.
+ * that matches it (one level of nesting, e.g. "Job Board" > "LinkedIn"). A search with a single
+ * result picks it by itself, so what ended up chosen is always checked. Returns it, or throws when nothing matches.
  */
-async function pickPrompt(page: Page, rtId: string, value: string): Promise<boolean> {
+async function pickPrompt(page: Page, rtId: string, value: string, label: string): Promise<string> {
   const loc = el(page, rtId);
   const wrapper = loc.locator('xpath=ancestor::*[starts-with(@data-automation-id, "formField-")][1]');
-  const chosen = async () => ((await wrapper.locator('[data-automation-id="selectedItemList"]').innerText({ timeout: 1000 }).catch(() => "")) ?? "").trim().length > 0;
-  await loc.click();
-  await loc.fill(value.slice(0, 40));
-  await page.keyboard.press("Enter");
-  await page.waitForTimeout(1500);
-  for (let level = 0; level < 2; level++) {
-    const options = page.locator('[data-automation-id="promptOption"], [data-automation-id="promptLeafNode"]').filter({ visible: true });
-    const texts = (await options.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
-    const pick = matchOption(value, texts);
-    if (!pick) break;
-    await options.nth(texts.indexOf(pick)).click();
-    await page.waitForTimeout(1200);
-    if (await chosen()) {
-      await page.keyboard.press("Escape").catch(() => {});
-      return true;
+  const chosen = async () => (await wrapper.locator('[data-automation-id="selectedItemList"]').innerText({ timeout: 1000 }).catch(() => "")).replace(/\s+/g, " ").trim();
+  const heard = HEARD.test(label);
+  const match = (texts: string[]) => matchOption(value, texts) ?? (heard ? texts.find((t) => HEARD_OPTION.test(normalize(t))) : undefined);
+  const close = async () => {
+    await page.keyboard.press("Escape").catch(() => {});
+    await page.locator("h2, h3").first().click({ timeout: 2000 }).catch(() => {}); // an open list swallows the next field's click
+    await page.waitForTimeout(400);
+  };
+  /** What is chosen, when it's right. A wrong pick is taken out again. */
+  const settled = async () => {
+    const now = await chosen();
+    if (!now || match([now])) return now;
+    await wrapper.locator('[data-automation-id="DELETE_charm"]').first().click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    return "";
+  };
+  const already = await settled();
+  if (already) return already;
+  for (const search of heard ? [value, ...HEARD_SEARCHES] : [value]) {
+    await loc.click({ timeout: 5000 });
+    await loc.fill(search.slice(0, 40));
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1500);
+    for (let level = 0; level < 2 && !(await chosen()); level++) {
+      const options = page.locator('[data-automation-id="promptOption"], [data-automation-id="promptLeafNode"]').filter({ visible: true });
+      const texts = (await options.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+      const pick = match(texts);
+      if (!pick) break;
+      await options.nth(texts.indexOf(pick)).click({ timeout: 5000 });
+      await page.waitForTimeout(1200);
     }
+    const done = await settled();
+    await close();
+    if (done) return done;
   }
-  await page.keyboard.press("Escape").catch(() => {});
-  return chosen();
+  throw new Error("no matching option");
 }
 
 export interface Sent {
@@ -279,6 +303,23 @@ export async function submitForm(page: Page): Promise<Sent> {
   } finally {
     page.off("request", watch);
   }
+}
+
+/** Waits while a person finishes a form themselves. True once the page confirms it was sent, false when they close the window. */
+export async function sentByPerson(page: Page): Promise<boolean> {
+  const before = await pageState(page);
+  while (!page.isClosed()) {
+    await page.waitForTimeout(1000).catch(() => {});
+    if (await confirms(page, before)) return true;
+  }
+  return false;
+}
+
+/** A posting may thank you for your interest before anything is sent, so only words that are new count. */
+async function confirms(page: Page, before: PageState): Promise<boolean> {
+  const now = await pageState(page);
+  const news = [...now.lines].filter((l) => !before.lines.has(l)).join("\n");
+  return CONFIRM.test(news) || (now.url !== before.url && CONFIRM_URL.test(new URL(now.url).pathname));
 }
 
 /** After a submit click: what the page says happened. Reads up to three times as it settles. */

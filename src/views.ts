@@ -16,13 +16,15 @@ const log = (s: string) => console.log(s);
 const droppedByAnswers = (ledger: Ledger) => ledger.byStatus("skipped").filter((r) => r.stop === "ruled_out");
 
 /** The queue for an assistant to read: every question in full. */
-export function queueData(ledger: Ledger) {
+export function queueData(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]) {
+  const { person } = matchesWaiting(ledger, cfg, breadth);
   const brief = (r: JobRow) => ({ id: r.id.slice(0, 8), company: r.company, title: r.title, fit: r.fit, reason: r.reason, url: r.url });
   return {
     lastRunFailed: ledger.meta("lastFailure") || undefined,
     questions: openQuestions(ledger),
     ready: ledger.byStatus("ready").map(brief),
-    stopped: ledger.byStatus("needs_human").map(brief),
+    waitingForHumanCheck: person.map(brief),
+    stopped: ledger.byStatus("needs_human").filter((r) => r.stop !== "human_check").map(brief),
     droppedByAnswers: droppedByAnswers(ledger).map(brief),
   };
 }
@@ -37,15 +39,17 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
   };
   const questions = openQuestions(ledger);
   const asked = new Set(questions.flatMap((q) => q.jobs.map((j) => j.id)));
-  const { queued, held, yours } = matchesWaiting(ledger, cfg, breadth);
+  const { queued, person, held, yours } = matchesWaiting(ledger, cfg, breadth);
   section(
     `Questions only you can answer (resumetron answer)`,
     questions.map((q) => `  ${q.id}  ${q.label.slice(0, 110)}${q.options.length ? `  [${q.options.slice(0, 6).join(" / ")}]` : ""}  (${q.jobs.length} application${q.jobs.length > 1 ? "s" : ""})`),
   );
   section("Ready for your approval (resumetron apply <id>)", ledger.byStatus("ready").map(line));
+  section("Waiting for a person to pass the site's check (resumetron finish opens each one, filled in)", person.map(line));
+  const listed = new Set([...asked, ...person.map((r) => r.id)]);
   section(
     "Stopped on something else (resumetron apply <id> --handoff opens it, filled in)",
-    ledger.byStatus("needs_human").filter((r) => !asked.has(r.id)).map((r) => `${line(r)}\n            ${(r.reason ?? "").slice(0, 160)}`),
+    ledger.byStatus("needs_human").filter((r) => !listed.has(r.id)).map((r) => `${line(r)}\n            ${(r.reason ?? "").slice(0, 160)}`),
   );
   section(
     "Dropped because of your answers (resumetron apply <id> applies anyway)",

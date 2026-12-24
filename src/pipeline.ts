@@ -5,7 +5,7 @@ import { addAlerts, type CampaignCtx, FROM_INDEX, applyPlan, discoverBoards, gat
 import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
-import { canSend, syncInbox } from "./email.ts";
+import { canSend, resting, syncInbox } from "./email.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { checkGates } from "./gates.ts";
@@ -55,8 +55,6 @@ class Outage extends Error {
   }
 }
 
-/** Workday asked for a person lately, so its jobs wait. */
-const resting = (ledger: Ledger, url: string) => isWorkdayUrl(url) && (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString();
 
 type Candidate = { row: JobRow; job: Job; standard?: Standard };
 

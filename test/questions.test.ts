@@ -222,6 +222,38 @@ test("a pay box with a period beside it gets the number and the period that goes
   await page.close();
 });
 
+test("a Workday search box ends with a right choice or none, and doesn't block the next field", async () => {
+  const page = await browser.newPage();
+  const box = (id: string, label: string) => `<div data-automation-id="formField-${id}"><label for="${id}">${label}</label><div data-automation-id="multiSelectContainer"><input id="${id}" data-uxi-widget-type="selectinput" required><div data-automation-id="selectedItemList"></div></div></div>`;
+  await page.setContent(`<h2>My Information</h2>${box("source", "How Did You Hear About Us?*")}${box("school", "School*")}<script>
+    const picks = { Website: ["Other - Website"], "Online job board": ["Other - College"], Ohio: ["Ohio Tech"] };
+    for (const input of document.querySelectorAll("input")) input.onkeydown = (e) => {
+      if (e.key !== "Enter") return;
+      const list = input.parentElement.querySelector("[data-automation-id=selectedItemList]");
+      const only = picks[input.value];
+      list.innerHTML = only ? '<span>' + only[0] + '</span><i data-automation-id="DELETE_charm" style="display:inline-block;width:9px;height:9px"></i>' : "";
+      if (only) { input.value = ""; list.querySelector("i").onclick = () => (list.innerHTML = ""); }
+    };</script>`);
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.map((f) => f.kind), ["prompt", "prompt"]);
+  const answers = [{ field: fields[0], status: "fill" as const, value: "Online job board", source: "bank" as const }, { field: fields[1], status: "fill" as const, value: "Ohio", source: "bank" as const }];
+  assert.deepEqual(await fillForm(page, answers), []);
+  assert.match(answers[0].value, /^Other - Website/);
+  assert.match(answers[1].value, /^Ohio Tech/);
+  await page.close();
+});
+
+test("an application a person finishes is recorded when the page confirms it", async () => {
+  const { sentByPerson } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  await page.setContent("<p>Thank you for your interest in Acme</p><form><button>Submit</button></form>");
+  await page.evaluate(() => void setTimeout(() => (document.body.innerHTML = "<h1>Application submitted</h1>"), 1500));
+  assert.equal(await sentByPerson(page), true);
+  await page.setContent("<p>Thank you for your interest in Acme</p>");
+  setTimeout(() => void page.close(), 2500);
+  assert.equal(await sentByPerson(page), false, "closing the window sends nothing");
+});
+
 test("a handoff waits while the person passes Workday's security check", async () => {
   const { personPassed } = await import("../src/forms/workday.ts");
   const page = await browser.newPage();
