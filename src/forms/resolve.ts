@@ -71,7 +71,7 @@ const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["(primary |personal |contact |preferred )?e ?mail( address| id)?", EMAIL],
   ["country phone code|phone country code|country code", (p) => p.contact.country],
   ["(primary |personal |contact |preferred |best |home )?(phone|telephone|mobile|cell|cell phone|mobile phone|contact)( phone)? number|(primary |personal |home )?(phone|telephone|mobile|mobile phone|cell phone)", PHONE],
-  ["(link to |url (of|to|for) )?linked ?in( profile)?( url| link| address| page)?", linkTo(/linkedin/i)],
+  ["(link to |url (of|to|for) )?linked ?in(( or)? (profile|url|link|address|page|account))*", linkTo(/linkedin/i)],
   ["(link to |url (of|to|for) )?github( profile)?( url| link| address| page)?", linkTo(/github/i)],
   ["(online )?portfolio( or website| website)?( url| link)?|(personal )?(website|site)( or portfolio)?( url| link)?|other (website|link)s?( url)?", (p) => p.contact.links.find((l) => !/linkedin/i.test(l))],
   // The most recent role (pools list newest first) and school.

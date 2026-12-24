@@ -258,7 +258,7 @@ export class Ledger {
 
   /** Brings a workspace from an older version up to date, once. */
   private upgrade(): void {
-    const VERSION = 5;
+    const VERSION = 6;
     if ((this.db.prepare("PRAGMA user_version").get() as any).user_version >= VERSION) return;
     for (const [table, col] of [
       ["jobs", "origin TEXT"], ["jobs", "updated_at TEXT"], ["jobs", "track_id INTEGER"], ["jobs", "outcome TEXT"],
@@ -322,6 +322,8 @@ export class Ledger {
       this.db.prepare("DELETE FROM probes WHERE company = ?").run(companyKey(b.company));
       this.db.prepare("DELETE FROM jobs WHERE company = ? AND source = ? AND status IN ('discovered', 'matched', 'ready', 'needs_human', 'rejected')").run(b.company, b.ats);
     }
+    // Mail from employers whose address shortens their name was once passed over. The inbox is read again from the first application.
+    this.db.exec("DELETE FROM meta WHERE key = 'imapUid'");
     // Older workspaces logged one row per model call; fold them into daily totals.
     if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'usage'").get()) {
       this.db.exec(`

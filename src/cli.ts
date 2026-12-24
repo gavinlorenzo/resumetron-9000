@@ -162,7 +162,7 @@ program
     const provider = findProvider();
     initWorkspace(w, provider);
     log(`Your job search lives in ${w.root}`);
-    log(provider ? `Using ${provider.name}.` : `No AI provider found. Install Claude Code or set ANTHROPIC_API_KEY or OPENAI_API_KEY, then run this again. Any other provider goes in ${w.config}.`);
+    log(provider ? `Found ${provider.name}. ${w.config} says which AI is used.` : `No AI provider found. Install Claude Code or set ANTHROPIC_API_KEY or OPENAI_API_KEY, then run this again. Any other provider goes in ${w.config}.`);
     if (!provider) return;
     if (files.length) await importFiles(w, files);
     if (!existsSync(w.pool)) return log("\nNext: resumetron init <your resume>");
@@ -888,7 +888,7 @@ sched
     if (problems) log(`\nA scheduled run can't see everything it needs yet:\n${problems}\nIf one of these works in your terminal, set it up in your shell's profile too (~/.zshrc or ~/.bashrc). Then run this again.`);
   });
 sched.command("remove").action(() => {
-  removeSchedule();
+  removeSchedule(program.opts().home);
   log("Schedule removed.");
 });
 

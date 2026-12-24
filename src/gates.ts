@@ -29,7 +29,7 @@ function clauses(text: string): string[] {
 
 const EEO = /regardless of|without regard to|equal (employment )?opportunity|protected (veteran|class)|national origin|discriminat/i;
 const NEGATED = /\b(no|not|without|n't|never|nor|isn't|aren't|optional)\b/i;
-const SOFT = /\b(prefer(red|ably)?|nice to have|a plus|bonus|ideally|desired|desirable|helpful|advantage)\b/i;
+const SOFT = /\b(prefer(red|ably)?|nice to have|a plus|bonus|ideally|desired|desirable|helpful|advantage(ous)?|beneficial|a benefit|welcomed?|encouraged|an asset|valued|appreciated)\b/i;
 
 /** First clause matching `re` that isn't negated (when `neg`) or EEO boilerplate. */
 function find(cls: string[], re: RegExp, opts: { neg?: boolean; soft?: boolean } = {}): string | null {
@@ -97,15 +97,18 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
     hits.push({ hit: { gate: "clearance", quote: clearance, detail: obtainable ? "must be able to obtain a security clearance" : "requires an active security clearance" }, conflict });
   }
 
-  const yearClauses = cls.map((c) => ({ c, m: c.match(YEARS) })).filter((x) => x.m && REQUIRED.test(x.c) && !SOFT.test(x.c) && !EEO.test(x.c));
-  // Labor-certification postings list alternative paths ("a Master's and 3 years, or in the
-  // alternative a Bachelor's and 5"); the easiest path is the real minimum.
-  const alternatives = /\bin the alternative\b|\balternatively\b/i.test(job.description);
-  const years = alternatives ? yearClauses.sort((a, b) => Number(a.m![1]) - Number(b.m![1]))[0] : yearClauses[0];
+  const OURS = /\bcombined\b|\b(our|the) (team|company|firm|staff|founders?|organization)\b|\bwe (have|bring|offer)\b/i;
+  const yearClauses = cls.map((c) => ({ c, m: c.match(YEARS) })).filter((x) => x.m && REQUIRED.test(x.c) && !SOFT.test(x.c) && !EEO.test(x.c) && !OURS.test(x.c));
+  // Postings list several paths ("a Bachelor's and 5 years, or a Master's and 2") and years for single
+  // skills. Only the easiest one can turn someone away; the rest are for the model to weigh.
+  const least = Math.min(...cls.flatMap((c) => (OURS.test(c) ? [] : [c.match(YEARS)].flatMap((m) => (m ? [Number(m[1])] : [])))));
+  const years = yearClauses[0];
   if (years?.m) {
     const need = Number(years.m[1]);
+    const orDegree = /\bor\b/i.test(years.c) && DEGREE.some(([re]) => re.test(years.c)); // "a bachelor's degree or 4 years of experience"
+    const have = el.yearsExperience;
     // Postings overstate years; two short is still worth a try, three short isn't.
-    const conflict = el.yearsExperience === null ? null : need >= el.yearsExperience + 3;
+    const conflict = have === null || (need >= have + 3 && (orDegree || least < have + 3)) ? null : need >= have + 3;
     if (need >= 2) hits.push({ hit: { gate: "years", quote: years.c.slice(0, 240), detail: `asks for ${need}+ years of experience` }, conflict });
   }
 

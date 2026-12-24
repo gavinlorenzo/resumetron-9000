@@ -174,7 +174,7 @@ function renderSummary(s) {
   document.getElementById("tiles").replaceChildren(...tiles.map(([v, l]) => h("div", { class: "tile" }, h("b", {}, v), h("span", {}, l))));
   const pct = Math.min(100, Math.round((100 * s.quota.today) / Math.max(1, s.quota.maxPerDay)));
   document.getElementById("quota").replaceChildren(
-    "Applications in the last 24 hours: " + s.quota.today + " of " + s.quota.maxPerDay + " a day",
+    "Applications sent or prepared in the last 24 hours: " + s.quota.today + " of " + s.quota.maxPerDay + " a day",
     h("div", { class: "bar" }, h("i", { style: "width:" + pct + "%" })),
   );
 }

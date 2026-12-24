@@ -29,6 +29,8 @@ interface Cache {
   at: string;
   /** The places the openings were filtered for: a changed goal downloads again. */
   key: string;
+  /** The goal the titles were read for: with other target roles, every title is read again. */
+  aim?: string;
   openings: Opening[];
   /** Openings whose titles have been read, so each is considered once. */
   read: string[];
@@ -118,19 +120,22 @@ export class Directory {
   private async load(): Promise<Cache> {
     if (this.cache) return this.cache;
     const { goal, home, log } = this.opts;
-    const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, goal.eligibility.yearsExperience, goal.summary, goal.targetRoles, home.country, home.state, this.opts.workday]));
+    const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, goal.eligibility.yearsExperience, home.country, home.state, this.opts.workday]));
+    const aim = shortHash(JSON.stringify(goal.targetRoles));
     let old: Cache | undefined;
     if (existsSync(this.path)) {
       try {
         old = JSON.parse(gunzipSync(readFileSync(this.path)).toString("utf8"));
       } catch {} // a damaged cache is downloaded again
     }
+    if (old && (old.aim ?? aim) !== aim) Object.assign(old, { read: [], wanted: [] });
+    if (old) old.aim = aim;
     if (old && old.key === key && Date.now() - Date.parse(old.at) < 20 * 3_600_000) return (this.cache = old);
     try {
       const { openings, onWorkday, elsewhere } = await this.download();
       const live = new Set(openings.map((o) => shortHash(o[3])));
-      const known = old?.key === key ? old : undefined; // a changed goal looks at every title again
-      this.cache = { at: new Date().toISOString(), key, openings, onWorkday, elsewhere, read: (known?.read ?? []).filter((id) => live.has(id)), wanted: (known?.wanted ?? []).filter((o) => live.has(shortHash(o[3]))) };
+      const known = old; // another town adds openings, and only those are new
+      this.cache = { at: new Date().toISOString(), key, aim, openings, onWorkday, elsewhere, read: (known?.read ?? []).filter((id) => live.has(id)), wanted: (known?.wanted ?? []).filter((o) => live.has(shortHash(o[3]))) };
       this.save(this.cache);
       log(`  job index: ${openings.length.toLocaleString("en-US")} openings you could apply to, from employers' own boards`);
     } catch (e) {

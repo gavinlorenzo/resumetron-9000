@@ -55,6 +55,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
     questionKey(f.label) === questionKey(q.label) ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill" as const, source: "saved" as const, value: answer } : f,
   );
   writeFieldsFile(row.packet_dir, data);
+  if (row.status === "needs_human" && !data.fields.some(isOpen)) ledger.setStatus(row.id, "matched", { reason: "its questions are answered now" });
 }
 
 /**

@@ -1,8 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { shortHash } from "./util.ts";
 
-const TASK = "Resumetron9000";
 const MARK = "# resumetron-9000";
+/** Each workspace outside the usual place has a schedule of its own. */
+const taskName = (home?: string) => `Resumetron9000${home ? `-${shortHash(resolve(home)).slice(0, 6)}` : ""}`;
+const homeFlag = (home?: string) => (home ? ` --home "${resolve(home)}"` : "");
+const isOurs = (cronLine: string, home?: string) => cronLine.includes(MARK) && (home ? cronLine.includes(homeFlag(home)) : !cronLine.includes(" --home "));
 
 interface ScheduleSpec {
   /** Run every N hours, or once a day at `at`. */
@@ -15,8 +19,7 @@ interface ScheduleSpec {
 function runCommand(spec: ScheduleSpec, command = "run"): string {
   const cli = resolve(process.argv[1]);
   const flags = cli.endsWith(".ts") ? "--disable-warning=ExperimentalWarning " : "";
-  const home = spec.home ? ` --home "${resolve(spec.home)}"` : "";
-  return `"${process.execPath}" ${flags}"${cli}" ${command}${home}`;
+  return `"${process.execPath}" ${flags}"${cli}" ${command}${homeFlag(spec.home)}`;
 }
 
 /**
@@ -41,7 +44,7 @@ export function describeSchedule(spec: ScheduleSpec): string {
   const cmd = runCommand(spec);
   if (process.platform === "win32") {
     const when = spec.everyHours ? `/SC HOURLY /MO ${spec.everyHours}` : `/SC DAILY /ST ${spec.at ?? "09:00"}`;
-    return `schtasks /Create /F /TN ${TASK} ${when} /TR "${windowless(cmd).replace(/"/g, '\\"')}"`;
+    return `schtasks /Create /F /TN ${taskName(spec.home)} ${when} /TR "${windowless(cmd).replace(/"/g, '\\"')}"`;
   }
   const [h, m] = (spec.at ?? "09:00").split(":");
   const cron = spec.everyHours ? `0 */${spec.everyHours} * * *` : `${Number(m)} ${Number(h)} * * *`;
@@ -54,21 +57,33 @@ export function installSchedule(spec: ScheduleSpec): string {
   if (process.platform === "win32") {
     const cmd = runCommand(spec);
     const when = spec.everyHours ? ["/SC", "HOURLY", "/MO", String(spec.everyHours)] : ["/SC", "DAILY", "/ST", spec.at ?? "09:00"];
-    execFileSync("schtasks", ["/Create", "/F", "/TN", TASK, ...when, "/TR", windowless(cmd)], { stdio: "pipe" });
+    dropShared(spec.home);
+    execFileSync("schtasks", ["/Create", "/F", "/TN", taskName(spec.home), ...when, "/TR", windowless(cmd)], { stdio: "pipe" });
     return line;
   }
-  const current = cronLines().filter((l) => !l.includes(MARK));
+  const current = cronLines().filter((l) => !isOurs(l, spec.home));
   execFileSync("crontab", ["-"], { input: [...current, line, ""].join("\n") });
   return line;
 }
 
-export function removeSchedule(): void {
+export function removeSchedule(home?: string): void {
   if (process.platform === "win32") {
-    execFileSync("schtasks", ["/Delete", "/F", "/TN", TASK], { stdio: "pipe" });
+    dropShared(home);
+    try {
+      execFileSync("schtasks", ["/Delete", "/F", "/TN", taskName(home)], { stdio: "pipe" });
+    } catch {} // there was none
     return;
   }
-  const kept = cronLines().filter((l) => !l.includes(MARK));
+  const kept = cronLines().filter((l) => !isOurs(l, home));
   execFileSync("crontab", ["-"], { input: [...kept, ""].join("\n") });
+}
+
+/** Every workspace used to share one task name. The shared task goes when it is this workspace's. */
+function dropShared(home?: string): void {
+  if (!home) return;
+  try {
+    if (execFileSync("schtasks", ["/Query", "/TN", taskName(), "/XML"], { encoding: "utf8", stdio: "pipe" }).includes(resolve(home))) execFileSync("schtasks", ["/Delete", "/F", "/TN", taskName()], { stdio: "pipe" });
+  } catch {} // no such task
 }
 
 function cronLines(): string[] {

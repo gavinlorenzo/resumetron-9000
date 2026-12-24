@@ -111,3 +111,28 @@ test("a rejection after an interview is passed on, and the interview still count
   assert.equal(r.replies[0].kind, "rejected");
   assert.equal(ledger.get("j1")!.outcome, "interview");
 });
+
+test("an invitation is found however the employer signs it", async () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  const sent = (id: string, company: string, title: string) => {
+    ledger.addJobs([{ id, source: "t", company, title, location: "", remote: false, url: id, applyUrl: id, description: "", autoApplicable: true } as Job], "q:1");
+    ledger.setStatus(id, "submitted", { force: true });
+  };
+  sent("j1", "Acme Robotics", "Clerk");
+  sent("j2", "Prairie Civic Alliance", "Program Coordinator");
+  sent("j3", "National League of Cities", "Intern");
+  const mail = (uid: number, from: string, subject: string, text = "We'd like to schedule an interview."): InboundMessage => ({ uid, messageId: `<${uid}>`, inReplyTo: [], from, subject, date: "", text });
+  const box = fakeMailbox([
+    mail(1, "jane@acmerobotics.com", "Phone screen next Tuesday?"),
+    mail(2, "sam@prairiecivic.org", "Interview invitation: Program Coordinator"),
+    mail(3, "hr@nlc.org", "Hello from the hiring team"),
+    mail(4, "pat@staffing.example", "Interview invitation"),
+    mail(5, "alerts@indeed.com", "Interview tips for you"),
+    mail(6, "friend@gmail.com", "Lunch?"),
+  ]);
+  const llm = { complete: async () => ({ text: `{"kind":"interview"}`, usage: { input: 1, output: 1, cached: 0 } }) };
+  const r = await syncInbox(box, ledger, { llm, limit: 50, log: () => {} });
+  assert.deepEqual(r.replies.map((x) => x.jobId), ["j1", "j2", "j3", undefined], "one that names no job still reaches the person");
+  assert.deepEqual(box.bodiesFetched, [1, 2, 3, 4]);
+});

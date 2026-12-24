@@ -153,7 +153,9 @@ export function initWorkspace(ws: Workspace, provider = findProvider()): string[
     [ws.answers, DEFAULT_ANSWERS],
     [ws.coverTemplate, DEFAULT_COVER],
   ] as const) {
-    if (!existsSync(path)) {
+    // Written before any AI provider was found, and not changed since: it takes the one there is now.
+    const waiting = path === ws.config && provider && existsSync(path) && readFileSync(path, "utf8") === starterConfig(undefined);
+    if (!existsSync(path) || waiting) {
       writeFileSync(path, body);
       created.push(path);
     }

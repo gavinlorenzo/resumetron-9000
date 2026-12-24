@@ -67,10 +67,15 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
     `Employers on their resume: ${orgs.join("; ") || "none given"}.`,
     ...(schools.length ? [`Their education: ${schools.join("; ")}. "Present" or a year still ahead means they are studying there now.`] : []),
     ...pool.facts,
-    "They are applying because they want this job, and they are willing to do the everyday work its posting describes.",
-    "Their background lists every job, license, certification and work tool they have. One that isn't there is one they don't have.",
+    ...ASSUMED,
   ];
 }
+
+/** What applying at all says about them. It's the tool's wording, not theirs, so it never settles a personal question alone. */
+const ASSUMED = [
+  "They are applying because they want this job, and they are willing to do the everyday work its posting describes.",
+  "Their background lists every job, license, certification and work tool they have. One that isn't there is one they don't have.",
+];
 
 const Verdicts = z.object({
   questions: z.array(
@@ -147,7 +152,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const cited = [...(r.basis ?? "").matchAll(/\bS(\d+)\b/g)].map((m) => said[Number(m[1]) - 1]);
     const quote = normalize(collapse(r.basis ?? ""));
     const quoted = !cited.length && quote.length >= 6 && ` ${normalize(background)} `.includes(` ${quote} `);
-    if (cited.some((s) => !s) || (!cited.length && !quoted) || (quoted && personal(f.label))) return { verdict: "ask", reason: "nothing you've said settles this one" };
+    if (cited.some((s) => !s) || (!cited.length && !quoted) || (personal(f.label) && (quoted || cited.every((s) => ASSUMED.includes(s))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
     const from = cited.length ? "bank" : "llm";
     const rulesOut = r.rulesOut ? { rulesOut: true } : {};
     const because = cited.length ? cited.join(" ") : r.basis!;

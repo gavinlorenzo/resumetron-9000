@@ -24,9 +24,9 @@ const NEGATED = /\b(never|not|no|nor|won'?t|will not|does ?n[o']?t|do not|don'?t
 const sentenceBefore = (text: string, at: number) => text.slice(Math.max(0, at - 200), at).split(/[.!?\n]/).pop() ?? "";
 
 const SCAM: [RegExp, string][] = [
-  [/\b(pay|purchase|buy|cover the cost of)\b[^.]{0,40}\b(training|starter kit|registration|certification|background check|equipment|software license|uniform)\b(?![^.]{0,40}\b(reimburs|provided|covered|paid for by))/i, "asks you to pay for something to start"],
-  [/\b(application|registration|processing|onboarding|placement) fee\b/i, "charges an application or placement fee"],
-  [/\b(deposit|cash)\b[^.]{0,40}\b(check|cheque)\b|\b(check|cheque)\b[^.]{0,60}\b(wire|gift cards?|(buy|purchase) (supplies|equipment)|send (back|the (rest|remainder)))\b/i, "involves depositing checks: a common fake-job scam"],
+  [/\b(you|candidates?|applicants?|new hires?|employees?|must|required|need|your own|own expense)\b[^.]{0,30}\b(pay|purchase|buy|cover the cost of)\b[^.]{0,40}\b(training|starter kit|registration|certification|background check|equipment|software license|uniform)\b(?![^.]{0,40}\b(reimburs|provided|covered|paid for by))/i, "asks you to pay for something to start"],
+  [/\b(pay|charged?|charges|refundable|requires? an?|there is an?|\$ ?\d+)\b[^.]{0,30}\b(application|registration|processing|onboarding|placement) fee\b|\b(application|registration|processing|onboarding|placement) fee\b[^.]{0,30}(\brequired|\brefundable|\$ ?\d|\bmust be paid|\bapplies)/i, "charges an application or placement fee"],
+  [/\b(deposit|cash)\b[^.]{0,20}\b(a|the|this|our) (check|cheque)\b(?! payment)|\b(check|cheque) to deposit\b|\b(check|cheque)\b[^.]{0,60}\b(wire|gift cards?|(buy|purchase) (supplies|equipment)|send (back|the (rest|remainder)))\b/i, "involves depositing checks: a common fake-job scam"],
   // Moving money is the scam; a fintech job that mentions gift cards or crypto as products is not.
   [/\b(pay|send|buy|purchase|reimburs\w*|deposit)\b[^.]{0,30}\b(gift cards?|via wire|by wire|wire transfers?|western union|moneygram|bitcoin|crypto(currency)?)\b|\b(gift cards?|bitcoin|western union|moneygram)\b[^.]{0,30}\b(to (us|the company|your (manager|supervisor))|as payment|for (supplies|equipment))\b/i, "asks you to move money by gift card, wire, or crypto"],
   [/\b(reship(ping)?|package (forwarding|inspection)|receive packages at (your|their) home)\b/i, "package reshipping: a common fake-job scam"],

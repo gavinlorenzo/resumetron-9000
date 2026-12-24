@@ -563,3 +563,16 @@ test("a long posting keeps what decides the job, wherever it stands", () => {
   assert.match(excerpt(text), /\$18 an hour/);
   assert.doesNotMatch(excerpt(text), /plants/);
 });
+
+test("ordinary wording is never mistaken for a requirement or a scam", () => {
+  const junior = el({ yearsExperience: 1, degree: "bachelor", languages: [] });
+  for (const text of [
+    "Bilingual or sign language beneficial.",
+    "Must have a bachelor's degree or 4 years of related experience.",
+    "Our team has at least 20 years of combined experience.",
+    "Requires 4+ years of experience.\nAn associate's degree with at least 1 year of experience is also accepted.",
+  ]) assert.equal(checkGates(posting(text), junior).reject, null, text);
+  const long = "x ".repeat(300);
+  for (const text of ["Purchase supplies and equipment for after-school programs.", "Deposit cash and check payments daily.", "Process each application fee."]) assert.deepEqual(postingSignals(job(`${long} ${text}`)).severe, [], text);
+  assert.match(postingSignals(job(`${long} You must pay a $50 registration fee.`)).severe.join(), /fee/);
+});

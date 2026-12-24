@@ -144,6 +144,7 @@ test("an answer about one employer never answers for another", async () => {
   answerQuestion(ws, ledger, openQuestions(ledger)[0], "No");
   assert.equal(readFields(dirs[1])!.fields[0].status, "fill");
   assert.equal(loadAnswers(ws).answers.length, 0, "and it isn't saved for every employer");
+  assert.equal(ledger.get("j1")!.status, "matched", "with nothing left to ask, the application goes back in line");
   ledger.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -311,4 +312,19 @@ test("boxes about a past job never get the applicant's own address", async () =>
   assert.deepEqual(fields.map((f) => f.label), ["City", "Your latest job: City"]);
   assert.deepEqual(fields.map((f) => Boolean(f.history)), [false, true]);
   await page.close();
+});
+
+test("what the tool assumes about an applicant never settles a personal question", async () => {
+  const { judge, statements } = await import("../src/forms/judge.ts");
+  const { SENSITIVE } = await import("../src/forms/resolve.ts");
+  const me = { pool: examplePool(), bank: { answers: [{ match: "background check", answer: "Yes" }] } };
+  const at = (re: RegExp) => `S${statements(me).findIndex((s) => re.test(s)) + 1}`;
+  const ask = async (label: string, basis: string) => {
+    const llm = { complete: async () => ({ text: JSON.stringify({ questions: [{ id: "Q1", verdict: "answer", answer: "Yes", basis }] }), usage: { input: 1, output: 1, cached: 0 } }) };
+    return (await judge(llm, [{ label, kind: "radio", options: ["Yes", "No"] }], me, "Acme", (l) => SENSITIVE.test(l)))[0].verdict;
+  };
+  const willing = at(/everyday work/);
+  assert.equal(await ask("Are you willing to relocate?", willing), "ask");
+  assert.equal(await ask("Do you agree to a background check?", at(/background check/)), "answer");
+  assert.equal(await ask("Are you comfortable answering phones?", willing), "answer");
 });
