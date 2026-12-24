@@ -66,11 +66,13 @@ Code enforces these rules. They don't depend on the model following a prompt.
 | Greenhouse, Lever, Ashby, Paylocity, BambooHR and Workday boards | None | Employers you name or it discovers | Fills in and sends the form |
 | Workable boards | None | Employers you name or it discovers | Fills in the form, and you pass its human check with `resumetron finish` |
 | SmartRecruiters and Recruitee boards | None | Employers you name or it discovers | By email, or you finish it |
-| Himalayas | None | Remote jobs | Finds the employer's own form or address |
+| Himalayas | None | Remote jobs | Gets the employer's application link once you connect a free account with `resumetron himalayas`. Otherwise it searches the web for the employer's own form or address |
 | USAJOBS | Free | US federal jobs | You finish it |
 | Adzuna | Free | Most job sites | Finds the employer's own form or address |
 
 The index is downloaded once a day, and the openings in places you could work are picked out on your computer. The AI then reads their titles. LinkedIn and Indeed aren't searched, because they ban accounts that apply automatically. LinkedIn's job alert emails work, though: send them to the address you connect under [Email](#email), and each job that is also on the employer's own board joins the search.
+
+Himalayas shows the employer's application link only to people who are signed in, and gives out up to 50 a day. It marks each of those jobs as applied in its own tracker, whether or not the application goes out.
 
 When a good match has no form the tool can fill in, it looks for the employer's own posting, follows the employer's website to its application form, and then looks for a published address to send the application to. If it finds neither, the job is listed under "Good matches" in `resumetron queue`, with links and contacts. Outside of tech, expect to finish more of the good matches yourself than it can send, because many employers use hiring systems it can't fill in, such as iCIMS and Taleo. SmartRecruiters forms are left to you because they block automated browsers, and Resumetron doesn't try to get around that.
 

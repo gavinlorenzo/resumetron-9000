@@ -557,6 +557,15 @@ mail
   });
 
 program
+  .command("himalayas").helpGroup("Getting started:")
+  .description("connect a free Himalayas account, so its jobs come with the employer's application link: open the printed link and approve")
+  .action(async () => {
+    const { connectHimalayas, himalayasToken } = await import("./himalayas.ts");
+    await connectHimalayas(himalayasToken(ws().root), (url) => log(`Open this link, sign in to Himalayas and approve:\n${url}`));
+    log("Connected. The next runs ask Himalayas where to apply for its jobs, up to 50 a day. Himalayas marks those jobs as applied in its own tracker.");
+  });
+
+program
   .command("journal").helpGroup("Looking inside:")
   .description("the campaign's memory: what each run did and why the planner changed course")
   .option("-n <count>", "entries", "30")

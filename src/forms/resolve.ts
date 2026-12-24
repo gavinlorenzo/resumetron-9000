@@ -87,6 +87,7 @@ const linkTo = (re: RegExp) => (p: Pool) => p.contact.links.find((l) => re.test(
  */
 const EMAIL = (p: Pool) => p.contact.email;
 const PHONE = (p: Pool) => p.contact.phone;
+const studied = (p: Pool) => fieldOfStudy(school(p)?.degree);
 const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["(full |legal |full legal |first and last |first last |candidate |applicant )?name|name first and last|first (and )?last", (p) => p.contact.name],
   ["(legal |preferred )?(first|given) name( legal| preferred)?|preferred name", (p) => nameParts(p.contact).first],
@@ -108,7 +109,7 @@ const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["(school|university|college)( name| attended)?|name of (school|university|college)", (p) => school(p)?.school],
   // The degree you're studying for answers a plain "Degree" field; what you've attained answers the rest.
   ["degree", (p) => { const s = school(p); return s && !unfinishedDegree(s) ? degreeLevel(s.degree) : undefined; }],
-  ["discipline|major|(field|area) of study", (p) => fieldOfStudy(school(p)?.degree)],
+  ["discipline|major|(field|area) of study", studied],
   ["(highest )?((level of )?education|education level|level of education)( completed| attained| achieved| obtained)?|highest (degree|education)( level)?( completed| earned| obtained| attained)?|(what )?degree (have you |you have )?(earned|obtained|completed)", attained],
   ["city and state|city state|(current )?location( city)?|where are you (currently )?(located|based)", placeOf],
   ["(current |home )?city", (p) => p.contact.city],
@@ -497,6 +498,10 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   const value = stated;
   const s = school(pool);
   if (!own && value && /^degree\b/i.test(label.trim()) && detail !== attained && s && inProgress(s.date) && !inp.datesDegree) return missing(f, `your ${value} isn't finished, and this form has nowhere to say so`);
+  const currency = / \(currency\)\*?$/.test(label) && /^(united states|usa?)\b/i.test(pool.contact.country ?? "") ? matchOption("US Dollar", f.options) : undefined;
+  if (currency) return { field: f, status: "fill", value: currency, source: "identity" };
+  // A whole list of fields of study without theirs: the closest one is picked by reading it. Longer lists show only their first 100.
+  if (value && !own && detail === studied && f.options.length > 0 && f.options.length < 100 && !matchOption(value, f.options)) return undefined;
   if (value && !own && !(known?.status === "fill" && known.source === "bank")) {
     const settled = settle(f, value, "identity");
     if (settled.status === "fill") return settled;

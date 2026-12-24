@@ -239,14 +239,15 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         continue;
       }
       if (!visible(el) || (el.getAttribute("aria-hidden") === "true" && input.tabIndex < 0)) continue; // hidden text inputs are honeypots or framework internals
-      const payPeriod = el.tagName === "SELECT" && Boolean(el.closest(".desired-salary")); // Breezy: "Hourly / Weekly / Monthly / Yearly" beside the amount
+      // Breezy puts "Hourly / Weekly / Monthly / Yearly" beside the amount, and sometimes a list of currencies.
+      const beside = el.tagName === "SELECT" && el.closest(".desired-salary") ? (/hourly/i.test(el.textContent ?? "") ? " (pay period)" : " (currency)") : "";
       // Paylocity asks for one pay answer in three boxes: the period, the least and the most.
       const pay = { "info.desiredSalaryType": "Desired pay (pay period) *", "info.minimumDesiredSalary": "Desired pay *", "info.maximumDesiredSalary": "Desired pay (up to) *" }[el.id];
       // Paylocity repeats "City" and "Zip Code" for each past job and school, and only the box's id says which.
       const [, past, nth] = el.id.match(/(work-?history|educationHistory)\D*(\d+)/i) ?? [];
       const about = past ? `${/^edu/i.test(past) ? (nth === "0" ? "Your latest school" : `School ${Number(nth) + 1}`) : nth === "0" ? "Your latest job" : `Job ${Number(nth) + 1}, counting back from the latest`}: ` : "";
       const other = about ? "" : someoneElse(el);
-      const raw = pay ?? `${about || (other && `${other}: `)}${questionLabel(el)}${payPeriod ? " (pay period)" : ""}`;
+      const raw = pay ?? `${about || (other && `${other}: `)}${questionLabel(el)}${beside}`;
       const isPrompt = el.getAttribute("data-uxi-widget-type") === "selectinput" || Boolean(el.closest('[data-automation-id="multiselectInputContainer"]'));
       const list = el.getAttribute("aria-autocomplete") === "list" ? el.closest('[aria-haspopup="listbox"]') : null; // a typing box inside a custom list
       const isCombo = el.getAttribute("role") === "combobox" || el.tagName === "BUTTON" || Boolean(list);

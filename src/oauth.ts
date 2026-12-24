@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isAbsolute, join } from "node:path";
+import { errorMessage } from "./util.ts";
 
 // Google sign-in for mail, for accounts that can't make app passwords. The user creates a
 // "Desktop app" OAuth client in their own Google Cloud project and saves its JSON in the
@@ -49,19 +50,25 @@ export function consentUrl(client: OAuthClient, redirectUri: string, challenge: 
   return `${AUTH_URL}?${p}`;
 }
 
-async function tokenRequest(body: Record<string, string>): Promise<any> {
-  const res = await fetch(TOKEN_URL, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body) });
+export async function tokenRequest(url: string, body: Record<string, string>): Promise<any> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body), signal: AbortSignal.timeout(30_000) });
   const data: any = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`Google token endpoint: ${data.error ?? res.status}${data.error_description ? ` (${data.error_description})` : ""}`);
+  if (!res.ok) throw new Error(`${new URL(url).hostname} refused the sign-in: ${data.error ?? res.status}${data.error_description ? ` (${data.error_description})` : ""}`);
   return data;
 }
 
-/**
- * Runs the one-time consent: listens on a loopback port, hands the consent URL to `show`, and
- * stores the refresh token when Google redirects back. Resolves with the token file's path.
- */
-export async function authorize(paths: OAuthPaths, opts: { loginHint?: string; show: (url: string) => void; timeoutMs?: number }): Promise<string> {
-  const client = readClient(paths.clientFile);
+/** One sign-in in the person's browser: `url` is the page to open, and `finish` trades the code it sends back for a token. */
+interface Consent {
+  url: (redirectUri: string, challenge: string, state: string) => string | Promise<string>;
+  finish: (code: string, verifier: string, redirectUri: string) => Promise<void>;
+  /** What the browser tab says at the end. */
+  thanks: string;
+  show: (url: string) => void;
+  timeoutMs?: number;
+}
+
+/** Listens on a loopback port, hands the sign-in page to `show`, and finishes when the site redirects back. */
+export async function askConsent(c: Consent): Promise<void> {
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const state = randomBytes(16).toString("hex");
@@ -76,20 +83,11 @@ export async function authorize(paths: OAuthPaths, opts: { loginHint?: string; s
         if (err) throw new Error(`consent was not given (${err})`);
         const code = url.searchParams.get("code");
         if (!code) throw new Error("no authorization code in the redirect");
-        const t = await tokenRequest({
-          grant_type: "authorization_code",
-          code,
-          code_verifier: verifier,
-          client_id: client.clientId,
-          client_secret: client.clientSecret,
-          redirect_uri: redirectUri(),
-        });
-        if (!t.refresh_token) throw new Error("Google returned no refresh token");
-        writeFileSync(paths.tokenFile, JSON.stringify({ refresh_token: t.refresh_token, scope: t.scope, obtained_at: new Date().toISOString() }, null, 2), { mode: 0o600 });
-        done(200, "Resumetron can now read and send mail for this account. You can close this tab.");
-        ok(paths.tokenFile);
+        await c.finish(code, verifier, redirectUri());
+        done(200, c.thanks);
+        ok();
       } catch (e) {
-        done(400, `Authorization failed: ${e instanceof Error ? e.message : String(e)}`);
+        done(400, `Authorization failed: ${errorMessage(e)}`);
         fail(e);
       } finally {
         clearTimeout(timer);
@@ -100,9 +98,33 @@ export async function authorize(paths: OAuthPaths, opts: { loginHint?: string; s
     const timer = setTimeout(() => {
       server.close();
       fail(new Error("timed out waiting for consent"));
-    }, opts.timeoutMs ?? 15 * 60_000);
-    server.listen(0, "127.0.0.1", () => opts.show(consentUrl(client, redirectUri(), challenge, state, opts.loginHint)));
+    }, c.timeoutMs ?? 15 * 60_000);
+    server.listen(0, "127.0.0.1", async () => {
+      try {
+        c.show(await c.url(redirectUri(), challenge, state));
+      } catch (e) {
+        clearTimeout(timer);
+        server.close();
+        fail(e);
+      }
+    });
   });
+}
+
+/** Runs the one-time Google consent and stores the refresh token. Resolves with the token file's path. */
+export async function authorize(paths: OAuthPaths, opts: { loginHint?: string; show: (url: string) => void; timeoutMs?: number }): Promise<string> {
+  const client = readClient(paths.clientFile);
+  await askConsent({
+    ...opts,
+    url: (redirectUri, challenge, state) => consentUrl(client, redirectUri, challenge, state, opts.loginHint),
+    thanks: "Resumetron can now read and send mail for this account. You can close this tab.",
+    async finish(code, verifier, redirectUri) {
+      const t = await tokenRequest(TOKEN_URL, { grant_type: "authorization_code", code, code_verifier: verifier, client_id: client.clientId, client_secret: client.clientSecret, redirect_uri: redirectUri });
+      if (!t.refresh_token) throw new Error("Google returned no refresh token");
+      writeFileSync(paths.tokenFile, JSON.stringify({ refresh_token: t.refresh_token, scope: t.scope, obtained_at: new Date().toISOString() }, null, 2), { mode: 0o600 });
+    },
+  });
+  return paths.tokenFile;
 }
 
 /** A source of short-lived access tokens from the stored refresh token, refreshed shortly before expiry. */
@@ -113,7 +135,7 @@ export function accessTokens(paths: OAuthPaths): () => Promise<string> {
     const client = readClient(paths.clientFile);
     if (!existsSync(paths.tokenFile)) throw new Error(`not authorized yet: run \`resumetron email authorize\` (${paths.tokenFile} is missing)`);
     const { refresh_token } = JSON.parse(readFileSync(paths.tokenFile, "utf8"));
-    const t = await tokenRequest({ grant_type: "refresh_token", refresh_token, client_id: client.clientId, client_secret: client.clientSecret });
+    const t = await tokenRequest(TOKEN_URL, { grant_type: "refresh_token", refresh_token, client_id: client.clientId, client_secret: client.clientSecret });
     cached = { token: t.access_token, until: Date.now() + Math.max(60, (t.expires_in ?? 3600) - 120) * 1000 };
     return cached.token;
   };

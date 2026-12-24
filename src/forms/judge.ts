@@ -93,8 +93,8 @@ const NO = /^(no\b|0$|none\b|never\b|n\/?a$|not applicable)/i;
 const EMPLOYERS = "Employers on their resume: ";
 /** What they said to do about experience the resume doesn't show. */
 const UNLISTED = /^When a form asks about "[^"]*\bexperience\b[^"]*\b(resume|background)\b/i;
-/** They asked to be asked. */
-const ASK_ME = /, they answer: "ask\b/i;
+/** They asked to be asked. "Ask for the average pay" is an answer. */
+const ASK_ME = /, they answer: "ask\b(?! for (the |an? )?(usual|average|typical|market|going|standard|normal)\b)/i;
 /** A resume leaves things out, so its list of employers never proves a "No". */
 const provesNothing = (label: string, cited: string[], answer: string) =>
   cited.some((s) => ASK_ME.test(s)) || (cited.length > 0 && NO.test(answer) && cited.every((s) => s.startsWith(EMPLOYERS) || (NAMED_EMPLOYER.test(label) && UNLISTED.test(s))));

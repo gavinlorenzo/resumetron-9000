@@ -3,9 +3,11 @@ import { z } from "zod";
 import type { Config } from "./config.ts";
 import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey, employerForm, sameJob, screenOf } from "./ledger.ts";
 import type { TitlePicker } from "./directory.ts";
+import { isWorkdayUrl } from "./forms/workday.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import type { Goal, Job, Pool } from "./schema.ts";
+import { isHimalayasUrl } from "./himalayas.ts";
 import { CANT_FILL, fillableUrls, hiringSystem, pageLinks } from "./lookup.ts";
 import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, isSinglePostingUrl, searchSources, searchesByPlace } from "./sources.ts";
 import { errorMessage, escapeRegex, normalize, sleep } from "./util.ts";
@@ -364,6 +366,52 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
   const onPause = (j: Pick<Job, "company">) => resting(ledger, ledger.probe(workdayKey(j.company)) ?? "");
   const waiting = fromJobs.filter((j) => !employerForm(j) && ledger.probe(lookupKey(j)) === undefined && !onPause(j)).length;
   if (sources.lookup && waiting) log(`Looking for employers' own forms for ${Math.min(waiting, left)} good match(es)...`);
+  let himalayas = sources.applyLink;
+  /** Himalayas knows the employer's own link, so it's asked before any web search. True when that settles the job for now. */
+  const askHimalayas = async (j: (typeof fromJobs)[number]): Promise<boolean> => {
+    const asked = `himalayas ${j.url}`;
+    if (!himalayas || !isHimalayasUrl(j.url) || ledger.probe(asked) !== undefined) return false;
+    const answer = await himalayas(j.url).catch((e) => {
+      if (himalayas) log(`  Himalayas gave no more application links: ${errorMessage(e)}`);
+      himalayas = undefined; // the day's limit, or a sign-in that ran out: the next run asks again
+    });
+    if (!answer) return false;
+    const drop = (reason: string) => {
+      ledger.setProbe(asked, answer.kind);
+      if (ledger.get(j.id)?.status === "matched") ledger.setStatus(j.id, "skipped", { reason });
+      return true;
+    };
+    if (answer.kind === "closed") return drop("no longer open on Himalayas");
+    if (answer.kind === "questions") {
+      ledger.setProbe(asked, answer.kind);
+      return false;
+    }
+    const { url } = answer;
+    if (isWorkdayUrl(url)) ledger.setProbe(workdayKey(j.company), url);
+    if (resting(ledger, url)) return true;
+    let posting: Job | null | undefined;
+    try {
+      posting = await sources.opening?.(url, j.company, j.title);
+    } catch (e) {
+      if (/HTTP 4(04|10)/.test(errorMessage(e))) return drop("the employer has taken the posting down");
+      return true; // busy: the next run asks again
+    }
+    if (posting && employerForm(posting)) {
+      ledger.addJobs([{ ...posting, company: j.company }], `b:${posting.source}`);
+      found.push(`${j.company} (${posting.source} posting)`);
+      const row = ledger.get(j.id);
+      if (row && !employerForm(ledger.job(row))) return drop("the employer's own posting is on the list already");
+      ledger.setProbe(asked, `form:${url}`);
+      return true;
+    }
+    const outcome = await linkForm(ctx, j, [url], found).catch(() => undefined);
+    if (!outcome) return true;
+    const row = ledger.get(j.id);
+    if (row && outcome.startsWith("miss:")) ledger.setScreen(row.id, { ...screenOf(row), employerUrl: url, siteSearched: undefined });
+    ledger.setProbe(asked, outcome);
+    ledger.setProbe(lookupKey(j), outcome);
+    return true;
+  };
   const lookUp = async (j: (typeof fromJobs)[number]): Promise<void> => {
     const key = lookupKey(j);
     if (employerForm(j)) return;
@@ -373,7 +421,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       found.push(`${j.company} (${listed.source} posting)`);
       return;
     }
-    if (ledger.probe(key) !== undefined || onPause(j)) return;
+    if (onPause(j) || (await askHimalayas(j)) || ledger.probe(key) !== undefined) return;
     // An employer whose Workday site is known needs no web search for its next job.
     const site = ledger.probe(workdayKey(j.company));
     if (site) {

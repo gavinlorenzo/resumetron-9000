@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { Directory, type Opening, type TitlePicker } from "./directory.ts";
 import type { Home } from "./places.ts";
@@ -8,6 +9,7 @@ import { cleanPosting } from "./posting.ts";
 import { companyKey, sameJob } from "./ledger.ts";
 import type { Meter } from "./llm/index.ts";
 import { isPaylocityUrl } from "./forms/paylocity.ts";
+import { type ApplyLink, himalayasLinks, himalayasToken } from "./himalayas.ts";
 import { createLookup } from "./lookup.ts";
 import { salaryRange, yearly } from "./pay.ts";
 import { errorMessage, HttpError, canonicalUrl, decodeEntities, fetchJson, htmlToText, politeFetch, shortHash } from "./util.ts";
@@ -28,6 +30,10 @@ export interface SourceSet {
   page?(url: string): Promise<string>;
   /** Employer posting URLs found by a web search for one job. Optional: needs `sources.lookup`. */
   lookup?(company: string, title: string): Promise<string[]>;
+  /** Where Himalayas sends applicants for one of its jobs. Only there once Himalayas is connected. */
+  applyLink?(jobUrl: string): Promise<ApplyLink>;
+  /** One opening read from its link on a hiring system. Null when it's gone, or on a system that can't be read. */
+  opening?(url: string, company: string, title: string): Promise<Job | null>;
   /** One page of keyword results. `more` is false once the result list has been read to its end. */
   search(source: SearchSource, query: string, location: string, page: number): Promise<{ jobs: Job[]; more: boolean }>;
   /** The employer's own posting for a job an aggregator listed, from the job index. */
@@ -632,10 +638,10 @@ const READ_AT_ONCE = 10;
 /** What the model reads for one job title. Titles get a third of a run's tokens, so there is always enough left to judge and apply. */
 const TOKENS_PER_TITLE = 45;
 
-/** Live sources for one campaign. `cacheDir` holds the day's copy of the job index. */
-export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDir: string; log: (s: string) => void; meter: Meter }): SourceSet {
+/** Live sources for one campaign. `root` is the workspace, which holds the day's copy of the job index and the Himalayas sign-in. */
+export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: string; log: (s: string) => void; meter: Meter }): SourceSet {
   const directory = cfg.sources.directory
-    ? new Directory({ dir: camp.cacheDir, goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays * 2, titles: Math.floor(cfg.quota.maxTokensPerRun / 3 / TOKENS_PER_TITLE), workday: workdayReady(cfg), log: camp.log })
+    ? new Directory({ dir: join(camp.root, "cache"), goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays * 2, titles: Math.floor(cfg.quota.maxTokensPerRun / 3 / TOKENS_PER_TITLE), workday: workdayReady(cfg), log: camp.log })
     : undefined;
   return {
     async employerPosting(company, title) {
@@ -670,6 +676,8 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDi
     alive: checkLiveness,
     sweep: (ats, token, company, keep) => BOARDS[ats](token, company, keep),
     posting: singlePosting,
+    applyLink: himalayasLinks(himalayasToken(camp.root)),
+    opening: readOpening,
     async page(url) {
       const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000", Accept: "text/html" }, signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);

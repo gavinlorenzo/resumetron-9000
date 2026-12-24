@@ -222,6 +222,10 @@ test("a pay box with a period beside it gets the number and the period that goes
   assert.equal(await page.locator("select").inputValue(), "Hourly");
   assert.deepEqual((await answered("$60k")).map((r) => r.status === "fill" && r.value), ["60000", "Yearly"]);
   assert.equal((await answered("Open"))[0].status, "needs_human");
+  // Another employer's form lists currencies there too.
+  await page.locator("span:has-text('US Dollar')").evaluate((e) => (e.outerHTML = "<select required><option>Euro (€)</option><option selected>US Dollar ($)</option></select>"));
+  const three = await resolveFields(await extractFields(page), formInputs(pool, [{ match: "desired salary", answer: "$18 an hour" }]));
+  assert.deepEqual(three.map((r) => r.status === "fill" && r.value), ["US Dollar ($)", "18", "Hourly"]);
   await page.close();
 });
 
@@ -339,6 +343,7 @@ test("what the tool assumes about an applicant never settles a personal question
     return ask(label, "S1", "No");
   };
   assert.equal(await unlisted("Are you CPR certified?", "Ask me each time"), "ask", "they asked to be asked");
+  assert.equal(await unlisted("Are you CPR certified?", "Ask for the average pay for this kind of job."), "answer", "asking for the usual pay is an answer");
   assert.equal(await unlisted("Are you CPR certified?", "Answer No"), "answer");
   assert.equal(await unlisted("Have you ever been employed by Acme?", "Answer No"), "ask", "a job may be missing from the resume");
   const { declines } = await import("../src/forms/resolve.ts");

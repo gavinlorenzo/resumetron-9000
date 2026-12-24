@@ -1,5 +1,4 @@
 import { availability } from "./forms/judge.ts";
-import { join } from "node:path";
 import { FIRST_STEP, Gone, TurnedAway, applicant, checkForm, processForm } from "./apply.ts";
 import { addAlerts, type CampaignCtx, FROM_INDEX, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
 import type { TitlePicker } from "./directory.ts";
@@ -65,7 +64,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const home = { country: ctx.pool.contact.country, state: ctx.pool.contact.state };
   const tally: Record<string, number> = {};
   const bump = (k: string) => void (tally[k] = (tally[k] ?? 0) + 1);
-  const live = ctx.sources ?? liveSources(cfg, { goal, home, cacheDir: join(ctx.ws.root, "cache"), log, meter: ctx.meter });
+  const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, log, meter: ctx.meter });
   const posting: typeof live.posting = live.posting && (async (url, company, title) => {
     if (resting(ledger, url)) throw new Error("its form is on Workday, which is paused for now; trying again once it lets us back in");
     return live.posting!(url, company, title);

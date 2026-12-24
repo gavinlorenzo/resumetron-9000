@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { type CampaignCtx, applyPlan, discoverBoards, gather, matchesExclusion } from "../src/campaign.ts";
 import { Config } from "../src/config.ts";
-import { Ledger } from "../src/ledger.ts";
+import { readApplyLink } from "../src/himalayas.ts";
+import { Ledger, screenOf } from "../src/ledger.ts";
 import { employerUrls, fillableUrls, hiringSystem } from "../src/lookup.ts";
 import { prune } from "../src/retention.ts";
 import { Goal, type Job } from "../src/schema.ts";
@@ -303,4 +304,50 @@ test("an employer found on a system Resumetron can't fill in is searched only on
   }
   assert.equal(asked, 1);
   assert.equal(ledger.lookupOutcomes()[0].n, 2, "both count toward the systems worth supporting");
+});
+
+test("Himalayas is asked for the employer's link before any web search, once per job", async () => {
+  const { ledger, sources, ctx } = setup();
+  const page = (n: number) => `https://himalayas.app/companies/org-${n}/jobs/analyst-${n}`;
+  const jobs = [1, 2, 3, 4, 5].map((n) => mk(n, { url: page(n), applyUrl: page(n) }));
+  ledger.addJobs(jobs, "q:1");
+  for (const j of jobs) ledger.setStatus(j.id, "matched", { screened: true, fit: 80 });
+  const asked: string[] = [];
+  const searched: string[] = [];
+  let limit = false;
+  sources.applyLink = async (url) => {
+    asked.push(url);
+    if (url === page(1)) return { kind: "link", url: "https://jobs.lever.co/org1/abc/apply" };
+    if (url === page(2)) return { kind: "closed" };
+    if (url === page(3)) return { kind: "link", url: "https://org3.example.test/apply/7" };
+    if (url === page(4)) return { kind: "link", url: "https://jobs.lever.co/org4/gone" };
+    if (limit) return { kind: "questions" };
+    throw new Error("Daily limit of 50 links reached");
+  };
+  sources.opening = async (url, _company, title) => {
+    if (url.endsWith("gone")) throw new Error("HTTP 404 from api.lever.co");
+    return url.includes("org1") ? mk(90, { source: "lever", company: "org1", title, url, applyUrl: url, autoApplicable: true }) : null;
+  };
+  sources.lookup = async (company) => (searched.push(company), []);
+
+  await discoverBoards(ctx, [], formless(ledger));
+  assert.equal(ledger.job(ledger.must("j1")).applyUrl, "https://jobs.lever.co/org1/abc/apply", "the job goes out on the employer's own form");
+  assert.equal(ledger.must("j1").status, "matched");
+  assert.equal(ledger.must("j2").status, "skipped");
+  assert.equal(screenOf(ledger.must("j3")).employerUrl, "https://org3.example.test/apply/7", "a form it can't fill in is one click away for the person");
+  assert.equal(ledger.must("j4").status, "skipped", "the employer took it down");
+  assert.deepEqual(searched, ["Org 5"], "only a job Himalayas gave no answer for is searched for");
+
+  limit = true;
+  ledger.setStatus("j5", "matched", { screened: true, fit: 80, force: true });
+  await discoverBoards(ctx, [], formless(ledger));
+  assert.deepEqual(asked.filter((u) => u !== page(5)).length, 4, "nobody is asked about twice");
+  assert.equal(asked.filter((u) => u === page(5)).length, 2, "except where the limit got in the way");
+});
+
+test("Himalayas's reply is read for its link, and anything unknown stops the asking", () => {
+  assert.deepEqual(readApplyLink("\u{1F517} **Apply:** https://jobs.lever.co/acme/1/apply\n\nThe job is in the tracker"), { kind: "link", url: "https://jobs.lever.co/acme/1/apply" });
+  assert.deepEqual(readApplyLink("No application link found for 'acme/clerk'. The job may have closed."), { kind: "closed" });
+  assert.deepEqual(readApplyLink("This job has screening questions. Answer them first."), { kind: "questions" });
+  assert.throws(() => readApplyLink("You have used today's 50 apply links."), /50 apply links/);
 });
