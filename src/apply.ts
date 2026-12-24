@@ -6,7 +6,7 @@ import type { Ctx } from "./context.ts";
 import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, sendToEmployer } from "./email.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
-import { fillForm, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
+import { declineCookies, fillForm, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, openAdvert, personPassed, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
@@ -114,6 +114,7 @@ async function openForm(ctx: Ctx, page: Page, job: Job) {
   if (res && ([403, 429].includes(res.status()) || res.status() >= 500)) throw new TurnedAway(job.applyUrl, `HTTP ${res.status()}`);
   await page.waitForSelector("input, textarea, select", { timeout: 20_000 }).catch(() => {});
   await page.waitForTimeout(1000);
+  await declineCookies(page);
   const fields = await extractFields(page);
   return fields.length >= 2 && fields.some((f) => /e-?mail|name/i.test(f.label)) ? fields : null;
 }

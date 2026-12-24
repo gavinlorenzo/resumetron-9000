@@ -13,6 +13,8 @@ export interface FormField {
   label: string;
   required: boolean;
   options: string[];
+  /** How a date box wants its date written, such as "MM/DD/YYYY". */
+  format?: string;
   /** For radio and checkbox groups: option label -> element handle. */
   optionIds?: Record<string, string>;
   /** What the form already says (a site default or an earlier draft), if anything. */
@@ -36,7 +38,7 @@ export async function extractFields(page: Page): Promise<FormField[]> {
     const textOf = (node: Element | null): string => {
       if (!node) return "";
       const clone = node.cloneNode(true) as Element;
-      clone.querySelectorAll("input,select,textarea,option,ul,[role=listbox],script,style").forEach((n) => n.remove());
+      clone.querySelectorAll("input,select,textarea,option,ul,[role=listbox],script,style,svg").forEach((n) => n.remove());
       return (clone.textContent ?? "").replace(/\s+/g, " ").trim();
     };
     const visible = (el: Element) => {
@@ -211,7 +213,7 @@ export async function extractFields(page: Page): Promise<FormField[]> {
         if (type === "checkbox" && input.checked) (g.ticked ??= []).push(opt); // by the site, or by an earlier pass
         continue;
       }
-      if (!visible(el)) continue; // hidden text inputs are honeypots or framework internals
+      if (!visible(el) || (el.getAttribute("aria-hidden") === "true" && input.tabIndex < 0)) continue; // hidden text inputs are honeypots or framework internals
       const payPeriod = el.tagName === "SELECT" && Boolean(el.closest(".desired-salary")); // Breezy: "Hourly / Weekly / Monthly / Yearly" beside the amount
       const raw = `${questionLabel(el)}${payPeriod ? " (pay period)" : ""}`;
       const isPrompt = el.getAttribute("data-uxi-widget-type") === "selectinput" || Boolean(el.closest('[data-automation-id="multiselectInputContainer"]'));
@@ -235,7 +237,8 @@ export async function extractFields(page: Page): Promise<FormField[]> {
               .filter((o) => o.value !== "" && !/^(select|choose|--|please select)/i.test(o.text.trim()))
               .map((o) => o.text.trim())
           : [];
-      out.push({ rtId: tag(el), kind, label: clean(raw), required: requiredOf(el, raw), options, value, section: /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined });
+      const format = type === "date" ? "YYYY-MM-DD" : /^(mm|dd|yyyy)([/.-](mm|dd|yyyy)){2}$/i.test(input.placeholder ?? "") ? input.placeholder.toUpperCase() : undefined;
+      out.push({ rtId: tag(el), kind, label: clean(raw), required: requiredOf(el, raw), options, value, format, section: /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined });
     }
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {

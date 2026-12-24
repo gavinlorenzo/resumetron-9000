@@ -13,14 +13,14 @@ import { errorMessage, normalize, shortHash } from "./util.ts";
 // Resumetron can fill, in places the seeker can work, are kept.
 
 const INDEX = "https://raw.githubusercontent.com/Riley-Dorrington/job-board-data/HEAD/data/chunks";
-const FILLABLE = new Set(["Greenhouse", "Lever", "Ashby", "Workday"]);
+const FILLABLE = new Set(["Greenhouse", "Lever", "Ashby", "Workable", "Workday"]);
 
 /** A "remote" title posted in this many cities is an advertisement for applicants, not a job... */
 const CLONED = 5;
 /** ...and an account that posts remote jobs in this many cities does nothing else. */
 const CLONING_ACCOUNT = 15;
 /** Accounts that repost other employers' jobs on their own board. */
-const REPOSTERS = new Set(["jobgether"]);
+const REPOSTERS = new Set(["jobgether", "Jobgether", "Weekday AI"]);
 
 /** company, title, location, url, first seen (YYYY-MM-DD) */
 export type Opening = [company: string, title: string, location: string, url: string, seen: string];

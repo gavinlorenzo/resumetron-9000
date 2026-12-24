@@ -39,6 +39,13 @@ async function pickSuggestion(page: Page, loc: Locator, value: string): Promise<
 type Filled = Extract<Resolution, { status: "fill" }>;
 const isTicked = (r: Resolution) => ["radio", "checkbox", "checkbox-group"].includes(r.field.kind);
 
+const DECLINE = /^((decline|reject|refuse|deny)( all| optional| non-essential)*( cookies)?|(use )?(only )?(necessary|essential)( cookies)?( only)?)$/i;
+
+/** A cookie banner covers the form and takes the clicks meant for it. Cookies that aren't needed are declined. */
+export async function declineCookies(page: Page): Promise<void> {
+  await page.locator("button, a[role=button]").filter({ visible: true, hasText: DECLINE }).first().click({ timeout: 1500 }).catch(() => {});
+}
+
 /** Every box or button of an answer that is ticked, with whether it should be on. */
 const ticks = (page: Page, { field: f, value }: Filled): [Locator, boolean][] =>
   f.kind === "checkbox"
@@ -53,7 +60,8 @@ const isButton = (loc: Locator) => loc.evaluate((e) => e.tagName === "BUTTON", u
 async function choose(page: Page, r: Filled): Promise<void> {
   for (const [loc, on] of ticks(page, r)) {
     if (await isButton(loc)) await loc.click();
-    else await loc.setChecked(on, { force: true });
+    // A box hidden behind a styled card takes no click of its own, but its label does.
+    else await loc.setChecked(on, { force: true, timeout: 10_000 }).catch(() => loc.evaluate((e: HTMLInputElement) => e.labels?.[0]?.click()));
   }
 }
 
@@ -112,7 +120,12 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           r.value = await pickPrompt(page, f.rtId, String(r.value), f.label);
           break;
         default:
-          await loc.fill(String(r.value));
+          if (f.format && f.kind === "text") {
+            // A box with a calendar only takes a date that is typed, and Tab closes the calendar.
+            await loc.fill("");
+            await loc.pressSequentially(String(r.value), { delay: 30 });
+            await loc.press("Tab");
+          } else await loc.fill(String(r.value));
       }
     } catch {
       if (!isTicked(r)) refused(r); // a tick gets a second try below

@@ -62,6 +62,13 @@ async function viaApi(job: Job): Promise<Liveness | null> {
       if (res.ok) return { state: "open", detail: "listed on Lever" };
       return { state: "unknown", detail: `Lever answered HTTP ${res.status}` };
     }
+    const workable = u.hostname === "apply.workable.com" && u.pathname.match(/^\/([\w-]+)\/j\/(\w+)/);
+    if (workable && workable[1] !== "api") {
+      const res = await get(`https://apply.workable.com/api/v1/accounts/${workable[1]}/jobs/${workable[2]}`);
+      if (res.status === 404 || res.status === 410) return { state: "closed", detail: "Workable no longer lists this job" };
+      if (!res.ok) return { state: "unknown", detail: `Workable answered HTTP ${res.status}` };
+      return ((await res.json()) as any).state === "published" ? { state: "open", detail: "listed on Workable" } : { state: "closed", detail: "Workable says this job is closed" };
+    }
     const ashby = u.hostname === "jobs.ashbyhq.com" && u.pathname.match(/^\/([^/]+)\/([0-9a-f-]{36})/i);
     if (ashby) {
       const ids = await ashbyIds(decodeURIComponent(ashby[1]));

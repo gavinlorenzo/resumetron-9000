@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BrowserHost } from "../src/browser.ts";
 import { extractFields } from "../src/forms/extract.ts";
-import { fillForm } from "../src/forms/fill.ts";
+import { declineCookies, fillForm } from "../src/forms/fill.ts";
 import { resolveFields } from "../src/forms/resolve.ts";
 import { examplePool, formInputs } from "./helpers.ts";
 
@@ -240,6 +240,26 @@ test("a Workday search box ends with a right choice or none, and doesn't block t
   assert.deepEqual(await fillForm(page, answers), []);
   assert.match(answers[0].value, /^Other - Website/);
   assert.match(answers[1].value, /^Ohio Tech/);
+  await page.close();
+});
+
+test("a cookie banner, a calendar box and a styled Yes/No card don't stop a form", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form>
+    <label>Available to Start * <input id="when" required placeholder="MM/DD/YYYY"></label>
+    <input name="city" tabindex="-1" aria-hidden="true">
+    <fieldset role="radiogroup" aria-labelledby="q"><span id="q">Can you work weekends?</span>
+      <label>YES<svg width="9" height="9"><desc>No icons here</desc></svg><input type="radio" name="w" value="y" style="position:absolute;left:-99px"></label>
+      <label>NO<input type="radio" name="w" value="n" id="no" style="position:absolute;left:-99px"></label></fieldset></form>
+    <div id="cookies" style="position:fixed;inset:0;background:#0008"><button onclick="cookies.remove()">Accept all</button><button onclick="cookies.remove()">Decline all</button></div>
+    <script>let typed = ""; when.onkeydown = (e) => { if (e.key.length === 1) typed += e.key; if (e.key === "Tab") when.value = typed; }; when.oninput = () => { if (!typed) when.value = ""; };</script>`);
+  await declineCookies(page);
+  assert.equal(await page.locator("#cookies").count(), 0);
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.map((f) => [f.label, f.format, f.options]), [["Available to Start", "MM/DD/YYYY", []], ["Can you work weekends?", undefined, ["YES", "NO"]]]);
+  assert.deepEqual(await fillForm(page, [{ field: fields[0], status: "fill", value: "01/24/2027", source: "bank" }, { field: fields[1], status: "fill", value: "NO", source: "bank" }]), []);
+  assert.equal(await page.locator("#when").inputValue(), "01/24/2027");
+  assert.ok(await page.locator("#no").isChecked());
   await page.close();
 });
 

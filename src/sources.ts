@@ -148,6 +148,7 @@ async function readOpening(url: string, code: string, title: string): Promise<Jo
     return leverJob(board.token, await fetchJson(`https://api.lever.co/v0/postings/${encodeURIComponent(board.token)}/${posting}`), await employerName(url, title, code));
   }
   if (board?.ats === "ashby") return (await ashby(board.token, await employerName(url, title, code))).find((j) => canonicalUrl(j.url) === canonicalUrl(url)) ?? null;
+  if (u.hostname === "apply.workable.com") return workablePosting(url, code);
   if (board?.ats === "workday") return workdayPosting(url, code, "");
   return null;
 }
@@ -205,17 +206,37 @@ async function smartrecruiters(id: string, name?: string, keep?: TitleFilter): P
   return out;
 }
 
+const workableUrl = (account: string, code: string) => `https://apply.workable.com/${account}/j/${code}/`;
+
+/** One Workable posting. A bare job link (/j/CODE) says nothing about the account, but it redirects to the one that does. */
+async function workablePosting(url: string, company: string): Promise<Job | null> {
+  const code = url.match(/\/j\/([A-Z0-9]+)/i)?.[1];
+  if (!code) return null;
+  const account = boardFromUrl(url)?.token ?? boardFromUrl((await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(20_000) })).headers.get("location") ?? "")?.token;
+  if (!account) return null;
+  const j = await fetchJson(`https://apply.workable.com/api/v1/accounts/${encodeURIComponent(account)}/jobs/${code}`);
+  if (j.state !== "published") return null;
+  const places = (j.locations?.length ? j.locations : [j.location]).filter((l: any) => l && !l.hidden).map((l: any) => [l.city, l.region, l.country].filter(Boolean).join(", "));
+  const page = workableUrl(account, code);
+  return job({
+    source: "workable", company, title: j.title, location: places.join("; "),
+    remote: j.remote === true || j.workplace === "remote", url: page, applyUrl: `${page}apply/`,
+    html: [j.description, j.requirements, j.benefits].filter(Boolean).join(""), postedAt: j.published,
+    salaryMin: yearly(j.salary_from, j.salary_frequency), salaryMax: yearly(j.salary_to, j.salary_frequency), autoApplicable: true,
+  });
+}
+
 async function workable(account: string, name?: string): Promise<Job[]> {
   const data = await fetchJson(`https://www.workable.com/api/accounts/${encodeURIComponent(account)}?details=true`);
   return (data.jobs ?? [])
     .filter((j: any) => j.published !== false && j.active !== false)
     .map((j: any) => {
       const loc = [j.city, j.state, j.country].filter(Boolean).join(", ") || (typeof j.location === "string" ? j.location : "");
-      const url = j.shortcode ? `https://apply.workable.com/j/${j.shortcode}` : j.url;
+      const url = workableUrl(account, j.shortcode);
       return job({
         source: "workable", company: name ?? data.name ?? account, title: j.title, location: loc,
-        remote: j.telecommuting === true || j.workplace_type === "remote" || isRemote(loc), url, applyUrl: `${url}/apply`,
-        html: [j.description, j.requirements, j.benefits].filter(Boolean).join(""), postedAt: j.published_on ?? j.created_at, autoApplicable: false,
+        remote: j.telecommuting === true || j.workplace_type === "remote" || isRemote(loc), url, applyUrl: `${url}apply/`,
+        html: [j.description, j.requirements, j.benefits].filter(Boolean).join(""), postedAt: j.published_on ?? j.created_at, autoApplicable: true,
       });
     });
 }
@@ -366,7 +387,7 @@ const BOARDS: Record<Ats, (token: string, name?: string, keep?: TitleFilter) => 
 };
 export const ATS_NAMES = Object.keys(BOARDS) as Ats[];
 /** Boards whose application forms Resumetron fills on its own. */
-export const FILLABLE: Ats[] = ["greenhouse", "lever", "ashby"];
+export const FILLABLE: Ats[] = ["greenhouse", "lever", "ashby", "workable"];
 
 /** Confirms a board token exists and reports how many jobs it lists. */
 export async function checkBoard(ats: Ats, token: string): Promise<number> {

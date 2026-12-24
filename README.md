@@ -62,14 +62,14 @@ Code enforces these rules. They don't depend on the model following a prompt.
 
 | Source | Key | Coverage | How it applies |
 |---|---|---|---|
-| Job index | None | About a million openings on employers' own boards, updated daily by the open-source [job-board-aggregator](https://github.com/Riley-Dorrington/job-board-aggregator). The AI reads every new title you could apply to and picks the ones worth opening | On Greenhouse, Lever, Ashby and Workday |
-| Greenhouse, Lever, Ashby and Workday boards | None | Employers you name or it discovers | Fills in and sends the form |
-| SmartRecruiters, Workable and Recruitee boards | None | Employers you name or it discovers | By email, or you finish it |
+| Job index | None | About a million openings on employers' own boards, updated daily by the open-source [job-board-aggregator](https://github.com/Riley-Dorrington/job-board-aggregator). The AI reads every new title you could apply to and picks the ones worth opening | On Greenhouse, Lever, Ashby, Workable and Workday |
+| Greenhouse, Lever, Ashby, Workable and Workday boards | None | Employers you name or it discovers | Fills in and sends the form |
+| SmartRecruiters and Recruitee boards | None | Employers you name or it discovers | By email, or you finish it |
 | Himalayas | None | Remote jobs | Finds the employer's own form or address |
 | USAJOBS | Free | US federal jobs | You finish it |
 | Adzuna | Free | Most job sites | Finds the employer's own form or address |
 
-The index is downloaded once a day and searched on your computer. Every opening in your own area is considered, whatever its title. LinkedIn and Indeed aren't searched, because they ban accounts that apply automatically. LinkedIn's job alert emails work, though: send them to the address you connect under [Email](#email), and each job that is also on the employer's own board joins the search.
+The index is downloaded once a day, and the openings in places you could work are picked out on your computer. The AI then reads their titles. LinkedIn and Indeed aren't searched, because they ban accounts that apply automatically. LinkedIn's job alert emails work, though: send them to the address you connect under [Email](#email), and each job that is also on the employer's own board joins the search.
 
 When a good match has no form the tool can fill in, it looks for the employer's own posting, and then for a published address to send the application to. If it finds neither, the job is listed under "Good matches" in `resumetron queue`, with links and contacts. Outside of tech, expect to finish more of the good matches yourself than it can send, because many employers use hiring systems it can't fill in, such as iCIMS and Taleo. SmartRecruiters forms are left to you because they block automated browsers, and Resumetron doesn't try to get around that.
 
