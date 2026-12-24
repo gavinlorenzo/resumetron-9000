@@ -59,11 +59,18 @@ export function installSchedule(spec: ScheduleSpec): string {
     const when = spec.everyHours ? ["/SC", "HOURLY", "/MO", String(spec.everyHours)] : ["/SC", "DAILY", "/ST", spec.at ?? "09:00"];
     dropShared(spec.home);
     execFileSync("schtasks", ["/Create", "/F", "/TN", taskName(spec.home), ...when, "/TR", windowless(cmd)], { stdio: "pipe" });
+    keepRunning(taskName(spec.home));
     return line;
   }
   const current = cronLines().filter((l) => !isOurs(l, spec.home));
   execFileSync("crontab", ["-"], { input: [...current, line, ""].join("\n") });
   return line;
+}
+
+/** Windows leaves a task out on battery power, and after the computer was off. This one runs anyway, as soon as it can. */
+function keepRunning(task: string): void {
+  const settings = "New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable";
+  execFileSync("powershell.exe", ["-NoProfile", "-Command", `Set-ScheduledTask -TaskName '${task}' -Settings (${settings})`], { stdio: "pipe" });
 }
 
 export function removeSchedule(home?: string): void {

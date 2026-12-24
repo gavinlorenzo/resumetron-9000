@@ -124,6 +124,6 @@ type Resolved = Extract<Resolution, { status: "fill" }> extends infer R ? Omit<R
 const isOpen = (f: FieldRecord) => f.status === "needs_human";
 const keyOf = (f: Pick<FieldRecord, "label" | "options">) => `${questionKey(f.label)}|${(f.options ?? []).join("|")}`;
 /** Questions whose honest answer depends on which employer is asking. */
-const ABOUT_EMPLOYER = /\b(work(ed|ing)?|employ(ed|ee|ment)|appl(y|ied)|interviewed|relatives?|related|family|friends?|know|referred|contractor|intern(ed)?)\b.*\b(us|here|(this|our|the) (company|employer|organi[sz]ation|firm|agency|team))\b/i;
+const ABOUT_EMPLOYER = /\b(work(ed|ing)?|employ(ed|ee|ment)|appl(y|ied)|interviewed|relatives?|related|family|friends?|know|referred|contractor|intern(ed)?)\b.*\b(us|here|(this|our|the) (company|employer|organi[sz]ation|firm|agency|team))\b|\b(our|this) (communit(y|ies)|products?|platform|app|customers?)\b/i;
 /** One entry in the queue: a question asked by several employers, or one that is about this employer. */
 const questionOf = (f: FieldRecord, company: string) => (ABOUT_EMPLOYER.test(f.label) ? `${company}|` : "") + keyOf(f);

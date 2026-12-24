@@ -145,7 +145,8 @@ class DashboardData {
 
   applications() {
     return this.all(
-      `SELECT j.id, j.company, j.title, j.location, j.status, j.fit, j.reason, j.outcome, j.channel,
+      `SELECT j.id, j.company, j.title, j.location,
+              CASE WHEN j.status = 'matched' AND (json_extract(j.job_json, '$.autoApplicable') OR j.apply_url LIKE '%myworkdayjobs%') THEN 'queued' ELSE j.status END AS status, j.fit, j.reason, j.outcome, j.channel,
               j.prepared_at, j.submitted_at, j.updated_at, j.url, t.name AS track
        FROM jobs j LEFT JOIN tracks t ON t.id = j.track_id
        WHERE ${SHOWN}
@@ -288,7 +289,7 @@ function dashboardHandler(o: Pick<DashboardOptions, "ws" | "cfg" | "password">) 
 export function startDashboard(o: DashboardOptions): Promise<string> {
   const server = createServer(dashboardHandler(o));
   return new Promise((ok, fail) => {
-    server.once("error", fail);
+    server.once("error", (e: NodeJS.ErrnoException) => fail(e.code === "EADDRINUSE" ? new Error(`something is already running on port ${o.port}, perhaps this dashboard. Open it in your browser, or choose another port with --port`) : e));
     server.listen(o.port, o.host, () => ok(`http://${o.host === "0.0.0.0" ? "localhost" : o.host}:${o.port}`));
   });
 }

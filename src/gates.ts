@@ -50,7 +50,9 @@ const CITIZEN = /\b(u\.?s\.? citizen(ship)?|united states citizen(ship)?|us citi
 const CITIZEN_OR_PR = /\b(citizens? or (lawful )?(permanent residents?|green card)|permanent residents?|green card)\b/i;
 const OR_AUTHORIZED = /\bor\b[^.]{0,40}\b(authori[sz]ed|eligible|legally able|authori[sz]ation) to work\b/i;
 const CLEARANCE = /\b(ts\/sci|top secret|secret|security|public trust|dod|government)\s+(security\s+)?clearance\b|\bclearance\b[^.]{0,30}\b(ts\/sci|top secret|secret)\b/i;
-const OBTAIN = /\b(ability|able|eligib\w*|willing\w*)\b[^.]{0,30}\b(obtain|to get|receive|be granted)\b|\bobtain\b/i;
+const OBTAIN = /\b(ability|able|eligib\w*|willing\w*)\b[^.]{0,80}\b(obtain|get|receive|be granted|secure|pass|clearance)\b|\bobtain\b/i;
+/** "An active clearance or the ability to obtain one" is met by the second half. */
+const OR_OBTAIN = /\bor\b[^.]{0,40}\b(ability|able|eligib\w*|willing\w*)\b/i;
 const ACTIVE = /\b(active|current|existing|hold|holds|possess)\b/i;
 const YEARS = /\b(\d{1,2})\s*\+?\s*(?:-|to|–)?\s*(?:\d{1,2}\s*)?(?:\+\s*)?years?\b[^.]{0,50}\b(experience|exp\.)\b/i;
 const REQUIRED = /\b(require[ds]?|requirement|minimum|at least|must|need|needs|necessary|qualifications)\b/i;
@@ -90,14 +92,14 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
 
   const clearance = find(cls, CLEARANCE);
   if (clearance && !/\b(not required|no clearance)\b/i.test(clearance)) {
-    const obtainable = OBTAIN.test(clearance) && !ACTIVE.test(clearance.replace(/\bactive\b(?=[^.]{0,30}\bobtain)/i, ""));
+    const obtainable = OR_OBTAIN.test(clearance) || (OBTAIN.test(clearance) && !ACTIVE.test(clearance.replace(/\bactive\b(?=[^.]{0,30}\bobtain)/i, "")));
     const has = el.clearance;
     const conflict =
       has === null ? null : has === "active" ? false : obtainable ? (has === "eligible" ? false : el.usCitizen === false ? true : null) : true;
     hits.push({ hit: { gate: "clearance", quote: clearance, detail: obtainable ? "must be able to obtain a security clearance" : "requires an active security clearance" }, conflict });
   }
 
-  const OURS = /\bcombined\b|\b(our|the) (team|company|firm|staff|founders?|organization)\b|\bwe (have|bring|offer)\b/i;
+  const OURS = /\bcombined\b|\b(our|the) (team|company|firm|staff|founders?|organization)\b|\bwe (have|bring|offer)\b|^with (more than |over |nearly |almost )?\d+\+? years\b[^,]*, (?!you\b|candidates?\b|applicants?\b)/i;
   const yearClauses = cls.map((c) => ({ c, m: c.match(YEARS) })).filter((x) => x.m && REQUIRED.test(x.c) && !SOFT.test(x.c) && !EEO.test(x.c) && !OURS.test(x.c));
   // Postings list several paths ("a Bachelor's and 5 years, or a Master's and 2") and years for single
   // skills. Only the easiest one can turn someone away; the rest are for the model to weigh.
@@ -114,6 +116,7 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
 
   for (const c of cls) {
     if (!/\b(degree|diploma)\b|\b(ph\.?d|mba|doctorate)\b/i.test(c) || !REQUIRED.test(c) || SOFT.test(c) || EQUIVALENT.test(c) || STUDYING.test(c)) continue;
+    if (/\bor\b/i.test(c) && YEARS.test(c)) continue; // "a master's degree or 2 years of experience": the model weighs the choice
     // "Bachelor's or Master's degree required" is met by the lower one.
     const level = Math.min(...DEGREE.filter(([re]) => re.test(c)).map(([, n]) => n));
     if (level === 0) break;

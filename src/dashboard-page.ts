@@ -120,6 +120,7 @@ const STATUS = {
   skipped: "Skipped",
   rejected: "Screened out",
   matched: "Apply yourself",
+  queued: "Goes out next",
 };
 const STATUS_HELP = {
   submitted: "The employer's site confirmed the application.",

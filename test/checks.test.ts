@@ -49,7 +49,9 @@ test("clearance, years, degree and language gates", () => {
   assert.equal(checkGates(ts, el({ clearance: "eligible" })).reject?.gate, "clearance");
   assert.equal(checkGates(ts, el({ clearance: "active" })).reject, null);
   const obtain = posting("Must be able to obtain a Secret security clearance.");
-  assert.equal(checkGates(obtain, el({ clearance: "eligible" })).reject, null);
+  for (const p of [obtain, posting("Clearance Requirement: Must be eligible for Public Trust clearance."), posting("This position requires an active Public Trust clearance or the ability to obtain a Public Trust clearance."), posting("Candidates must be able to successfully pass a federal background investigation to secure and maintain DOE Q security clearance if required.")])
+    assert.equal(checkGates(p, el({ clearance: "eligible" })).reject, null, p.description);
+  assert.equal(checkGates(posting("Requires an active Secret clearance."), el({ clearance: "eligible" })).reject?.gate, "clearance");
   assert.equal(checkGates(posting("Clearance not required, but TS/SCI clearance preferred."), el({ clearance: "none" })).reject, null, "preferred, in its own clause");
 
   const years = posting("Requires a minimum of 7 years of experience in policy analysis.");
@@ -578,11 +580,16 @@ test("ordinary wording is never mistaken for a requirement or a scam", () => {
     "Must have a bachelor's degree or 4 years of related experience.",
     "Fluent in English or French.",
     "Our team has at least 20 years of combined experience.",
+    "A Master's degree or 2 years of experience is required.",
+    "Minimum 3 years experience, or a master's degree.",
+    "With more than 25 years of experience in the industry, Acme needs a coordinator who must love people.",
     "Requires 4+ years of experience.\nAn associate's degree with at least 1 year of experience is also accepted.",
   ]) assert.equal(checkGates(posting(text), junior).reject, null, text);
   const long = "x ".repeat(300);
-  for (const text of ["Purchase supplies and equipment for after-school programs.", "Deposit cash and check payments daily.", "Process each application fee.", "Base Pay: Starting at $14 per hour for training, with bonuses.", "What you will receive: Full time, bi-weekly pay at $13 per hour - Paid training and continued support.", "We will pay you to complete online training.", "Apply daily cash (check, ACH, wires and credit cards).", "You will cash a check for customers at the teller window.", "Package inspection duties on the packing line.", "You will buy equipment for client labs.", "Employees must purchase their own uniform shoes."]) assert.deepEqual(postingSignals(job(`${long} ${text}`)).severe, [], text);
+  for (const text of ["Purchase supplies and equipment for after-school programs.", "Deposit cash and check payments daily.", "Process each application fee.", "Base Pay: Starting at $14 per hour for training, with bonuses.", "What you will receive: Full time, bi-weekly pay at $13 per hour - Paid training and continued support.", "We will pay you to complete online training.", "Apply daily cash (check, ACH, wires and credit cards).", "You will cash a check for customers at the teller window.", "Package inspection duties on the packing line.", "You will buy equipment for client labs.", "Employees must purchase their own uniform shoes.", "You will purchase supplies for training events.", "Employees must cover shifts during training."]) assert.deepEqual(postingSignals(job(`${long} ${text}`)).severe, [], text);
   assert.match(postingSignals(job(`${long} You must pay a $50 registration fee.`)).severe.join(), /fee/);
+  assert.match(postingSignals(job(`${long} You will pay for your own training.`)).severe.join(), /pay for something/);
+  assert.match(postingSignals(job(`${long} Candidates must cover the cost of the training.`)).severe.join(), /pay for something/);
   assert.match(postingSignals(job(`${long} If selected for hire, agents must pay $50 for their background check.`)).severe.join(), /pay for something/);
 });
 

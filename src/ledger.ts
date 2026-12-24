@@ -479,6 +479,11 @@ export class Ledger {
     return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND screened_at IS NOT NULL AND fit >= ? AND reason LIKE 'screened:%' AND COALESCE(updated_at, discovered_at) >= ? ORDER BY fit DESC").all(minFit, daysAgo(7)) as unknown as JobRow[];
   }
 
+  /** Turned down this past week by a rule, before the model read them: a requirement they don't meet, or a warning sign. */
+  ruledOut(): JobRow[] {
+    return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND (reason LIKE 'gate:%' OR reason LIKE 'scam signal:%') AND COALESCE(updated_at, discovered_at) >= ? ORDER BY COALESCE(updated_at, discovered_at) DESC").all(daysAgo(7)) as unknown as JobRow[];
+  }
+
   /** The employer's own form for a job found somewhere else. */
   linkForm(id: string, applyUrl: string): void {
     this.db.prepare("UPDATE jobs SET apply_url = ?1, job_json = json_set(job_json, '$.applyUrl', ?1, '$.autoApplicable', json('true')) WHERE id = ?2").run(applyUrl, id);

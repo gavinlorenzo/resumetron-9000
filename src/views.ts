@@ -28,6 +28,7 @@ export function queueData(ledger: Ledger, cfg: Config, breadth: Goal["breadth"])
     stopped: ledger.byStatus("needs_human").filter((r) => r.stop !== "human_check").map(brief),
     droppedByAnswers: droppedByAnswers(ledger).map(brief),
     turnedDown: ledger.turnedDown(minFit(cfg, breadth)).map(brief),
+    ruledOut: ledger.ruledOut().map(brief),
   };
 }
 
@@ -60,6 +61,11 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
   section(
     "Turned down this week, but close (resumetron restore <id> applies after all)",
     ledger.turnedDown(minFit(cfg, breadth)).map((r) => `${line(r)}\n            ${(r.reason ?? "").replace(/^screened: /, "").slice(0, 200)}`),
+    5,
+  );
+  section(
+    "Left out this week for something the posting says (resumetron restore <id> if that's wrong)",
+    ledger.ruledOut().map((r) => `${line(r)}\n            ${(r.reason ?? "").replace(/^gate: /, "").slice(0, 200)}`),
     5,
   );
   section("Sent, latest first", ledger.sentApplications().map((a) => `  ${a.id.slice(0, 8)}  ${a.submitted_at.slice(0, 10)}  ${a.company} | ${a.title}${a.outcome && a.outcome !== "none" ? `  (${a.outcome})` : ""}`));
