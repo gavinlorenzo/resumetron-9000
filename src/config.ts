@@ -1,3 +1,4 @@
+import { DESIGNS } from "./resume/template.ts";
 import { z } from "zod";
 
 export const ProviderConfig = z.discriminatedUnion("type", [
@@ -103,6 +104,7 @@ export const Config = z.object({
   resume: z
     .object({
       maxPages: z.number().default(1),
+      design: z.enum(DESIGNS).default("classic"),
       /** Fill leftover space with the tailor's ranked reserve items instead of leaving white space. */
       fill: z.boolean().default(true),
     })

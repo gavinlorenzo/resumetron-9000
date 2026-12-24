@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { type Browser, type Page, chromium } from "playwright";
-import { coverHtml, resumeHtml } from "./resume/template.ts";
+import { type Design, coverHtml, resumeHtml } from "./resume/template.ts";
 import { addUnit, newestFirst, trimOnce } from "./resume/compose.ts";
 import type { Contact, Pool, ResumeDoc } from "./schema.ts";
 
@@ -14,6 +14,8 @@ const FONT_STEPS = [11, 10.5, 10];
 interface BrowserOptions {
   headless: boolean;
   channel?: string;
+  /** How resumes and letters look. */
+  design?: Design;
 }
 
 /** One shared browser for rendering PDFs and filling application forms. */
@@ -23,6 +25,10 @@ export class BrowserHost {
 
   constructor(opts: BrowserOptions) {
     this.opts = opts;
+  }
+
+  private get design(): Design {
+    return this.opts.design ?? "classic";
   }
 
   async newPage(headless = this.opts.headless): Promise<Page> {
@@ -73,7 +79,7 @@ export class BrowserHost {
       await page.emulateMedia({ media: "print" });
       const limit = CONTENT_HEIGHT_PX * maxPages - 4;
       const measure = async (d: ResumeDoc, pt: number) => {
-        await page.setContent(resumeHtml(d, pt));
+        await page.setContent(resumeHtml(d, this.design, pt));
         return page.evaluate(() => document.body.getBoundingClientRect().height);
       };
       const height = (pt: number) => measure(doc, pt);
@@ -108,7 +114,7 @@ export class BrowserHost {
       }
       const fillRatio = (await height(fontPt)) / (CONTENT_HEIGHT_PX * maxPages);
       doc = newestFirst(doc); // chosen and trimmed by relevance, printed by date
-      await page.setContent(resumeHtml(doc, fontPt, fillRatio < 0.55 ? 1.35 : fillRatio < 0.7 ? 1.2 : 1));
+      await page.setContent(resumeHtml(doc, this.design, fontPt, fillRatio < 0.55 ? 1.35 : fillRatio < 0.7 ? 1.2 : 1));
       await page.pdf({ path: outPath, format: "Letter", printBackground: true, preferCSSPageSize: true });
       return { doc, trimmed, added, fontPt, fillRatio };
     } finally {
@@ -119,7 +125,7 @@ export class BrowserHost {
   async renderCover(contact: Contact, paragraphs: string[], outPath: string): Promise<void> {
     const page = await this.newPage(true);
     try {
-      await page.setContent(coverHtml(contact, paragraphs));
+      await page.setContent(coverHtml(contact, paragraphs, this.design));
       await page.pdf({ path: outPath, format: "Letter", printBackground: true, preferCSSPageSize: true });
     } finally {
       await page.close();

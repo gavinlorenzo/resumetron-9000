@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { BrowserHost } from "../src/browser.ts";
-import { addUnit, compose } from "../src/resume/compose.ts";
+import { addUnit, compose, identityPlan } from "../src/resume/compose.ts";
 import { assessLetter } from "../src/tailor.ts";
 import { examplePool } from "./helpers.ts";
 
@@ -64,4 +64,21 @@ test("the specificity check rejects boilerplate and invented quotes", () => {
     ],
   };
   assert.deepEqual(assessLetter(specific, posting, "Example Civic Labs").problems, []);
+});
+
+test("every design reads the same to software: the same words in the same order", async () => {
+  const { DESIGNS } = await import("../src/resume/template.ts");
+  const { pdfText } = await import("../src/resume/verify.ts");
+  const pool = examplePool();
+  const { doc } = compose(pool, identityPlan(pool));
+  const texts: string[] = [];
+  for (const design of DESIGNS) {
+    const host = new BrowserHost({ headless: true, design });
+    const out = join(dir, `${design}.pdf`);
+    await host.renderResume(doc, out, 1);
+    await host.close();
+    texts.push((await pdfText(out)).replace(/\s+/g, "").toLowerCase());
+  }
+  assert.equal(texts[1], texts[0]);
+  assert.equal(texts[2], texts[0]);
 });

@@ -113,7 +113,7 @@ Add what they say to `answers.yaml`. When the run finishes, `resumetron queue` u
 
 Ask about anything else only when a form does. `resumetron queue --json` lists those questions, and each one now has a real job behind it: "The records job at the county wants to know if you have a driver's license." Background checks, lifting, a non-compete, relocation, a quiet place to work and the address of a past job come up this way.
 
-Pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and read them the answers it filled in (`resumetron show <id>`). Ask: "Would you be happy if I sent this?" If the run says the page is far from full, their pool is thin: ask about the jobs with the fewest bullets and add what they tell you. Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF.
+Pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and read them the answers it filled in (`resumetron show <id>`). Ask: "Would you be happy if I sent this?" If the run says the page is far from full, their pool is thin: ask about the jobs with the fewest bullets and add what they tell you. Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF. If they'd like a different look, there are three designs: set `resume: { design: modern }` (or `clean`, or `classic`) in `config.yaml`.
 
 Then offer Workday if the run said how many openings are there, and give that number. Large employers use it, and each one wants an account. If the person agrees to accounts being opened in their name, they choose a password used nowhere else and set it as `RESUMETRON_WORKDAY_PASSWORD`, and you set `workday: { createAccounts: true }` in `config.yaml`.
 

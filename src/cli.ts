@@ -4,7 +4,8 @@ import { homedir } from "node:os";
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { Command } from "commander";
+import { Command, Option } from "commander";
+import { DESIGNS } from "./resume/template.ts";
 import { BrowserHost } from "./browser.ts";
 import { type ExclusionKind, Ledger, type JobRow, type Outcome, SENT, screenOf, employerForm } from "./ledger.ts";
 import { quantities } from "./guard.ts";
@@ -92,7 +93,7 @@ async function withCtx<T>(fn: (ctx: Ctx) => Promise<T>, opts: { needGoal?: boole
   const w = ws();
   const cfg = loadConfig(w);
   const ledger = new Ledger(w.ledger);
-  const browser = new BrowserHost({ headless: cfg.browser.headless, channel: cfg.browser.channel });
+  const browser = new BrowserHost({ headless: cfg.browser.headless, channel: cfg.browser.channel, design: cfg.resume.design });
   const metered = meterFor(cfg, ledger);
   try {
     const ctx: Ctx = {
@@ -237,13 +238,14 @@ program
 
 program
   .command("render").helpGroup("Looking inside:")
-  .description("render your whole pool in the standard format (no AI)")
+  .description("render your whole pool as a PDF, to see how a design looks (no AI)")
   .option("-o, --out <file>", "output PDF", "resume.pdf")
+  .addOption(new Option("--design <name>", "the design (default: resume.design in config.yaml)").choices(DESIGNS))
   .option("--pages <n>", "page limit", "2")
   .action(async (o) => {
     const w = ws();
     const pool = loadPool(w);
-    const browser = new BrowserHost({ headless: true });
+    const browser = new BrowserHost({ headless: true, design: o.design ?? loadConfig(w).resume.design });
     try {
       const { doc } = compose(pool, identityPlan(pool));
       const r = await browser.renderResume(doc, resolve(o.out), Number(o.pages));
