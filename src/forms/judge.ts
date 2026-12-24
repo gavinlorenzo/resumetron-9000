@@ -96,7 +96,7 @@ Applying already says they are willing to do the job's everyday work. "Are you c
 
 Agreeing to privacy notices, terms or text messages about the application is theirs to give: "answer" only when a statement covers it.
 
-For "answer", give the answer in the form's terms: one of the options word for word (a list of them when several may be chosen), "Yes" for a box to tick, or for a text box the short answer itself. In "basis", give the statement that settles it, such as "S4" or "S2, S7". If only their background settles it, such as a yes or no about experience they plainly have, copy the exact phrase from the background instead.
+For "answer", give the answer in the form's terms: one of the options word for word (a list of them when several may be chosen), "Yes" for a box to tick, or for a text box the short answer itself. When they have said they have none of what a text box asks for, such as a LinkedIn profile, the answer is "None". In "basis", give the statement that settles it, such as "S4" or "S2, S7". If only their background settles it, such as a yes or no about experience they plainly have, copy the exact phrase from the background instead.
 
 Set "rulesOut" to true when the honest answer tells this employer they can't do the job as it is posted, because of its schedule, place, start date or pay: "No" to "Can you work Saturdays, as this role requires?". The software then drops the job instead of sending an application that turns itself down. It takes a plain conflict with something they said. When a question combines several things and they can do some of them, or their words leave room, the verdict is "ask". A missing skill or fewer years of experience is not a reason.
 

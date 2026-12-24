@@ -298,6 +298,12 @@ const CONSENT_BOX = /market|newsletter|promot|special offers|talent (pool|commun
 
 const tickedForYou = (f: FormField) => Boolean(f.value) && ((f.kind === "checkbox" && CONSENT_BOX.test(f.label)) || (f.kind === "checkbox-group" && CONSENT_BOX.test(`${f.label} ${f.options.join(" ")}`)));
 
+/** "May we text you?" The "No" to pick when nothing they've said agrees to it: it commits them to nothing. */
+const refusal = (f: FormField) =>
+  /\b(text you|text messag\w*|sms|marketing|newsletter|job alerts|talent (pool|community|network))\b/i.test(f.label) && /permission|consent|agree|opt|receive|may we|can we|would you like/i.test(f.label)
+    ? f.options.find((o) => /^no\b/i.test(o.trim()))
+    : undefined;
+
 const HISTORY_DATE = /^(start|end|from|to)( date)? (month|year)\s*\*?$/i;
 
 /** Why a job is dropped when an honest answer would turn the application down. */
@@ -338,6 +344,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else if (v.verdict === "answer" && !f.required && !f.options.length && /^(none|n\/?a)$/i.test(String(v.value))) out.set(f, { field: f, status: "skip", reason: "you have none" });
     else if (v.verdict === "answer") out.set(f, { ...settle(f, v.value, v.from, v.because), ...(v.rulesOut ? { rulesOut: true } : {}) });
     else if (!f.required && tickedForYou(f)) out.set(f, { field: f, status: "fill", value: f.kind === "checkbox" ? "false" : [], source: "llm", because: "the form had ticked this for you, and nothing you've said agrees to it" });
+    else if (refusal(f)) out.set(f, { field: f, status: "fill", value: refusal(f)!, source: "llm", because: "nothing you've said agrees to it" });
     else out.set(f, missing(f, v.verdict === "ask" ? v.reason : "optional"));
   }
   if (inp.write === "now") for (const r of await writeAnswers(inp.llm, toWrite, inp)) out.set(r.field, r);
