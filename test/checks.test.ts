@@ -666,7 +666,7 @@ test("the latest job goes by its dates and is never a club, and an answer about 
   dirs.push(root);
   const ws = workspaceAt(root);
   writeYaml(ws.pool, pool);
-  const q = { id: "x", label: "Your latest job: Reason for Leaving", kind: "text" as const, options: [], why: "", jobs: [] };
+  const q = { id: "x", label: "Your latest job: Reason for Leaving", kind: "text" as const, options: [], why: "", jobs: [], finishes: 0 };
   answerQuestion(ws, undefined as never, q, "The internship ended");
   assert.equal(loadAnswers(ws).answers.length, 1);
   work.entries.push({ ...work.entries[0], id: "new", org: "Prairie Legal Clinic", roles: [{ ...work.entries[0].roles[0], id: "new-r", title: "Clerk", dates: "2025 - Present" }] });

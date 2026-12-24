@@ -97,11 +97,18 @@ answers:   # write only the ones they have answered so far
 
 A job counts as local only when its town is in `locations`, so write out the suburbs and towns within the distance they gave you, often 10 to 30 of them. Set in `eligibility` only what they told you, and leave the rest null. For each employer they named, find the careers page and run `resumetron boards --add <url> --name "<employer>"`.
 
-**5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes. Meanwhile, send one message with what almost every form asks. Tell them a few words each will do, and that they can skip any:
+**5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes. Meanwhile, send one short message with what almost every form asks. Tell them a few words each will do, and that they can skip any:
 
 - Are you authorized to work here, will you ever need sponsorship, and are you over 18 and over 21?
 - When can you start, and which hours can you work: evenings, weekends, holidays?
 - What pay should I ask for? Some forms take only a number, so save one with its period ("$18 an hour").
+- Most forms make you accept a privacy notice, certify that your answers are true, and agree to texts about the application. Should I accept those for you, or show you each one?
+- Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
+- What is your LinkedIn address? It's fine if you don't have one.
+- If you are a student: when did you start, when do you graduate, and what year are you in? For summer jobs, where will you be and between which dates?
+
+Add what they say to `answers.yaml`. When they have seen a finished application and like it, send the second message. Say that these answers let you apply without stopping to ask:
+
 - Have you applied to any employers yourself in the past year? Are there any you'd love to work for, or that I should avoid, such as your current one?
 - (Only when a job on the resume has years without months:) Which months did you start and finish there? Forms ask for years of experience, and "2021 - 2023" could be one year or three. Put the months in `pool.yaml`.
 - For your last job or two: what is the street address with its ZIP code, why did you leave, and may we contact them? Some forms won't go on without these.
@@ -109,14 +116,12 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - When a form asks about other software, certificates or experience your resume doesn't mention, should I answer No, or stop and ask you each time? Answering No keeps applications moving; asking gives you the chance to say Yes.
 - Is any job missing from your resume, even a short or old one? Forms ask "Have you ever worked for us?", and I'll answer from your list.
 - Do you have relatives or friends at any employer we might apply to?
-- What is your LinkedIn address? It's fine if you don't have one.
-- Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
-- Most forms make you accept a privacy notice, certify that your answers are true, and agree to texts about the application. Should I accept those for you, or show you each one?
-- If you are a student: when did you start, when do you graduate, and what year are you in? For summer jobs, where will you be and between which dates?
+- Have you signed a non-compete with any employer?
+- (Only when they want remote work:) Have you worked or studied from home before? Do you have a quiet room for it, and which internet provider do you use?
 
-Add what they say to `answers.yaml`. When the run finishes, `resumetron queue` uses the new answers. If the best match stopped on a question they have since answered, `resumetron repack <id>` fills in its form in about a minute without sending it.
+Add these to `answers.yaml` too. When the run finishes, `resumetron queue` uses the new answers. If the best match stopped on a question they have since answered, `resumetron repack <id>` fills in its form in about a minute without sending it.
 
-Ask about anything else only when a form does. `resumetron queue --json` lists those questions, and each one now has a real job behind it: "The records job at the county wants to know if you have a driver's license." Background checks, lifting, a non-compete, relocation, a quiet place to work and the address of a past job come up this way.
+Ask about anything else only when a form does. `resumetron queue --json` lists those questions, and each one now has a real job behind it: "The records job at the county wants to know if you have a driver's license." Background checks, lifting and relocation come up this way.
 
 Pick the best result from `resumetron queue`, open its resume PDF from `applications/`, and read them the answers it filled in and the cover letter, when there is one (`resumetron show <id>` has both). Ask whether the letter sounds like them, above all where it gives a reason or a belief. Ask: "Would you be happy if I sent this?" If the run says the page is far from full, their pool is thin: ask about the jobs with the fewest bullets and add what they tell you. Fix what they don't like in the pool or in `lessons:` in `goal.yaml`, never in the PDF. If they'd like a different look, there are three designs: set `resume: { design: modern }` (or `clean`, or `classic`) in `config.yaml`.
 
@@ -134,7 +139,7 @@ Finish with what to expect. About 3 to 6 applications in 100 lead to an intervie
 
 Run the install command again first, then `resumetron skill`: they update the tool and these instructions, and leave their workspace alone. Run `resumetron queue` and `resumetron strategy`, then tell them in a few sentences what went out, what came back and what needs them.
 
-- **Questions.** `resumetron queue --json` gives every question in full with its options, once each, and the applications waiting on it. Group the ones about the same thing, ask the person, then run `resumetron answer <question id> "<answer>"`. That releases every application waiting on it. Add `--only <job id>` when the answer fits only one employer.
+- **Questions.** `resumetron queue --json` gives every question in full with its options, once each, and the applications waiting on it. `finishes` counts the applications that wait on nothing else, so ask those questions first. Group the ones about the same thing, ask the person, then run `resumetron answer <question id> "<answer>"`. That releases every application waiting on it. Add `--only <job id>` when the answer fits only one employer.
 - **Sites that asked for a human check.** Some sites want to see a person before they take an application, and those applications wait. With the person at the computer, run `resumetron finish` in the background: each one opens in a browser window, filled in. They pass the check, look it over and press Submit, and the next one opens. It records what was sent.
 - **Good matches it can't send.** Open the link with them, or run `resumetron apply <job id> --handoff` to open the form filled in as far as possible. It records the application when the site confirms it. If no confirmation was seen, run `resumetron outcome <job id> submitted`.
 - **Something they'd change.** If it applies to every application, add it to `lessons:` in `goal.yaml`.

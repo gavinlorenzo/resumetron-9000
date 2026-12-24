@@ -278,6 +278,7 @@ test("one answer releases every application that was waiting on the question", a
   assert.equal(rest.length, 0);
   assert.match(q.label, /sponsorship/);
   assert.equal(q.jobs.length, 2);
+  assert.equal(q.finishes, 2);
   writeYaml(ctx.ws.answers, ctx.bank);
   answerQuestion(ctx.ws, ledger, q, "No");
   ctx.bank = loadAnswers(ctx.ws);

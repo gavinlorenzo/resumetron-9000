@@ -8,7 +8,7 @@ import { ABOUT_A_JOB, jobName } from "./latest.ts";
 import { type Workspace, loadAnswers, loadPool, writeYaml } from "./workspace.ts";
 
 // Forms keep asking the same few things. Every question that is holding applications back is
-// listed once, most common first; one answer releases every application that was waiting on it.
+// listed once, the ones that finish an application by themselves first; one answer releases every application that was waiting on it.
 
 export interface OpenQuestion {
   id: string;
@@ -18,20 +18,25 @@ export interface OpenQuestion {
   why: string;
   /** Applications waiting on it. */
   jobs: { id: string; company: string; title: string }[];
+  /** How many of those wait on nothing else. */
+  finishes: number;
 }
 
 export function openQuestions(ledger: Ledger): OpenQuestion[] {
   const out = new Map<string, OpenQuestion>();
   for (const row of ledger.byStatus("needs_human")) {
-    for (const f of (row.packet_dir && readFields(row.packet_dir)?.fields) || []) {
+    const fields = (row.packet_dir && readFields(row.packet_dir)?.fields) || [];
+    const open = new Set(fields.filter(isOpen).map((f) => questionOf(f, row)));
+    for (const f of fields) {
       if (f.status !== "needs_human" || f.kind === "file" || AI_CHECK.test(f.label)) continue;
       const key = questionOf(f, row);
-      const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, kind: f.kind, options: f.options ?? [], why: f.reason, jobs: [] };
+      const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, kind: f.kind, options: f.options ?? [], why: f.reason, jobs: [], finishes: 0 };
       q.jobs.push({ id: row.id, company: row.company, title: row.title });
+      if (open.size === 1 && open.has(key)) q.finishes++;
       out.set(key, q);
     }
   }
-  return [...out.values()].sort((a, b) => b.jobs.length - a.jobs.length);
+  return [...out.values()].sort((a, b) => b.finishes - a.finishes || b.jobs.length - a.jobs.length);
 }
 
 /** "Can you work the hours of this role?": a No here turns the application down. */
