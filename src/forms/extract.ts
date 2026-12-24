@@ -88,6 +88,15 @@ export async function extractFields(page: Page): Promise<FormField[]> {
         const t = textOf(wd.querySelector("label,legend"));
         if (t) return t;
       }
+      // BambooHR: a list's own aria-label adds what it shows ("State –Select–"), and the upload box is only called "file-input".
+      const bamboo = textOf(el.closest('[data-fabric-component$="InputWrapper"]')?.querySelector("label") ?? null);
+      if (bamboo) return bamboo;
+      if (el.getAttribute("aria-label") === "file-input") {
+        for (let p = el.parentElement, d = 0; p && d < 5; p = p.parentElement, d++) {
+          const t = textOf(p).replace(/choose file|no file selected|\*/gi, "").trim();
+          if (t) return t.slice(0, 100);
+        }
+      }
       const labelledBy = el.getAttribute("aria-labelledby");
       if (labelledBy) {
         const t = labelledBy.split(/\s+/).map((id) => textOf(document.getElementById(id))).join(" ").trim();

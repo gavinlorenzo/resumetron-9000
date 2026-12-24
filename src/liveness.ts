@@ -71,6 +71,12 @@ async function viaApi(job: Job): Promise<Liveness | null> {
       if (!res.ok) return { state: "unknown", detail: `Workable answered HTTP ${res.status}` };
       return ((await res.json()) as any).state === "published" ? { state: "open", detail: "listed on Workable" } : { state: "closed", detail: "Workable says this job is closed" };
     }
+    if (u.hostname.endsWith(".bamboohr.com")) {
+      const res = await get(`${u.origin}${u.pathname.replace(/\/$/, "")}/detail`);
+      if (res.status === 404) return { state: "closed", detail: "BambooHR no longer lists this job" };
+      if (!res.ok) return { state: "unknown", detail: `BambooHR answered HTTP ${res.status}` };
+      return ((await res.json()) as any).result?.jobOpening?.jobOpeningStatus === "Open" ? { state: "open", detail: "listed on BambooHR" } : { state: "closed", detail: "BambooHR says this job is closed" };
+    }
     const ashby = u.hostname === "jobs.ashbyhq.com" && u.pathname.match(/^\/([^/]+)\/([0-9a-f-]{36})/i);
     if (ashby) {
       const ids = await ashbyIds(decodeURIComponent(ashby[1]));

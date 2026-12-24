@@ -362,6 +362,13 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   if (inp.write === "now") for (const r of await writeAnswers(inp.llm, toWrite, inp)) out.set(r.field, r);
   else for (const f of toWrite) out.set(f, inp.write === "later" ? { field: f, status: "draft", reason: "to be written" } : missing(f, "needs a written answer (written answers are off in this mode)"));
   payAmounts(fields, out);
+  // A form with a box for the city wants only the street under "Address".
+  const [street, unit] = streetParts(pool.contact.address);
+  const box = (re: RegExp) => fields.find((f) => !f.history && re.test(normalize(f.label)));
+  const address = box(/^((home|mailing|current) )?address$/);
+  if (address && street && box(/^((home|current) )?city$/) && out.get(address)?.status === "fill") {
+    out.set(address, { field: address, status: "fill", value: unit && !box(/^(address line 2|apartment|apt|suite|unit)\b/) ? `${street}, ${unit}` : street, source: "identity" });
+  }
   return fields.map((f) => {
     const r = out.get(f)!; // page order
     if (r.status === "fill" && f.kind === "checkbox" && f.required && r.value === "false") return missing(f, "the form only goes out with this box ticked, and nothing you've said agrees to it");

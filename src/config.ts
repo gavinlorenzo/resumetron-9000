@@ -123,7 +123,7 @@ export const Config = z.object({
     .prefault({}),
   sources: z
     .object({
-      /** A public daily index of openings on employers' own Greenhouse, Lever, Ashby and Workday boards. Free, no key. */
+      /** A public daily index of openings on employers' own boards. Free, no key. */
       directory: z.boolean().default(true),
       /** Free, keyless keyword search. Remote roles only, so used when goal.remoteOk is true. */
       himalayas: z.boolean().default(true),

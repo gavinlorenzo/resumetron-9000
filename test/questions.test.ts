@@ -333,3 +333,15 @@ test("what the tool assumes about an applicant never settles a personal question
   assert.equal(await ask("Have you previously worked in e-learning?", complete), "ask");
   assert.equal(await ask("Have you ever been convicted of a felony?", complete, "No"), "ask");
 });
+
+test("a BambooHR form is read and filled in like any other", async () => {
+  const page = await browser.newPage();
+  const box = (label: string, control: string) => `<div data-fabric-component="TextField InputWrapper"><label>${label}<span aria-hidden="true"> *</span></label><div>${control}</div></div>`;
+  await page.setContent(`<form>${box("Address", '<input name="streetAddress.value">')}${box("City", '<input name="city.value">')}<div><div>Resume*</div><div><button type="button">Choose File</button><input type="file" aria-label="file-input" required></div></div></form>`);
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.map((f) => f.label.replace(/ ?\*/, "")), ["Address", "City", "Resume"]);
+  const filled = await resolveFields(fields, formInputs(examplePool()));
+  assert.deepEqual(filled.map((r) => (r.status === "fill" ? r.value : r.status)).slice(0, 2), ["100 Example Street", "Springfield"]);
+  assert.equal(filled[2].status, "fill");
+  await page.close();
+});

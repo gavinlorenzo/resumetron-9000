@@ -13,7 +13,7 @@ import { errorMessage, normalize, shortHash } from "./util.ts";
 // Resumetron can fill, in places the seeker can work, are kept.
 
 const INDEX = "https://raw.githubusercontent.com/Riley-Dorrington/job-board-data/HEAD/data/chunks";
-const FILLABLE = new Set(["Greenhouse", "Lever", "Ashby", "Workable", "Paylocity", "Workday"]);
+const FILLABLE = new Set(["Greenhouse", "Lever", "Ashby", "Workable", "Paylocity", "BambooHR", "Workday"]);
 
 /** A "remote" title posted in this many cities is an advertisement for applicants, not a job... */
 const CLONED = 5;
@@ -125,7 +125,7 @@ export class Directory {
   private async load(): Promise<Cache> {
     if (this.cache) return this.cache;
     const { goal, home, log } = this.opts;
-    const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, goal.eligibility.yearsExperience, home.country, home.state, this.opts.workday, goal.targetRoles]));
+    const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, goal.eligibility.yearsExperience, home.country, home.state, this.opts.workday, goal.targetRoles, [...FILLABLE]]));
     const aim = shortHash(JSON.stringify(goal.targetRoles));
     let old: Cache | undefined;
     if (existsSync(this.path)) {

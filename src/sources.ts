@@ -153,6 +153,7 @@ async function readOpening(url: string, code: string, title: string, location = 
   }
   if (board?.ats === "ashby") return (await ashby(board.token, await employerName(url, title, code))).find((j) => canonicalUrl(j.url) === canonicalUrl(url)) ?? null;
   if (isPaylocityUrl(url)) return paylocityPosting(url, code);
+  if (isBambooUrl(url)) return bambooPosting(url, code);
   if (u.hostname === "apply.workable.com") return board ? workablePosting(url, code) : workableListing(url, code, title, location);
   if (board?.ats === "workday") return workdayPosting(url, code, "");
   return null;
@@ -161,8 +162,8 @@ async function readOpening(url: string, code: string, title: string, location = 
 /** A posting read from any link: through the employer's hiring system when it's one we know, otherwise from the page. */
 export async function readPosting(url: string): Promise<{ description: string; title?: string; company?: string }> {
   const token = boardFromUrl(url)?.token;
-  const job = token ? await readOpening(url, token, "").catch(() => null) : null;
-  if (token && job) return { ...job, company: await employerName(url, job.title, job.company) };
+  const job = token || isSinglePostingUrl(url) ? await readOpening(url, token ?? "", "").catch(() => null) : null;
+  if (job) return token ? { ...job, company: await employerName(url, job.title, job.company) } : job;
   const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000" }, signal: AbortSignal.timeout(20_000) });
   const html = res.ok ? await res.text() : "";
   const description = htmlToText(html);
@@ -376,7 +377,25 @@ async function breezyPosting(raw: string, company: string): Promise<Job | null> 
 }
 
 /** Boards read one posting at a time, because they have no listing API to sweep. */
-export const isSinglePostingUrl = (url: string) => isManatalUrl(url) || isBreezyUrl(url) || isPaylocityUrl(url);
+export const isSinglePostingUrl = (url: string) => isManatalUrl(url) || isBreezyUrl(url) || isPaylocityUrl(url) || isBambooUrl(url);
+
+const BAMBOO = /^https:\/\/([\w-]+)\.bamboohr\.com\/(?:careers|jobs)\/(\d+)/i;
+export const isBambooUrl = (url: string) => BAMBOO.test(url);
+
+/** One BambooHR posting. */
+async function bambooPosting(raw: string, company: string): Promise<Job | null> {
+  const [, tenant, id] = raw.match(BAMBOO)!;
+  const base = `https://${tenant}.bamboohr.com/careers`;
+  const j = (await fetchJson(`${base}/${id}/detail`)).result?.jobOpening;
+  if (!j || j.jobOpeningStatus !== "Open") return null;
+  const about = await fetchJson(`${base}/company-info`).catch(() => undefined);
+  const place = [j.location?.city ?? j.atsLocation?.city, j.location?.state ?? j.atsLocation?.state, j.location?.addressCountry ?? j.atsLocation?.country].filter(Boolean).join(", ");
+  return job({
+    source: "bamboohr", company: about?.result?.name ?? company, title: j.jobOpeningName, location: place, remote: j.locationType === "1" || isRemote(place, j.jobOpeningName),
+    url: `${base}/${id}`, applyUrl: `${base}/${id}`, postedAt: j.datePosted, ...salaryRange(j.compensation ?? undefined), autoApplicable: true,
+    html: `${typeLine(j.employmentStatusLabel ?? undefined)}${j.compensation ? `<p>Pay: ${j.compensation}</p>` : ""}${j.description ?? ""}`,
+  });
+}
 
 /** One Paylocity posting. Its page carries job data for search engines (date, pay, town) unless the job is remote. */
 async function paylocityPosting(raw: string, company: string): Promise<Job | null> {
@@ -402,7 +421,7 @@ async function paylocityPosting(raw: string, company: string): Promise<Job | nul
 
 /** A single posting read from its URL, on the boards that are read one posting at a time. */
 const singlePosting = (url: string, company: string, title: string) =>
-  isManatalUrl(url) ? manatalPosting(url, company) : isBreezyUrl(url) ? breezyPosting(url, company) : isPaylocityUrl(url) ? paylocityPosting(url, company) : workdayPosting(url, company, title);
+  isManatalUrl(url) ? manatalPosting(url, company) : isBreezyUrl(url) ? breezyPosting(url, company) : isPaylocityUrl(url) ? paylocityPosting(url, company) : isBambooUrl(url) ? bambooPosting(url, company) : workdayPosting(url, company, title);
 
 /** One Workday posting, from its own URL or by looking the title up on the employer's Workday site. */
 async function workdayPosting(raw: string, company: string, title: string): Promise<Job | null> {

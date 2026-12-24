@@ -17,7 +17,7 @@ import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packet
 import { addCoverLetter } from "./prepare.ts";
 import type { Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
-import { isBreezyUrl } from "./sources.ts";
+import { isBambooUrl, isBreezyUrl } from "./sources.ts";
 import { errorMessage, sleep } from "./util.ts";
 
 // Applies to one job: reads its form, decides the answers, fills it in, and sends it when told to.
@@ -117,6 +117,12 @@ async function openForm(ctx: Ctx, page: Page, job: Job, resumePath?: string) {
   await page.waitForTimeout(1000);
   await declineCookies(page);
   if (isPaylocityUrl(job.applyUrl) && !(await passResumePopup(page, resumePath))) throw new TurnedAway(job.applyUrl, "the resume upload didn't finish");
+  if (isBambooUrl(job.applyUrl)) {
+    // The posting is shown first, and the form replaces it.
+    await page.locator("button, a").filter({ visible: true, hasText: /^\s*apply (for this job|now)?\s*$/i }).first().click({ timeout: 15_000 }).catch(() => {});
+    await page.waitForSelector("input", { timeout: 15_000 }).catch(() => {});
+    await page.waitForTimeout(1000);
+  }
   const fields = await extractFields(page);
   return fields.length >= 2 && fields.some((f) => /e-?mail|name/i.test(f.label)) ? fields : null;
 }
