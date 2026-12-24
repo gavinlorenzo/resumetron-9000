@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
@@ -184,7 +184,9 @@ program
     const from = fileURLToPath(new URL("../.claude/skills/resumetron", import.meta.url));
     for (const [app, dir] of [["Claude Code", ".claude"], ["Codex", ".codex"]]) {
       if (app !== "Claude Code" && !existsSync(join(homedir(), dir))) continue;
-      cpSync(from, join(homedir(), dir, "skills", "resumetron"), { recursive: true });
+      const to = join(homedir(), dir, "skills", "resumetron");
+      // A folder linked to this copy is up to date already.
+      if (!existsSync(to) || realpathSync(to) !== realpathSync(from)) cpSync(from, to, { recursive: true });
       log(`Added to ${app}. Start it and ${app === "Codex" ? "ask it to use the resumetron skill" : "type /resumetron"}.`);
     }
   });
