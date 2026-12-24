@@ -357,6 +357,7 @@ test("an employer's own site is followed to the form for that job and no other",
     "/careers": '<h1>Careers</h1><a href="/jobs/1">Senior Clerk</a><a href="/jobs/2">Records Clerk (Remote)</a>',
     "/jobs/2": '<h1>Records Clerk (Remote)</h1><a href="/apply/2">Apply now</a>',
     "/apply/2": form,
+    "/search": `<input placeholder="Search jobs" onkeydown="if (event.key === 'Enter') document.body.innerHTML = '<div role=button onclick=&quot;location.href=\\'/apply/2\\'&quot;>' + this.value + '</div>'">`,
   };
   const page = async () => {
     const p = await browser.newPage();
@@ -365,7 +366,8 @@ test("an employer's own site is followed to the form for that job and no other",
   };
   const host = { newPage: page } as unknown as BrowserHost;
   const url = "https://www.acmerobotics.test/careers";
-  assert.equal(await findOwnForm(host, { company: "Acme Robotics", title: "Records Clerk (Remote)" }, url, 10_000), "https://www.acmerobotics.test/apply/2");
+  assert.deepEqual(await findOwnForm(host, { company: "Acme Robotics", title: "Records Clerk (Remote)" }, url, 10_000), { form: "https://www.acmerobotics.test/apply/2" });
+  assert.deepEqual(await findOwnForm(host, { company: "Acme Robotics", title: "Night Guard" }, "https://www.acmerobotics.test/search", 10_000), { form: "https://www.acmerobotics.test/apply/2" }, "through the site's own search");
   assert.equal(await findOwnForm(host, { company: "Acme Robotics", title: "Data Analyst" }, url, 10_000), undefined);
   assert.equal(await findOwnForm(host, { company: "Other Company", title: "Records Clerk (Remote)" }, url, 10_000), undefined, "only on the company's own domain");
 });

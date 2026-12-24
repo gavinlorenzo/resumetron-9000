@@ -262,7 +262,7 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
       const more = await sweepNewBoards(run.camp);
       if (more) log(`  read their boards: ${more} more new postings, screened on the next run`);
     }
-    await searchEmployerSites(ctx, run.minFit, cfg.quota.maxPerRun - run.sendable().length);
+    await searchEmployerSites(ctx, run.camp, run.minFit, cfg.quota.maxPerRun - run.sendable().length);
     for (const row of ledger.screened(run.minFit)) picks.push({ row, job: ledger.job(row) });
   }
   // Forms prepared while every application needed your approval go out once submitting is automatic.
@@ -271,7 +271,7 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
 }
 
 /** Good matches whose employer takes applications on its own website: each site is searched once for the job's form. */
-async function searchEmployerSites(ctx: Ctx, minFit: number, need: number): Promise<void> {
+async function searchEmployerSites(ctx: Ctx, camp: CampaignCtx, minFit: number, need: number): Promise<void> {
   const { cfg, ledger, log } = ctx;
   let found = 0;
   let left = cfg.campaign.maxLookupsPerRun;
@@ -285,9 +285,16 @@ async function searchEmployerSites(ctx: Ctx, minFit: number, need: number): Prom
       const form = await findOwnForm(ctx.browser, job, known.employerUrl, cfg.browser.navigationTimeoutMs);
       ledger.setScreen(row.id, { ...known, siteSearched: true });
       if (!form) continue;
-      ledger.linkForm(row.id, form);
+      if ("form" in form) {
+        ledger.linkForm(row.id, form.form);
+        log(`  found the application form on ${job.company}'s own site`);
+      } else {
+        const linked: string[] = [];
+        await linkForm(camp, job, [form.elsewhere], linked);
+        if (!linked.length) continue;
+        log(`  ${job.company}'s own site leads to its posting: ${linked.join(", ")}`);
+      }
       found++;
-      log(`  found the application form on ${job.company}'s own site`);
     } catch {} // a site that didn't answer is tried again on the next run
   }
 }
