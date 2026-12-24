@@ -33,7 +33,8 @@ export function hardFilter(job: Job, goal: Goal, cfg: Config, home: Home = {}): 
   if (goal.minSalary && job.salaryMax && job.salaryMax < goal.minSalary) return `pays up to ${job.salaryMax}`;
   if (job.postedAt) {
     const age = (Date.now() - Date.parse(job.postedAt)) / 86_400_000;
-    if (age > cfg.matching.maxAgeDays) return `posted ${Math.round(age)} days ago`;
+    // An employer's own board still lists it today, so it gets twice as long as a copy on a job site.
+    if (age > cfg.matching.maxAgeDays * (job.autoApplicable ? 2 : 1)) return `posted ${Math.round(age)} days ago`;
   }
   return null;
 }

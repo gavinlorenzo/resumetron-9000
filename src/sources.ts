@@ -222,9 +222,9 @@ async function workableListing(url: string, company: string, title: string, loca
     const found = await fetchJson(`https://jobs.workable.com/api/v1/jobs?${search}`);
     const j = found.jobs.find((x: any) => name(x.company.title) === name(company) && sameJob(x.title, title));
     if (j) {
-      const places = (j.locations ?? []).filter((l: string) => l !== "TELECOMMUTE").join("; ");
       return job({
-        source: "workable", company: j.company.title, title: j.title, location: places, remote: j.workplace === "remote",
+        source: "workable", company: j.company.title, title: j.title, remote: j.workplace === "remote",
+        location: location.replace(/ \(\+.*$/, ""), // the same job is listed once for each place, so this may be another place's copy
         url, applyUrl: `${url.replace(/\/$/, "")}/apply`, html: [j.employmentType && `<p>${j.employmentType}</p>`, j.description, j.requirementsSection, j.benefitsSection].filter(Boolean).join(""),
         postedAt: j.created, autoApplicable: true,
       });
@@ -592,7 +592,7 @@ const READ_AT_ONCE = 10;
 /** Live sources for one campaign. `cacheDir` holds the day's copy of the job index. */
 export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDir: string; log: (s: string) => void; meter: Meter }): SourceSet {
   const directory = cfg.sources.directory
-    ? new Directory({ dir: camp.cacheDir, goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays, workday: workdayReady(cfg), log: camp.log })
+    ? new Directory({ dir: camp.cacheDir, goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays * 2, workday: workdayReady(cfg), log: camp.log })
     : undefined;
   return {
     async employerPosting(company, title) {
