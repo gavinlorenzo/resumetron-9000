@@ -7,7 +7,8 @@ import { checkGates } from "../src/gates.ts";
 import { postingSignals, payTransparencyPlace } from "../src/legitimacy.ts";
 import { CLOSED_TEXT } from "../src/liveness.ts";
 import { Ledger } from "../src/ledger.ts";
-import { fitFrom } from "../src/match.ts";
+import { excerpt, fitFrom, tooSenior } from "../src/match.ts";
+import { sameEmployer } from "../src/sources.ts";
 import { coverRequested } from "../src/posting.ts";
 import { Eligibility, type Job } from "../src/schema.ts";
 import type { Resolution } from "../src/forms/resolve.ts";
@@ -534,4 +535,31 @@ test("hourly pay is compared as a year of it, and towns without a state are take
   assert.equal(at("Columbus Metropolitan Area"), null);
   assert.ok(at("Columbus, GA"));
   assert.ok(at("Dublin, OH"));
+});
+
+test("a posting that accepts the lower degree, or a student, turns nobody away", () => {
+  const rejects = (text: string, degree: "none" | "associate" | "bachelor") => checkGates(posting(text), el({ degree })).reject?.detail;
+  assert.equal(rejects("Bachelor's or Master's degree in public policy required.", "bachelor"), undefined);
+  assert.equal(rejects("High school diploma or associate's degree required.", "none"), undefined);
+  assert.equal(rejects("Must be currently enrolled in a Bachelor's degree program.", "none"), undefined);
+  assert.equal(rejects("Bachelor's or Master's degree in public policy required.", "associate"), "requires a bachelor's degree");
+  assert.equal(checkGates(posting("Must be a U.S. citizen or authorized to work in the U.S."), el({ usCitizen: false })).reject, null);
+});
+
+test("early-career titles with a senior word in them are kept", () => {
+  for (const title of ["Case Manager", "Staff Assistant", "Assistant Account Manager", "Lead Generation Rep"]) assert.equal(tooSenior(title, 1), false, title);
+  for (const title of ["Product Manager", "Staff Engineer", "Lead Analyst", "Senior Account Manager"]) assert.equal(tooSenior(title, 1), true, title);
+});
+
+test("a guessed board has to carry the employer's own name", () => {
+  assert.ok(sameEmployer("Acme", "The Acme Group, Inc."));
+  assert.ok(!sameEmployer("NATIONAL", "National League of Cities"));
+  assert.ok(sameEmployer("Hot Dog & Bun", "Hot Dog"));
+  assert.ok(!sameEmployer("", "The Group"));
+});
+
+test("a long posting keeps what decides the job, wherever it stands", () => {
+  const text = `${"About us and our story.\n".repeat(300)}Pay: $18 an hour, 40 hours a week.\nOur office has plants.`;
+  assert.match(excerpt(text), /\$18 an hour/);
+  assert.doesNotMatch(excerpt(text), /plants/);
 });

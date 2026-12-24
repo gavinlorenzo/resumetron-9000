@@ -393,7 +393,7 @@ async function paylocityPosting(raw: string, company: string): Promise<Job | nul
   const line = htmlToText(page.match(/class="preview-location">([\s\S]*?)<\/div>/)?.[1] ?? "").replace(/\s+/g, " ").trim(); // "Fully Remote • Remote • Operations"
   const location = [place?.addressLocality, place?.addressRegion].filter(Boolean).join(", ") || line.split("•")[0].trim();
   return job({
-    source: "paylocity", company: data.hiringOrganization?.name ?? shown.moduleName ?? company, title: data.title ?? shown.jobTitle, location,
+    source: "paylocity", company: (data.hiringOrganization?.name ?? shown.moduleName ?? company).replace(/\s+careers$/i, ""), title: data.title ?? shown.jobTitle, location,
     remote: /\bfully remote\b/i.test(line) || isRemote(location, data.title ?? shown.jobTitle), url, applyUrl: `https://recruiting.paylocity.com/Recruiting/Jobs/Apply/${id}`,
     html, postedAt: data.datePosted,
     salaryMin: yearly(pay?.minValue, pay?.unitText), salaryMax: yearly(pay?.maxValue, pay?.unitText), autoApplicable: true,
@@ -489,7 +489,39 @@ export function boardFromUrl(raw: string): { ats: Ats; token: string } | null {
   return null;
 }
 
-/** Likely board tokens for a company name: "Acme Robotics, Inc." -> acmerobotics, acme-robotics, acme. */
+/** A company's name without the words that come and go: "The Acme Group, Inc." is "acme". */
+const bareName = (s: string) => companyKey(s).split(" ").filter((w) => !/^(the|careers?|jobs?|international|holdings?|group|company|usa?|global)$/.test(w)).join(" ");
+
+/** The employer's name as its own board gives it. Undefined when the board doesn't say. */
+async function boardName(ats: Ats, token: string): Promise<string | undefined> {
+  const id = encodeURIComponent(token);
+  const titled = async (url: string) => decodeEntities((await (await politeFetch(url)).text()).match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? "").trim();
+  switch (ats) {
+    case "greenhouse":
+      return (await fetchJson(`https://boards-api.greenhouse.io/v1/boards/${id}`)).name;
+    case "smartrecruiters":
+      return (await fetchJson(`https://api.smartrecruiters.com/v1/companies/${id}/postings?limit=1`)).content?.[0]?.company?.name;
+    case "workable":
+      return (await fetchJson(`https://www.workable.com/api/accounts/${id}`)).name;
+    case "recruitee":
+      return (await fetchJson(`https://${id}.recruitee.com/api/offers/`)).offers?.[0]?.company_name;
+    case "lever":
+      return titled(`https://jobs.lever.co/${id}`);
+    case "ashby":
+      return titled(`https://jobs.ashbyhq.com/${id}`);
+    case "workday":
+      return undefined;
+  }
+}
+
+/** Whether two names are one employer's: "Acme" and "The Acme Group, Inc.", or "Hot Dog" and "Hot Dog & Bun", but not "National" and "National League of Cities". */
+export function sameEmployer(a: string, b: string): boolean {
+  const [short, long] = [bareName(a), bareName(b)].sort((x, y) => x.length - y.length);
+  if (!short) return false;
+  return short.replace(/ /g, "") === long.replace(/ /g, "") || (short.includes(" ") && long.startsWith(`${short} `));
+}
+
+/** Likely board tokens for a company name: "Acme Robotics, Inc." -> acmerobotics, acme-robotics. */
 function tokenGuesses(company: string): string[] {
   const words = company
     .toLowerCase()
@@ -498,7 +530,7 @@ function tokenGuesses(company: string): string[] {
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
   if (!words.length) return [];
-  return [...new Set([words.join(""), words.join("-"), words[0]])].filter((t) => t.length >= 3);
+  return [...new Set([words.join(""), words.join("-")])].filter((t) => t.length >= 3);
 }
 
 // ---------------- keyword search ----------------
@@ -592,10 +624,13 @@ async function himalayas(query: string, page: number): Promise<Page> {
 /** Openings read from employers' boards at once. */
 const READ_AT_ONCE = 10;
 
+/** What the model reads for one job title. Titles get a third of a run's tokens, so there is always enough left to judge and apply. */
+const TOKENS_PER_TITLE = 45;
+
 /** Live sources for one campaign. `cacheDir` holds the day's copy of the job index. */
 export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDir: string; log: (s: string) => void; meter: Meter }): SourceSet {
   const directory = cfg.sources.directory
-    ? new Directory({ dir: camp.cacheDir, goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays * 2, workday: workdayReady(cfg), log: camp.log })
+    ? new Directory({ dir: camp.cacheDir, goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays * 2, titles: Math.floor(cfg.quota.maxTokensPerRun / 3 / TOKENS_PER_TITLE), workday: workdayReady(cfg), log: camp.log })
     : undefined;
   return {
     async employerPosting(company, title) {
@@ -651,7 +686,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDi
         // Workday can't be guessed: its datacenter and site names are arbitrary.
         for (const ats of ["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "recruitee"] as const) {
           try {
-            if ((await checkBoard(ats, token)) > 0) return { ats, token };
+            if ((await checkBoard(ats, token)) > 0 && sameEmployer((await boardName(ats, token)) ?? "", company)) return { ats, token };
           } catch {} // 404: no such board
         }
       }

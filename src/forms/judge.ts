@@ -116,9 +116,9 @@ const asList = (a: string | string[]) => (Array.isArray(a) ? a : [a]);
  * Decides each question in one call. `personal` marks questions that only the applicant's own
  * statements may settle, never something read out of their resume.
  */
-export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" | "options" | "format">[], applicant: Applicant, employer: string, personal: (label: string) => boolean, postings: Pick<Job, "company" | "title" | "location" | "description">[] = []): Promise<Verdict[]> {
+export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" | "options" | "format">[], applicant: Applicant, employer: string, personal: (label: string) => boolean, postings: Pick<Job, "company" | "title" | "location" | "description">[] = [], sentBefore: string[] = []): Promise<Verdict[]> {
   if (!fields.length) return [];
-  const said = statements(applicant);
+  const said = [...statements(applicant), ...(sentBefore.length ? [`They have applied to ${employer} before: ${sentBefore.join("; ")}.`] : [])];
   const background = docToText(applicant.pool);
   const res = await completeJson(
     llm,

@@ -12,14 +12,16 @@ const GENERIC = new Set(["and", "of", "the", "for", "to", "a", "in", "i", "ii", 
 const phraseIn = (phrase: string, text: string) =>
   new RegExp(`(^|[^a-z0-9])${escapeRegex(normalize(phrase))}($|[^a-z0-9])`).test(normalize(text));
 
-/** Hard rules that need no model. Returns the reason a job is out, or null. */
 /** Titles that ask for more years than someone starting out has: [up to this many years, titles]. */
 const TOO_SENIOR: [years: number, title: RegExp][] = [
   [5, /\b(chief|vp|svp|avp|vice president|director|head of|principal)\b/i],
   [2, /\b(manager|sr|senior|staff|lead|architect|iii|iv)\b/i],
 ];
-export const tooSenior = (title: string, years: number | null) => years !== null && TOO_SENIOR.some(([most, re]) => years <= most && re.test(title));
+/** Early-career jobs with a senior word in the title: "Case Manager", "Staff Assistant", "Lead Generation Rep". */
+const NOT_SENIOR = /\b((account|case|community|social media|office|content|assistant|shift) manager|staff (assistant|accountant|associate|writer|nurse|support)|(shift|team) lead|lead gen(eration)?)\b/gi;
+export const tooSenior = (title: string, years: number | null) => years !== null && TOO_SENIOR.some(([most, re]) => years <= most && re.test(title.replace(NOT_SENIOR, "")));
 
+/** Hard rules that need no model. Returns the reason a job is out, or null. */
 export function hardFilter(job: Job, goal: Goal, cfg: Config, home: Home = {}): string | null {
   const place = placeProblem(job, goal, home);
   if (place) return place;
@@ -132,6 +134,14 @@ export const SCREEN_BATCH = 5;
  * the background? Also says which strategy track (if any) each belongs to. The result lines up
  * with `items`; a posting the model left out is undefined and stays unscreened.
  */
+const DECIDES = /requir|must|minimum|at least|qualif|degree|experience|licen[sc]e|certif|\bhours?\b|schedule|shift|weekend|full.?time|part.?time|salary|\bpay\b|compensation|\$ ?\d|locat|resid|travel|on.?site|hybrid|sponsor|clearance/i;
+/** A posting as the model reads it: its start, then whatever further down can decide the job, such as pay and requirements. */
+export function excerpt(text: string): string {
+  if (text.length <= 5000) return text;
+  const rest = text.slice(5000).split(/\n+/).slice(1).filter((l) => DECIDES.test(l)).join("\n").slice(0, 3000);
+  return `${text.slice(0, 5000)}\n[...]\n${rest}`;
+}
+
 export async function screenJobs(
   llm: Llm,
   items: { job: Job; notes: string[] }[],
@@ -171,7 +181,7 @@ export async function screenJobs(
           content: items
             .map(({ job, notes }, i) => {
               const noted = notes.length ? `\nNOTED BY THE SOFTWARE (checked by code, not by you):\n- ${notes.join("\n- ")}` : "";
-              return `<posting n="${i + 1}">\nCompany: ${job.company}\nTitle: ${job.title}\nLocation: ${job.location}\n\n${job.description.slice(0, 5000)}\n</posting>${noted}`;
+              return `<posting n="${i + 1}">\nCompany: ${job.company}\nTitle: ${job.title}\nLocation: ${job.location}\n\n${excerpt(job.description)}\n</posting>${noted}`;
             })
             .join("\n\n"),
         },

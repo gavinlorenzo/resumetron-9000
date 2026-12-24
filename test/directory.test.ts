@@ -36,7 +36,7 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
     downloads++;
     return new Response(gzipSync(JSON.stringify(chunk)));
   }) as typeof fetch;
-  const open = () => new Directory({ dir, goal: Goal.parse({ locations: ["Springfield"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, workday: false, log: () => {} });
+  const open = () => new Directory({ dir, goal: Goal.parse({ locations: ["Springfield"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, log: () => {} });
   const ids = (openings: Opening[]) => openings.map((o) => Number(o[3].split("/").pop())).sort();
   const shown: number[] = [];
   const analysts = async (openings: Opening[]) => {

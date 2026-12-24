@@ -1,5 +1,5 @@
 import { fullState } from "./places.ts";
-import { inventedIn } from "./claims.ts";
+import { type Claim, inventedIn } from "./claims.ts";
 import { z } from "zod";
 import { checkProse, contentStems } from "./guard.ts";
 import { normalize } from "./util.ts";
@@ -163,7 +163,7 @@ export async function writeCoverLetter(
   job: Job,
   resumeText: string,
   opts: { review?: boolean } = {},
-): Promise<{ paragraphs: string[]; removed: string[]; hooks: string[]; problems: string[]; invented?: string }> {
+): Promise<{ paragraphs: string[]; removed: string[]; hooks: string[]; problems: string[]; invented: Claim[] }> {
   const notes = companyNotes(goal, job);
   const messages: { role: "user" | "assistant"; content: string }[] = [
     {
@@ -186,9 +186,9 @@ export async function writeCoverLetter(
   const theirs = `${resumeText}\n${docToText(pool)}\n${pool.facts.join("\n")}\n${goal.summary}\n${notes ?? ""}`;
   const assess = async (l: Letter) => {
     const c = assessLetter(l, job.description, job.company);
-    const invented = (await inventedIn(llm, new Map([["letter", l.paragraphs.join("\n\n")]]), theirs)).get("letter");
+    const invented = (await inventedIn(llm, new Map([["letter", l.paragraphs.join("\n\n")]]), theirs)).get("letter") ?? [];
     for (const p of l.paragraphs) for (const bad of checkProse(p, grounds, job.description)) c.problems.push(`"${bad.sentence}" says something the resume and facts don't: ${bad.problem}`);
-    return { ...c, invented, problems: invented ? [...c.problems, `it says something the candidate never said: ${invented}`] : c.problems };
+    return { ...c, invented, problems: [...c.problems, ...invented.map((i) => `it says something the candidate never said: ${i.claim}`)] };
   };
   let check = await assess(letter);
   if (check.problems.length) {
@@ -242,7 +242,7 @@ export async function writeCoverLetter(
         paragraphs: letter.paragraphs.map((p) => review.edits.reduce((acc, e) => (e.old.trim() && acc.includes(e.old) ? acc.replace(e.old, e.new) : acc), p)).filter((p) => p.trim()),
       };
       const after = await assess(edited);
-      if (review.edits.length && !after.invented && after.problems.length <= check.problems.length && unsupported(edited) <= unsupported(letter)) {
+      if (review.edits.length && !after.invented.length && after.problems.length <= check.problems.length && unsupported(edited) <= unsupported(letter)) {
         letter = edited;
         check = after;
       }
@@ -250,12 +250,19 @@ export async function writeCoverLetter(
   }
 
   const removed: string[] = [];
+  const cut = new Set<Claim>();
   const paragraphs = letter.paragraphs
     .map((p) => {
       let out = p;
       for (const bad of checkProse(p, grounds, job.description)) {
         removed.push(`${bad.sentence} [${bad.problem}]`);
         out = out.replace(bad.sentence, "").trim();
+      }
+      for (const c of check.invented) {
+        if (!c.sentence.trim() || !out.includes(c.sentence)) continue;
+        removed.push(`${c.sentence} [${c.claim}]`);
+        out = out.replace(c.sentence, "").trim();
+        cut.add(c);
       }
       return out;
     })
@@ -264,7 +271,7 @@ export async function writeCoverLetter(
   if (removed.length && paragraphs.length > 1 && !normalize(paragraphs.join(" ")).includes(normalize(job.title))) {
     paragraphs[1] = `I'm applying for the ${job.title} position. ${paragraphs[1]}`;
   }
-  return { paragraphs, removed, hooks: check.used.map((h) => h.quote), problems: check.problems, invented: check.invented };
+  return { paragraphs, removed, hooks: check.used.map((h) => h.quote), problems: check.problems, invented: check.invented.filter((c) => !cut.has(c)) };
 }
 
 export function templateCoverLetter(template: string, job: Job, pool: Pool): string[] {

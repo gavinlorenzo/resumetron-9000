@@ -93,6 +93,7 @@ answers:   # write only the ones they have answered so far
   - { match: relocation, answer: "No" }
   - { match: working from home, answer: "Has a quiet room and fast internet" }
   - { match: worked for this employer before, answer: "Only the employers on the resume; no other jobs" }
+  - { match: applied to this employer before, answer: "Only through this tool" }   # or name the ones they applied to themselves
   - { match: "referred by, friends or relatives who work there", answer: "None" }
   - { match: how did you hear about the job, answer: "An online job board" }   # or the company website, when that is a choice
   - { match: "non-compete, non-solicitation", answer: "Not bound by any" }
@@ -114,6 +115,8 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - For jobs on your feet: can you stand for a full shift and lift about 25 or 50 pounds?
 - For remote jobs: do you have a quiet place to work and a good internet connection? Have you worked remotely before?
 - Have you had any jobs that aren't on your resume? Do you have friends or relatives at any employer we might apply to?
+- Have you applied to any employers yourself in the past year? Which ones?
+- For your latest job: what is its street address with ZIP code and county, which months did you start and leave, and why did you leave?
 - Are you bound by a non-compete or a similar agreement? Do you hold any licenses that aren't on your resume? Do you use AI tools such as ChatGPT in your work?
 
 Then ask for two or three short true stories, a few sentences each: a problem they solved, a difficult customer or coworker, something they made better. Forms often ask "tell us about a time", and these let the tool answer. Add them to `facts:` in `pool.yaml` in the person's own words.

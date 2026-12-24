@@ -255,7 +255,7 @@ async function writeTo(ctx: OutreachCtx, row: JobRow, job: Job, packet: Packet, 
   };
   const ask = { role: "user" as const, content: `Recipient: ${to.name}, ${to.title}\n<resume>\n${packet.resumeText}\n</resume>\n<posting>\n${job.company} | ${job.title}\n${posting.slice(0, 5000)}\n</posting>` };
   const shape = `{"subject": "", "body": ""}`;
-  const invented = async (n: { body: string }) => (await inventedIn(ctx.llm, new Map([["email", n.body]]), own)).get("email");
+  const invented = async (n: { body: string }) => (await inventedIn(ctx.llm, new Map([["email", n.body]]), own)).get("email")?.map((c) => c.claim).join("; ");
   let note = await completeJson(ctx.llm, { ...req, messages: [ask] }, Note, shape);
   let wrong = await invented(note);
   if (wrong) {

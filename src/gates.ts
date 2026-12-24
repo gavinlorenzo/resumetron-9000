@@ -48,6 +48,7 @@ const NO_SPONSOR =
   /\b(unable|not able|cannot|can ?not|can't|won't|will not|does not|do not|doesn't|don't|is not able)\b[^.]{0,40}\b(sponsor|sponsorship)\b|\bno (visa )?sponsorship\b|\bsponsorship (is )?not (available|offered|provided)\b|\bwithout (the need for |requiring )?(current or future )?(visa )?sponsorship\b/i;
 const CITIZEN = /\b(u\.?s\.? citizen(ship)?|united states citizen(ship)?|us citizens? only|citizenship (is )?required|must be a citizen)\b/i;
 const CITIZEN_OR_PR = /\b(citizens? or (lawful )?(permanent residents?|green card)|permanent residents?|green card)\b/i;
+const OR_AUTHORIZED = /\bor\b[^.]{0,40}\b(authori[sz]ed|eligible|legally able|authori[sz]ation) to work\b/i;
 const CLEARANCE = /\b(ts\/sci|top secret|secret|security|public trust|dod|government)\s+(security\s+)?clearance\b|\bclearance\b[^.]{0,30}\b(ts\/sci|top secret|secret)\b/i;
 const OBTAIN = /\b(ability|able|eligib\w*|willing\w*)\b[^.]{0,30}\b(obtain|to get|receive|be granted)\b|\bobtain\b/i;
 const ACTIVE = /\b(active|current|existing|hold|holds|possess)\b/i;
@@ -58,7 +59,10 @@ const DEGREE: [RegExp, number][] = [
   [/\b(master'?s|mba|mpa|mpp|graduate degree)\b|\bm\.[sa]\.|\bm[as]\/m[as]\b|\bm[as]c? (degree|in)\b/i, 3],
   [/\b(bachelor'?s|undergraduate degree|four-year degree)\b|\bb\.[sa]\.|\bb[as]\/b[as]\b|\bb[as]c? (degree|in)\b/i, 2],
   [/\b(associate'?s)\b/i, 1],
+  [/\b(high school|ged)\b/i, 0],
 ];
+/** "Currently enrolled in a Bachelor's program" is met by a student, not by a graduate. */
+const STUDYING = /\b(enrolled|enrollment|pursuing|working (on|toward)|student|undergraduates?|sophomore|junior|senior year|in progress|expected graduation|progress toward)\b/i;
 const DEGREE_LEVEL: Record<NonNullable<Eligibility["degree"]>, number> = { none: 0, associate: 1, bachelor: 2, master: 3, doctorate: 4 };
 const EQUIVALENT = /\b(or equivalent|equivalent (work |professional )?experience|or (related|relevant) experience|in lieu of)\b/i;
 const LANGUAGES = "spanish french german mandarin chinese cantonese japanese korean portuguese italian arabic russian hindi urdu vietnamese tagalog polish dutch hebrew farsi persian turkish greek swahili haitian creole somali ukrainian bengali punjabi gujarati tamil telugu amharic asl".split(" ").concat("american sign language", "sign language");
@@ -75,7 +79,7 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
   const noSponsor = find(cls, NO_SPONSOR, { neg: false, soft: false });
   if (noSponsor) hits.push({ hit: { gate: "sponsorship", quote: noSponsor, detail: "the employer won't sponsor a visa" }, conflict: el.needsSponsorship });
 
-  const citizen = find(cls, CITIZEN);
+  const citizen = find(cls.filter((c) => !OR_AUTHORIZED.test(c)), CITIZEN);
   if (citizen) {
     const prOk = CITIZEN_OR_PR.test(citizen);
     hits.push({
@@ -106,11 +110,13 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
   }
 
   for (const c of cls) {
-    if (!/\b(degree|diploma)\b|\b(ph\.?d|mba|doctorate)\b/i.test(c) || !REQUIRED.test(c) || SOFT.test(c) || EQUIVALENT.test(c)) continue;
-    const level = DEGREE.find(([re]) => re.test(c));
-    if (!level) continue;
-    const conflict = el.degree === null ? null : DEGREE_LEVEL[el.degree] < level[1];
-    hits.push({ hit: { gate: "degree", quote: c.slice(0, 240), detail: `requires a ${["", "associate", "bachelor's", "master's", "doctoral"][level[1]]} degree` }, conflict });
+    if (!/\b(degree|diploma)\b|\b(ph\.?d|mba|doctorate)\b/i.test(c) || !REQUIRED.test(c) || SOFT.test(c) || EQUIVALENT.test(c) || STUDYING.test(c)) continue;
+    // "Bachelor's or Master's degree required" is met by the lower one.
+    const level = Math.min(...DEGREE.filter(([re]) => re.test(c)).map(([, n]) => n));
+    if (level === 0) break;
+    if (level === Infinity) continue;
+    const conflict = el.degree === null ? null : DEGREE_LEVEL[el.degree] < level;
+    hits.push({ hit: { gate: "degree", quote: c.slice(0, 240), detail: `requires a ${["", "associate", "bachelor's", "master's", "doctoral"][level]} degree` }, conflict });
     break;
   }
 

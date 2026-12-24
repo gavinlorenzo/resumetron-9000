@@ -258,7 +258,7 @@ export class Ledger {
 
   /** Brings a workspace from an older version up to date, once. */
   private upgrade(): void {
-    const VERSION = 4;
+    const VERSION = 5;
     if ((this.db.prepare("PRAGMA user_version").get() as any).user_version >= VERSION) return;
     for (const [table, col] of [
       ["jobs", "origin TEXT"], ["jobs", "updated_at TEXT"], ["jobs", "track_id INTEGER"], ["jobs", "outcome TEXT"],
@@ -313,6 +313,15 @@ export class Ledger {
     this.db.exec("DELETE FROM queries WHERE source = 'remotive'"); // no longer searched: it ignored the query
     // The job index is read title by title now, not searched.
     this.db.exec("UPDATE jobs SET origin = 'index' WHERE origin IN (SELECT 'q:' || id FROM queries WHERE source = 'directory'); DELETE FROM queries WHERE source = 'directory'");
+    // A board was once guessed from the first word of a name, so "National League of Cities" could get the board of
+    // a company called National. Those boards and their unsent jobs are forgotten, and the employers looked up again.
+    for (const b of this.db.prepare("SELECT ats, token, company FROM boards WHERE origin = 'discovered'").all() as { ats: string; token: string; company: string }[]) {
+      const words = normalize(b.company).split(" ");
+      if (words.length < 2 || normalize(b.token) !== words[0]) continue;
+      this.db.prepare("DELETE FROM boards WHERE ats = ? AND token = ?").run(b.ats, b.token);
+      this.db.prepare("DELETE FROM probes WHERE company = ?").run(companyKey(b.company));
+      this.db.prepare("DELETE FROM jobs WHERE company = ? AND source = ? AND status IN ('discovered', 'matched', 'ready', 'needs_human', 'rejected')").run(b.company, b.ats);
+    }
     // Older workspaces logged one row per model call; fold them into daily totals.
     if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'usage'").get()) {
       this.db.exec(`
@@ -484,6 +493,12 @@ export class Ledger {
       used.set(key, n + 1);
       return n < max;
     });
+  }
+
+  /** Applications already sent to this employer: "Analyst, on 2026-12-01". */
+  sentTo(company: string): string[] {
+    const rows = this.db.prepare("SELECT company, title, submitted_at FROM jobs WHERE status = 'submitted'").all() as { company: string; title: string; submitted_at: string | null }[];
+    return rows.filter((r) => companyKey(r.company) === companyKey(company)).map((r) => `${r.title}${r.submitted_at ? `, on ${r.submitted_at.slice(0, 10)}` : ""}`);
   }
 
   companyCount30d(company: string, prepared = false): number {

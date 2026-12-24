@@ -35,7 +35,7 @@ function knownAnswers(ctx: Ctx, dir: string) {
 function resolveInputs(ctx: Ctx, job: Job, packet: Packet, mode: Config["mode"]): ResolveInputs {
   return {
     applicant: applicant(ctx), job, resumePath: packet.resumePath, coverPath: packet.coverPath, coverText: packet.coverText,
-    resumeText: packet.resumeText, known: knownAnswers(ctx, packet.dir), llm: ctx.llm,
+    resumeText: packet.resumeText, sentBefore: ctx.ledger.sentTo(job.company), known: knownAnswers(ctx, packet.dir), llm: ctx.llm,
     write: mode === "tailored" || ctx.cfg.efficiency.answerQuestionsWithLlm ? "now" : "never",
   };
 }

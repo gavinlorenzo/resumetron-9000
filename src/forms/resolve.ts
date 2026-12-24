@@ -1,4 +1,4 @@
-import { inventedIn } from "../claims.ts";
+import { claimList, inventedIn } from "../claims.ts";
 import { z } from "zod";
 import { checkProse } from "../guard.ts";
 import { type Llm, completeJson } from "../llm/index.ts";
@@ -31,6 +31,8 @@ export interface ResolveInputs {
   coverPath?: string;
   coverText?: string;
   resumeText: string;
+  /** What Resumetron itself has sent this employer before, for "Have you applied here before?". */
+  sentBefore?: string[];
   known?: Known[];
   llm: Llm;
   /** now: written answers are drafted. later: they come back as `draft`, so a form can be checked before a resume exists. never: they are left to you. */
@@ -344,7 +346,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else out.set(f, { field: f, status: "skip", reason: "optional" });
   }
 
-  const verdicts = await judge(inp.llm, open.map((f) => asked(f, pool)), inp.applicant, inp.job.company, (label) => SENSITIVE.test(label), [inp.job]);
+  const verdicts = await judge(inp.llm, open.map((f) => asked(f, pool)), inp.applicant, inp.job.company, (label) => SENSITIVE.test(label), [inp.job], inp.sentBefore);
   for (const [i, v] of verdicts.entries()) {
     const f = open[i];
     if (v.verdict === "write" && f.required) toWrite.push(f);
@@ -455,14 +457,14 @@ async function writeAnswers(llm: Llm, fields: FormField[], inp: ResolveInputs): 
   const texts = () => new Map(answers.flatMap((a) => (a.answer?.trim() ? [[a.id, a.answer] as const] : [])));
   let invented = await inventedIn(llm, texts(), own);
   if (invented.size) {
-    const fix = `These answers say things the candidate never said. Rewrite them without that, using "they" for anyone whose gender isn't given, and return every answer:\n${[...invented].map(([id, claim]) => `- ${id}: ${claim}`).join("\n")}`;
+    const fix = `These answers say things the candidate never said. Rewrite them without that, using "they" for anyone whose gender isn't given, and return every answer:\n${[...invented].map(([id, claims]) => `- ${id}: ${claimList(claims)}`).join("\n")}`;
     answers = (await completeJson(llm, { ...req, messages: [ask, { role: "assistant", content: JSON.stringify({ answers }) }, { role: "user", content: fix }] }, Answers, shape)).answers;
     invented = await inventedIn(llm, texts(), own);
   }
   return fields.map((f) => {
     const text = answers.find((x) => x.id === f.rtId)?.answer?.trim();
     if (!text) return missing(f, "your background doesn't hold an answer to this");
-    if (invented.has(f.rtId)) return missing(f, `the drafted answer said something you haven't told Resumetron (${invented.get(f.rtId)})`);
+    if (invented.has(f.rtId)) return missing(f, `the drafted answer said something you haven't told Resumetron (${claimList(invented.get(f.rtId)!)})`);
     const bad = checkProse(text, `${own}\n${inp.job.company}\n${inp.job.title}`, inp.job.description);
     if (bad.length) return missing(f, `drafted answer cited unverified facts (${bad.map((b) => b.problem).join("; ")})`);
     return settle(f, text, "llm", "written from your background");

@@ -1,4 +1,4 @@
-import { tooSenior } from "./match.ts";
+import { relevance, tooSenior } from "./match.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -49,11 +49,14 @@ const READERS = 5;
 
 export class Directory {
   private cache?: Cache;
+  /** Titles that may still be read in this run. */
+  private left: number;
   private readonly path: string;
-  private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; workday: boolean; log: (s: string) => void };
+  private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; titles: number; workday: boolean; log: (s: string) => void };
 
   constructor(opts: Directory["opts"]) {
     this.opts = opts;
+    this.left = opts.titles;
     this.path = join(opts.dir, "openings.json.gz");
   }
 
@@ -61,9 +64,12 @@ export class Directory {
   async next(limit: number, pick: TitlePicker, skip: (url: string) => boolean = () => false): Promise<Opening[]> {
     const cache = await this.load();
     const read = new Set(cache.read);
-    const unread = cache.openings.filter((o) => !read.has(shortHash(o[3])));
+    const all = this.left > 0 ? cache.openings.filter((o) => !read.has(shortHash(o[3]))) : [];
     let picked = cache.wanted ?? [];
-    if (unread.length) {
+    if (all.length) {
+      const near = new Map(all.map((o) => [o, relevance({ title: o[1], description: "" }, this.opts.goal.targetRoles, [])]));
+      const unread = all.sort((a, b) => near.get(b)! - near.get(a)! || b[4].localeCompare(a[4])).slice(0, this.left);
+      this.left -= unread.length;
       const lists = Array.from({ length: Math.ceil(unread.length / TITLES) }, (_, i) => unread.slice(i * TITLES, (i + 1) * TITLES));
       let failed: unknown;
       let found = 0;
@@ -80,7 +86,7 @@ export class Directory {
         }
       };
       await Promise.all(Array.from({ length: READERS }, reader));
-      this.opts.log(`  read ${unread.length.toLocaleString("en-US")} new job titles: ${found} worth a closer look${failed ? ` (stopped early: ${errorMessage(failed)})` : ""}`);
+      this.opts.log(`  read ${unread.length.toLocaleString("en-US")} new job titles${all.length > unread.length ? `, the closest to your goals of ${all.length.toLocaleString("en-US")}` : ""}: ${found} worth a closer look${failed ? ` (stopped early: ${errorMessage(failed)})` : ""}`);
       picked.sort((a, b) => b[4].localeCompare(a[4]));
     }
     const page = picked.filter((o) => !skip(o[3])).slice(0, limit);
