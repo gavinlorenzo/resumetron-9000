@@ -160,7 +160,7 @@ const MONTHS = "January February March April May June July August September Octo
 export function educationDate(label: string, date?: string): string | undefined {
   if (!date) return undefined;
   const ends = date.split(/\s*[-–—]\s*/);
-  const part = /^(start|from)/i.test(label.trim()) ? (ends.length > 1 ? ends[0] : undefined) : ends[ends.length - 1];
+  const part = /^(school: )?(start|from)/i.test(label.trim()) ? (ends.length > 1 ? ends[0] : undefined) : ends[ends.length - 1];
   if (!part) return undefined;
   if (/year/i.test(label)) return part.match(/\b(19|20)\d{2}\b/)?.[0];
   const m = part.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i)?.[1].toLowerCase();
@@ -281,6 +281,8 @@ function matchOne(answer: string, options: string[]): string | undefined {
   if (!a) return undefined;
   const exact = options.find((o) => normalize(o) === a);
   if (exact) return exact;
+  // "Yes, but only after an offer" is not a yes, and a form with only Yes and No can't say so.
+  if (/^(yes|no) /.test(a) && /\b(but|only|unless|except|if|until|after|as long as|provided|depend(s|ing)|however)\b/.test(a)) return undefined;
   // A two-letter state code names its state, never an option that merely contains the letters.
   const state = STATES[answer.trim().toUpperCase()];
   if (state) return options.find((o) => normalize(o) === normalize(state));
@@ -300,7 +302,9 @@ function matchOne(answer: string, options: string[]): string | undefined {
   // Whole words only, and not for very short answers: "GA" must never pick "Michigan".
   if (a.length < 3) return undefined;
   // "Veteran" must never pick "I am not a protected veteran".
-  const contains = options.filter((o) => ` ${normalize(o)} `.includes(` ${a} `) && NEGATIVE.test(normalize(o)) === NEGATIVE.test(a));
+  // "Virginia" isn't "West Virginia".
+  const states = Object.values(STATES).map(normalize);
+  const contains = options.filter((o) => !(states.includes(a) && states.includes(normalize(o))) && ` ${normalize(o)} `.includes(` ${a} `) && NEGATIVE.test(normalize(o)) === NEGATIVE.test(a));
   return contains.length === 1 ? contains[0] : undefined;
 }
 
@@ -363,7 +367,9 @@ export const declines = (f: Pick<FormField, "label" | "kind" | "required" | "opt
 };
 
 /** A date in a past job or school entry. "Start date" there is never the day they can start a new job. */
-export const HISTORY_DATE = /^(start|end|from|to)( date)? (month|year)\s*\*?$/i;
+export const HISTORY_DATE = /^((school|past job): )?(start|end|from|to)( date)? (month|year)\s*\*?$/i;
+/** The same with nothing to say whose date it is, so an answer to it holds for that one form. */
+export const bareDate = (label: string) => HISTORY_DATE.test(label.trim()) && !label.includes(":");
 
 /** Why a job is dropped when an honest answer would turn the application down. */
 export const ruledOutReason = (label: string, answer: string | string[]) => `the form asks "${label.slice(0, 160)}" and your answer is "${answer}"`;
@@ -515,7 +521,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   const toThem = Boolean(inp.sentBefore?.length) && APPLIED_BEFORE.test(label) && appliedToThem(label, inp.job.company);
   if (toThem && !own && inp.sentBefore!.every((s) => s.endsWith(MAY_NOT_HAVE_ARRIVED))) return missing(f, `an application may have reached them: ${inp.sentBefore!.join("; ")}`);
   if (toThem && inp.sentBefore!.some((s) => !s.endsWith(MAY_NOT_HAVE_ARRIVED))) return DATED.test(label) || (f.options.length > 0 && !matchOption("Yes", f.options)) ? undefined : settle(f, "Yes", "identity", `applied before: ${inp.sentBefore!.join("; ")}`);
-  if (own && !aboutThisJob(label)) return settle(f, own.answer, "bank", "your answer to this question");
+  if (own && !aboutThisJob(label) && !bareDate(label)) return settle(f, own.answer, "bank", "your answer to this question");
   // "Start date year", "End date month": a date inside an education or work-history entry, not when you can start.
   if (HISTORY_DATE.test(label.trim())) {
     const date = f.section === "education" ? educationDate(label, education?.date) : undefined;

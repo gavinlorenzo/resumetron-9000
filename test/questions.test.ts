@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { BrowserHost } from "../src/browser.ts";
 import { extractFields } from "../src/forms/extract.ts";
 import { declineCookies, fillForm } from "../src/forms/fill.ts";
-import { type Resolution, resolveFields } from "../src/forms/resolve.ts";
+import { type Resolution, exactMatch, matchOption, resolveFields } from "../src/forms/resolve.ts";
 import { examplePool, formInputs } from "./helpers.ts";
 
 const browser = new BrowserHost({ headless: true });
@@ -198,8 +198,9 @@ test("a digits-only pay box gets one figure, dates stay in their own block, and 
     <div><label for="u">School</label><input id="u"><label for="ey">End date year</label><input id="ey"></div>
     <fieldset><legend>Keep me posted</legend><label><input type="checkbox" name="m" value="a" checked> Marketing emails</label><label><input type="checkbox" name="m" value="b"> SMS</label></fieldset></form>`);
   const fields = await extractFields(page);
-  assert.deepEqual(fields.filter((f) => f.section).map((f) => [f.label, f.section]), [["Start date year", "employment"], ["End date year", "education"]]);
-  const r = await resolveFields(fields, formInputs(pool, [{ match: "desired salary", answer: "$45,000 to $55,000 a year" }]));
+  assert.deepEqual(fields.filter((f) => f.section).map((f) => [f.label, f.section]), [["Past job: Start date year", "employment"], ["School: End date year", "education"]]);
+  const said = [{ match: "desired salary", answer: "$45,000 to $55,000 a year" }, { match: exactMatch("Start date year"), answer: "2021" }, { match: exactMatch("School: Start date year"), answer: "2021" }];
+  const r = await resolveFields(fields, formInputs(pool, said));
   assert.deepEqual(await fillForm(page, r), []);
   assert.equal(await page.locator("#s").inputValue(), "45000");
   assert.equal(r[0].status === "fill" && r[0].value, "45000", "and that is what is reported");
@@ -430,6 +431,8 @@ test("once anything but a visitor counter goes out, a form is never called safe 
   };
   assert.deepEqual(await send("http://forms.example/receive"), ["unconfirmed", undefined]);
   assert.deepEqual(await send("http://www.google-analytics.com/g/collect"), ["failed", "never_sent"]);
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.body.insertAdjacentHTML("beforeend", '<iframe src="/recaptcha/api2/anchor?size=normal" width="304" height="78"></iframe>')));
+  assert.deepEqual(await send("http://www.google-analytics.com/g/collect"), ["blocked", "human_check"], "it waits for a person to tick the box");
   await page.close();
 });
 
@@ -566,4 +569,18 @@ test("a No to what the job itself asks turns it down, and other Nos don't", asyn
   assert.ok(no("This is a hybrid role based in Chicago. Are you able to meet this in-office requirement?"));
   assert.ok(!turnsDown("Can you work the hours listed above?", "Yes"));
   for (const label of ["Are you unable to work any of the shifts listed?", "Will you require sponsorship to work in this role?", "Do you have experience working in this position?", "Do you need an accommodation to attend an interview for this role?", "Have you worked here before?"]) assert.ok(!no(label), label);
+});
+
+test("a yes with a condition is never sent as a plain yes, and one state isn't another", () => {
+  for (const said of ["Yes, but only after an offer", "Yes, but not Sundays", "No, unless it is remote"]) assert.equal(matchOption(said, ["Yes", "No"]), undefined, said);
+  assert.equal(matchOption("Yes, I am a US citizen", ["Yes", "No"]), "Yes");
+  assert.equal(matchOption("Virginia", ["Texas", "West Virginia"]), undefined);
+});
+
+test("a block about someone else titled in bold isn't filled in with the applicant's details", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><h3>Your details</h3><label for="n">Full name</label><input id="n">
+    <p><b>Reference 1</b></p><label for="r">Full name</label><input id="r"></form>`);
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Full name", "Reference 1: Full name"]);
+  await page.close();
 });

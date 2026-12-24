@@ -294,6 +294,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
         return { status: "needs_human", detail: `the resume upload didn't finish on Breezy; documents in ${packet.dir}` };
       }
       failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
+      if (parse.wantsHistory) failed.push("Work History and Education, which this employer wants typed in one entry at a time");
     }
     // Some answers bring up further questions ("Which job board?"), so the form is read again until it asks nothing new.
     const read = new Set(fields.map((f) => f.rtId));

@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
-import { FINISHED, type Ledger } from "./ledger.ts";
+import { FINISHED, NO_ROOM, type Ledger } from "./ledger.ts";
 import type { Workspace } from "./workspace.ts";
 
 // Everything the tool writes is bounded, so a cron job can run for months on a small VPS.
@@ -48,7 +48,7 @@ export function prune(ws: Workspace, ledger: Ledger, r: Config["retention"]): Pr
   report.backlogDropped = Number(
     db
       .prepare(
-        `UPDATE jobs SET status = 'rejected', reason = 'dropped from a full backlog (low score)',
+        `UPDATE jobs SET status = 'rejected', reason = '${NO_ROOM}',
            job_json = json_remove(job_json, '$.description'), updated_at = ?
          WHERE id IN (SELECT id FROM jobs WHERE status = 'matched' AND reason = 'keyword match' ORDER BY fit DESC, discovered_at DESC LIMIT -1 OFFSET ?)`,
       )

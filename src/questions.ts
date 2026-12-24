@@ -1,5 +1,5 @@
 import { type Applicant, applicantKey, judge, aboutThisJob, sentStatement } from "./forms/judge.ts";
-import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
+import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, bareDate, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import type { JobRow, Ledger } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
@@ -52,7 +52,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
   if (settle({ rtId: "", label: q.label, kind: q.kind, required: true, options: q.options }, answer, "saved").status !== "fill") {
     throw new Error(`"${answer}" isn't one of the form's choices for "${q.label}": ${q.options.join(" / ")}`);
   }
-  if (!onlyJob && (ABOUT_EMPLOYER.test(q.label) || aboutThisJob(q.label))) {
+  if (!onlyJob && (ABOUT_EMPLOYER.test(q.label) || aboutThisJob(q.label) || bareDate(q.label))) {
     for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
     return;
   }
@@ -92,7 +92,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
   const judged = new Map<string, Resolved>(); // read against one employer's form and posting
   const at = (row: JobRow, f: Pick<FieldRecord, "label" | "options">) => `${row.id}|${keyOf(f)}`;
   for (const { file } of waiting) {
-    for (const f of file.fields.filter((f) => isOpen(f) && !ABOUT_EMPLOYER.test(f.label) && !aboutThisJob(f.label))) {
+    for (const f of file.fields.filter((f) => isOpen(f) && !ABOUT_EMPLOYER.test(f.label) && !aboutThisJob(f.label) && !bareDate(f.label))) {
       const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
       const field = { rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [] };
       const r = own && settle(field, own.answer, "bank", "your answer to this question");

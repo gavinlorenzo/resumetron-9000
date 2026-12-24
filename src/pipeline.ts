@@ -267,7 +267,7 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
     if (down) throw new Outage(down);
     // A good match from an aggregator can go out once the employer's own form is found.
     // Each lookup is a web search, the dearest step there is: the best matches first, and only until this run has enough to send.
-    const short = cfg.quota.maxPerRun - run.sendable().length;
+    const short = cfg.quota.maxPerDay - run.sendable().length;
     // With enough to send already, only the very best still get a search.
     const formless = ledger.screened(short <= 0 ? 75 : Math.min(70, run.minFit + 10)).sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg)).slice(0, short <= 0 ? 3 : undefined);
     const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless, Math.max(short, 3));

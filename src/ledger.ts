@@ -186,6 +186,9 @@ export const sameJob = (a: string, b: string) => titleCore(a) !== "" && titleCor
 /** Marks an application nobody confirmed, so it never settles "Have you applied here before?" alone. */
 export const MAY_NOT_HAVE_ARRIVED = " (it may not have arrived)";
 
+/** Dropped unread, because too many jobs were waiting. */
+export const NO_ROOM = "dropped from a full backlog (low score)";
+
 /** Reasons that turn a job down for where it is. */
 export const WRONG_PLACE = /^location|^not remote|^remote only/;
 
@@ -498,6 +501,11 @@ export class Ledger {
   /** The employer's own form for a job found somewhere else. */
   linkForm(id: string, applyUrl: string): void {
     this.db.prepare("UPDATE jobs SET apply_url = ?1, job_json = json_set(job_json, '$.applyUrl', ?1, '$.autoApplicable', json('true')) WHERE id = ?2").run(applyUrl, id);
+  }
+
+  /** The job already listed at this posting's own address. */
+  atForm(j: Pick<Job, "id" | "url" | "applyUrl">): JobRow | undefined {
+    return this.db.prepare("SELECT * FROM jobs WHERE id = ? OR apply_url = ? OR canon = ? LIMIT 1").get(j.id, j.applyUrl, canonicalUrl(j.url)) as JobRow | undefined;
   }
 
   /** Puts a turned-down job back in line because the person wants it. */

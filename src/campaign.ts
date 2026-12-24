@@ -1,7 +1,7 @@
 import { type Alert, lookalike, resting } from "./email.ts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
-import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, companyKey, employerForm, sameJob, screenOf } from "./ledger.ts";
+import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, NO_ROOM, companyKey, employerForm, sameJob, screenOf } from "./ledger.ts";
 import type { TitlePicker } from "./directory.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
@@ -400,7 +400,12 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       ledger.addJobs([{ ...posting, company: j.company }], `b:${posting.source}`);
       found.push(`${j.company} (${posting.source} posting)`);
       const row = ledger.get(j.id);
-      if (row && !employerForm(ledger.job(row))) return drop("the employer's own posting is on the list already");
+      if (row && !employerForm(ledger.job(row))) {
+        // It was seen before under the employer's own listing. That one counts, unless it was only cleared out unread.
+        const seen = ledger.atForm(posting);
+        if (seen && seen.reason !== NO_ROOM) return drop(`the employer's own posting is on the list already (${seen.status}: ${seen.reason ?? ""})`);
+        ledger.linkForm(j.id, posting.applyUrl);
+      }
       ledger.setProbe(asked, `form:${url}`);
       return true;
     }

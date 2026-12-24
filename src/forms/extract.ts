@@ -84,11 +84,15 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     };
     /** The heading over a block about someone else ("Professional reference 1"), so its "Name" isn't taken for the applicant's. */
     const headings = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")];
+    // Some forms write a block's title as a line in bold.
+    const boldLines = [...document.querySelectorAll("b,strong")].filter((b) => !b.closest("label,legend,h1,h2,h3,h4,h5,h6,button,a") && textOf(b) !== "" && textOf(b) === textOf(b.parentElement));
     const someoneElse = (el: Element): string => {
       const legend = el.closest("fieldset")?.querySelector("legend") ?? null;
-      const above = headings.filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop() ?? null;
-      for (const t of [textOf(legend), textOf(above)])
-        if (t.length <= 80 && /\b(references?|referees?|referred by|referral|emergency|next of kin|supervisor|manager'?s?|spouse|partner|parent|guardian|dependents?|relatives?)\b/i.test(t) && !/\b(position|job|role|apply|application|opening)\b/i.test(t)) return t;
+      const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const above = headings.filter((h) => before(h, el)).pop() ?? null;
+      const bold = boldLines.filter((b) => before(b, el) && (!above || before(above, b))).pop() ?? null;
+      for (const t of [textOf(legend), textOf(above), textOf(bold)])
+        if (t.length <= 80 && /\b(contact at|references?|referees?|referred by|referral|emergency|next of kin|supervisor|manager'?s?|spouse|partner|parent|guardian|dependents?|relatives?)\b/i.test(t) && !/\b(position|job|role|apply|application|opening)\b/i.test(t)) return t;
       return "";
     };
     const seenVideo = new Set<Element>();
@@ -272,7 +276,10 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
               .map((o) => o.text.trim())
           : [];
       const format = type === "date" ? "YYYY-MM-DD" : /^(mm|dd|yyyy)([/.-](mm|dd|yyyy)){1,2}$/i.test(input.placeholder ?? "") ? input.placeholder.toUpperCase() : undefined;
-      out.push({ rtId: tag(el), kind, label: clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined });
+      const block = /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined;
+      // "Start date year" is asked once about a school and once about a job, and one answer never fits both.
+      const whose = block && /^(start|end|from|to)( date)? (month|year)\b/i.test(clean(raw)) ? (block === "education" ? "School: " : "Past job: ") : "";
+      out.push({ rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: block });
     }
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {

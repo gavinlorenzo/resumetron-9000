@@ -347,6 +347,8 @@ const CONFIRM_URL = /\/(thank-?you|thanks|confirmation|confirmed|success|submitt
 const EMAILED_CODE = /verification code was sent to|confirm you('re| are) (a )?human/i;
 /** Starts the reason of an application a site stopped to ask for a person. */
 const HUMAN_CHECK = "the site asked for a human check";
+/** Google's "I'm not a robot" box, and not the badge it shows on pages that ask nothing. */
+const ROBOT_BOX = ':is(iframe[src*="recaptcha"][src*="size=normal"], iframe[src*="recaptcha"][src*="size=compact"])';
 const CHALLENGE = 'iframe[src*="recaptcha"][src*="bframe"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], iframe[title*="challenge" i]';
 
 /**
@@ -410,6 +412,7 @@ export async function submitForm(page: Page): Promise<Sent> {
     const result = await readOutcome(page, before);
     // Still on the form and nothing went out: it was never sent, so trying again is safe.
     if (result.outcome === "unconfirmed" && !sent && page.url() === before.url) {
+      if (await page.locator(ROBOT_BOX).filter({ visible: true }).count()) return { outcome: "blocked", detail: `${HUMAN_CHECK} ("I'm not a robot")`, stop: "human_check" };
       // Cloudflare's check has no picture to solve: the form just waits for it, with its button saying "Submitting".
       if (await page.locator('script[src*="challenges.cloudflare.com/turnstile"]').count()) return { outcome: "blocked", detail: `${HUMAN_CHECK} before it would send`, stop: "human_check" };
       if (!(await submitButton(page))) return result;

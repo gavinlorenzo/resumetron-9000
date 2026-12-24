@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { type CampaignCtx, applyPlan, discoverBoards, gather, matchesExclusion } from "../src/campaign.ts";
 import { Config } from "../src/config.ts";
 import { readApplyLink } from "../src/himalayas.ts";
-import { Ledger, screenOf } from "../src/ledger.ts";
+import { Ledger, NO_ROOM, screenOf } from "../src/ledger.ts";
 import { employerUrls, fillableUrls, hiringSystem } from "../src/lookup.ts";
 import { prune } from "../src/retention.ts";
 import { Goal, type Job } from "../src/schema.ts";
@@ -337,6 +337,17 @@ test("Himalayas is asked for the employer's link before any web search, once per
   assert.equal(screenOf(ledger.must("j3")).employerUrl, "https://org3.example.test/apply/7", "a form it can't fill in is one click away for the person");
   assert.equal(ledger.must("j4").status, "skipped", "the employer took it down");
   assert.deepEqual(searched, ["Org 5"], "only a job Himalayas gave no answer for is searched for");
+
+  // The employer's own listing was once cleared out unread: that's no reason to drop the job.
+  ledger.addJobs([mk(6, { url: page(6), applyUrl: page(6) }), mk(91, { source: "lever", company: "Six Holdings", title: "Other words", url: "https://jobs.lever.co/six/1", applyUrl: "https://jobs.lever.co/six/1/apply", autoApplicable: true })], "q:1");
+  ledger.setStatus("j6", "matched", { screened: true, fit: 80 });
+  ledger.setStatus("j91", "rejected", { reason: NO_ROOM });
+  const { applyLink, opening } = sources;
+  sources.applyLink = async () => ({ kind: "link", url: "https://jobs.lever.co/six/1/apply" });
+  sources.opening = async () => ledger.job(ledger.must("j91"));
+  await discoverBoards(ctx, [], [ledger.job(ledger.must("j6"))]);
+  assert.deepEqual([ledger.must("j6").status, ledger.job(ledger.must("j6")).applyUrl], ["matched", "https://jobs.lever.co/six/1/apply"]);
+  Object.assign(sources, { applyLink, opening });
 
   limit = true;
   ledger.setStatus("j5", "matched", { screened: true, fit: 80, force: true });

@@ -30,6 +30,13 @@ test("Breezy's parsed history entries are deleted once the upload finishes", asy
   await p.close();
 });
 
+test("a Breezy form that insists on typed entries goes to the person", async () => {
+  const p = await browser.newPage();
+  await p.setContent(`${page(100)}<h3>Work History<span>*</span></h3><a href="">Add Position</a>`);
+  assert.deepEqual(await clearBreezyParse(p), { uploaded: true, removed: 2, wantsHistory: true });
+  await p.close();
+});
+
 test("an upload that never finishes stops the application", async () => {
   const p = await browser.newPage();
   await p.setContent(page(60_000));

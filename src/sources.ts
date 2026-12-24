@@ -677,7 +677,8 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: s
     sweep: (ats, token, company, keep) => BOARDS[ats](token, company, keep),
     posting: singlePosting,
     applyLink: himalayasLinks(himalayasToken(camp.root)),
-    opening: readOpening,
+    // Any other site could have an address that looks like one of these systems' own.
+    opening: async (url, company, title) => (boardFromUrl(url) || isSinglePostingUrl(url) || /^https:\/\/apply\.workable\.com\//i.test(url) ? readOpening(url, company, title) : null),
     async page(url) {
       const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000", Accept: "text/html" }, signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
