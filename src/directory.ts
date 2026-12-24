@@ -99,6 +99,8 @@ export class Directory {
     const page = picked.filter((o) => !skip(o[3])).slice(0, limit);
     const taken = new Set(page);
     cache.wanted = picked.filter((o) => !taken.has(o));
+    const held = cache.wanted.filter((o) => skip(o[3])).length;
+    if (held) this.opts.log(`  ${held.toLocaleString("en-US")} more opening(s) worth a closer look wait: their sites asked us to slow down`);
     this.save(cache);
     return page;
   }
