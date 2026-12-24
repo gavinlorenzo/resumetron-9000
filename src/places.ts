@@ -17,19 +17,12 @@ export const STATES: Record<string, string> = {
 export const fullState = (s?: string) => (s ? (STATES[s.trim().toUpperCase()] ?? s) : undefined);
 
 const ABROAD =
-  /\b(canada|mexico|brazil|argentina|colombia|chile|peru|costa rica|latam|latin america|united kingdom|uk|england|scotland|ireland|france|germany|spain|portugal|italy|netherlands|belgium|switzerland|austria|sweden|norway|denmark|finland|poland|romania|ukraine|greece|turkey|czech(ia| republic)|hungary|bulgaria|serbia|croatia|estonia|latvia|lithuania|israel|egypt|nigeria|kenya|south africa|morocco|uae|united arab emirates|dubai|saudi arabia|qatar|india|pakistan|bangladesh|sri lanka|nepal|china|hong kong|taiwan|japan|korea|singapore|malaysia|indonesia|thailand|vietnam|philippines|australia|new zealand|europe|eu|emea|apac|asia|africa|ontario|quebec|british columbia|alberta|toronto|vancouver|london|berlin|paris|bangalore|bengaluru|hyderabad|mumbai|pune|chennai|manila|sydney|melbourne)\b/i;
+  /\b(?<!\bnew )(canada|mexico|brazil|argentina|colombia|chile|peru|costa rica|latam|latin america|united kingdom|uk|england|scotland|ireland|france|germany|spain|portugal|italy|netherlands|belgium|switzerland|austria|sweden|norway|denmark|finland|poland|romania|ukraine|greece|turkey|czech(ia| republic)|hungary|bulgaria|serbia|croatia|estonia|latvia|lithuania|israel|egypt|nigeria|kenya|south africa|morocco|uae|united arab emirates|dubai|saudi arabia|qatar|india|pakistan|bangladesh|sri lanka|nepal|china|hong kong|taiwan|japan|korea|singapore|malaysia|indonesia|thailand|vietnam|philippines|australia|new zealand|europe|eu|emea|apac|asia|africa|ontario|quebec|british columbia|alberta|toronto|vancouver|london|berlin|paris|bangalore|bengaluru|hyderabad|mumbai|pune|chennai|manila|sydney|melbourne)\b/i;
 /** Country codes that are not also US states, in capitals: "-REMOTE, AU-". */
 const ABROAD_CODE = /(?:^|[\s,(/-])(AU|NZ|GB|IE|SG|PH|MY|JP|KR|MX|BR|FR|ES|NL|PL|PT|SE|DK|FI|CH|ZA|NG|KE|PK|AE)(?=$|[\s,)/;-])/;
 const abroadIn = (text: string) => text.match(ABROAD)?.[0] ?? text.match(ABROAD_CODE)?.[1];
 const HERE = /\b(united states|usa|us|u\.s\.?(a\.?)?|america|americas|north america|nationwide|anywhere|worldwide|global(ly)?)\b/i;
 const isUs = (country?: string) => /^(united states( of america)?|usa|us|u\.?s\.?a?\.?|america)$/i.test(country?.trim() || "United States");
-
-/** Whether a question names other countries and not the one the applicant lives in. */
-export function onlyAbroad(question: string, home: string): boolean {
-  const named = /\bunited states\b/i.test(question) || /\bU\.?S\b/.test(question) || /\bUSA\b/.test(question);
-  if (isUs(home)) return ABROAD.test(question) && !named;
-  return (ABROAD.test(question) || named) && !` ${normalize(question)} `.includes(` ${normalize(home)} `);
-}
 
 /** US states named in a location: full names anywhere, codes only in capitals ("Atlanta, GA", "Remote - TX"). */
 export function statesIn(text: string): string[] {

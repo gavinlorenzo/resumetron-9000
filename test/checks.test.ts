@@ -625,6 +625,9 @@ test("a posting that starts immediately doesn't turn away someone who gives two 
   const screen = async (limit: string, quote: string) => (await screenJobs(verdict(limit, quote), [{ job: job("This job starts immediately. Weekend shifts required."), notes: [] }], Goal.parse({}), "x", [], weights))[0]!.dealbreaker;
   assert.equal(await screen("start date: Two weeks after an offer", "starts immediately"), false);
   assert.equal(await screen("no weekends", "Weekend shifts required"), true);
+  assert.equal(await screen("no weekends", "This job ... Weekend shifts required"), true, "a shortened quote still counts");
+  const unproven = (await screenJobs(verdict("no weekends", "You will work Saturdays"), [{ job: job("Weekend shifts required."), notes: [] }], Goal.parse({}), "x", [], weights))[0]!;
+  assert.deepEqual([unproven.dealbreaker, unproven.gaps], [false, ["may break your limit (no weekends)"]]);
 });
 
 test("reading a resume leaves out invented skills and numbers, and points out a title that isn't in it", async () => {

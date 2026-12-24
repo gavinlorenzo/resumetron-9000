@@ -608,9 +608,9 @@ async function handOff(ctx: Ctx, row: JobRow, job: Job, packet: Packet, createAc
   if (inLine) ctx.ledger.setStatus(row.id, "needs_human", { reason: "open in a window for you to finish", stop: "human_check", packet_dir: packet.dir });
   const result = await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode, handoff: true, createAccount }).catch((e: unknown): Awaited<ReturnType<typeof processForm>> => ({ status: "needs_human", detail: errorMessage(e) }));
   if (result.status === "needs_human" && result.maybeSent) {
-    // It may have gone out, so no run sends it again.
-    ctx.ledger.setStatus(row.id, "needs_human", { force: true, reason: `you had this open and something was sent, but no confirmation was seen; if it went out: resumetron outcome ${row.id.slice(0, 8)} submitted`, packet_dir: packet.dir });
-    return result.status;
+    // It may have gone out, so nothing may send it again on its own.
+    ctx.ledger.setStatus(row.id, "unconfirmed", { force: true, reason: `you had this open and something was sent, but no confirmation was seen; if you didn't finish it: resumetron apply ${row.id.slice(0, 8)} --handoff --force`, packet_dir: packet.dir });
+    return "unconfirmed";
   }
   if (inLine && result.status === "needs_human") ctx.ledger.setStatus(row.id, row.status, { reason: row.reason ?? undefined, stop: row.stop ?? undefined, packet_dir: packet.dir });
   if (result.status !== "needs_human" && result.status !== "ready") ctx.ledger.setStatus(row.id, result.status, { force: true, reason: result.detail, packet_dir: packet.dir }); // what they did counts, whatever the job's status was
@@ -645,7 +645,7 @@ program
       const packet = (row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name)) || (await preparePacket(ctx, job, ctx.cfg.mode));
       if (o.handoff) {
         const result = await handOff(ctx, row, job, packet, o.createAccount);
-        return log(result === "submitted" ? "Sent, and recorded." : `Left in your queue. If you did send it, run: resumetron outcome ${row.id.slice(0, 8)} submitted`);
+        return log(result === "submitted" ? "Sent, and recorded." : result === "unconfirmed" ? "It may have gone out, so it is recorded as sent but unconfirmed." : `Left in your queue. If you did send it, run: resumetron outcome ${row.id.slice(0, 8)} submitted`);
       }
       const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount, insist: true });
       ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
@@ -675,7 +675,7 @@ program
           const packet = (row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name)) || (await preparePacket(ctx, job, ctx.cfg.mode));
           const result = await handOff(ctx, row, job, packet);
           if (result === "submitted") sent++;
-          log(result === "submitted" ? "  Sent, and recorded." : `  Skipped. If you did send it: resumetron outcome ${row.id.slice(0, 8)} submitted`);
+          log(result === "submitted" ? "  Sent, and recorded." : result === "unconfirmed" ? "  It may have gone out, so it is recorded as sent but unconfirmed." : `  Skipped. If you did send it: resumetron outcome ${row.id.slice(0, 8)} submitted`);
         } catch (e) {
           log(`  ${errorMessage(e)}`);
         }

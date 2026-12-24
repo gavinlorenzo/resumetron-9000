@@ -139,3 +139,21 @@ test("only a question about applying to this employer is answered from the recor
   for (const q of ["Have you ever applied for a security clearance before?", "Have you ever applied for unemployment or disability benefits in the past?", "Have you already applied for a work visa or green card?", "Have you previously applied for this position?", "Have you ever applied for a US visa?"]) assert.equal(await ask(q), "needs_human", q);
   for (const q of ["Have you applied for a job with us before?", "Have you previously applied to Acme?", "Have you ever applied here?", "Have you ever applied for a position at Acme?"]) assert.equal(await ask(q), "Yes", q);
 });
+
+test("a degree still in progress is never given as a plain \"Degree\"", async () => {
+  const { formInputs, examplePool } = await import("./helpers.ts");
+  const { resolveFields } = await import("../src/forms/resolve.ts");
+  const student = examplePool();
+  for (const s of student.sections) if (s.type === "education") s.entries[0].date = "Aug 2026 - May 2030";
+  const field = (label: string) => ({ rtId: label, kind: "text" as const, label, required: true, options: [] });
+  const status = async (...labels: string[]) => (await resolveFields(labels.map(field), formInputs(student, [])))[0].status;
+  assert.equal(await status("Degree", "School"), "needs_human");
+  assert.equal(await status("Degree", "Expected graduation date"), "fill");
+});
+
+test("New Mexico is not Mexico", async () => {
+  const { placeProblem } = await import("../src/places.ts");
+  const at = (title: string) => placeProblem({ title, location: "Remote", remote: true }, { locations: [], remoteOk: true, remoteOnly: true }, { country: "United States", state: "NM" });
+  assert.equal(at("Help Desk Technician - New Mexico"), null);
+  assert.match(at("Help Desk Technician - Mexico")!, /Mexico/);
+});

@@ -169,13 +169,13 @@ test("email-only postings are applied to by email, and replies come back as outc
   const emailJob = job(9, "Policy Analyst", {
     company: "Town of Example",
     autoApplicable: false,
-    description: "Research local government policy and write briefing memos. To apply, send your resume and cover letter to hiring@town.example.gov.",
+    description: "Research local government policy and write briefing memos. To apply, send your resume and cover letter to hiring@townofexample.gov.",
   });
   ctx.sources!.sweep = async () => [emailJob];
 
   await run(ctx);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].to, "hiring@town.example.gov");
+  assert.equal(sent[0].to, "hiring@townofexample.gov");
   assert.deepEqual(sent[0].attachments.map((a) => a.split(/[\\/]/).pop()), ["Jordan_Rivera_Resume.pdf", "Jordan_Rivera_Cover_Letter.pdf"]);
   assert.match(sent[0].text, /Town of Example/);
   const row = ledger.get("job9")!;
@@ -184,7 +184,7 @@ test("email-only postings are applied to by email, and replies come back as outc
   assert.equal(row.track_id, 1, "screening placed it on a strategy track");
   assert.equal(ledger.tracks().length, 2, "the opening hypotheses were created on the first run");
 
-  inbox.push({ uid: 1, messageId: "<r1>", inReplyTo: ["<app-1@example.com>"], from: "clerk@town.example.gov", subject: "Re: Application", date: "", text: "Thanks Jordan, can we schedule an interview next week? Please send your availability." });
+  inbox.push({ uid: 1, messageId: "<r1>", inReplyTo: ["<app-1@example.com>"], from: "clerk@townofexample.gov", subject: "Re: Application", date: "", text: "Thanks Jordan, can we schedule an interview next week? Please send your availability." });
   await run(ctx);
   assert.equal(ledger.get("job9")!.outcome, "interview");
   ledger.close();
@@ -574,7 +574,7 @@ test("an email that never left is not counted as an application, and is never fo
   const { preparePacket } = await import("../src/prepare.ts");
   const { dueFollowups } = await import("../src/aftercare.ts");
   ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
-  const j = job(9, "Program Aide", { company: "Lakeside Council", autoApplicable: false, applyUrl: "https://x.example/9", description: "Support community programs. To apply, send your resume to jobs@lakeside.example.org." });
+  const j = job(9, "Program Aide", { company: "Lakeside Council", autoApplicable: false, applyUrl: "https://x.example/9", description: "Support community programs. To apply, send your resume to jobs@lakesidecouncil.example." });
   ledger.addJobs([j], "b:1");
   ledger.setStatus("job9", "matched", { fit: 90, screened: true });
   const packet = await preparePacket(ctx, j, "tailored");

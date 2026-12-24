@@ -37,6 +37,8 @@ export interface ResolveInputs {
   /** What Resumetron itself has sent this employer before, for "Have you applied here before?". */
   sentBefore?: string[];
   known?: Known[];
+  /** The form also asks when they graduate or what they have finished, so an unfinished degree isn't mistaken for a finished one. */
+  datesDegree?: boolean;
   llm: Llm;
   /** now: written answers are drafted. later: they come back as `draft`, so a form can be checked before a resume exists. never: they are left to you. */
   write: "now" | "later" | "never";
@@ -382,8 +384,9 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   const toWrite: FormField[] = [];
   const education = fields.some((f) => /^(school|university|college|degree)\b/i.test(f.label)) ? school(pool) : undefined;
 
+  const datesDegree = fields.some((f) => /graduat|\b(completion|end|expected)\b.{0,20}\b(date|year|month)\b|currently (enrolled|attending|studying)|(highest|level of) (degree|education)/i.test(f.label));
   for (const f of fields) {
-    const first = byCode(f, inp, education);
+    const first = byCode(f, { ...inp, datesDegree }, education);
     if (first) out.set(f, first);
     else if (inp.known?.some((k) => sameField(k, f) && k.status === "draft")) toWrite.push(f);
     // Optional questions with a list of answers may be what a recruiter filters on, so they're judged too.
@@ -484,6 +487,8 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   const degree = inp.applicant.goal?.eligibility.degree;
   const stated = detail === attained && degree ? { none: attained(pool) === "Some College" ? "Some College" : undefined, associate: "Associate's Degree", bachelor: "Bachelor's Degree", master: "Master's Degree", doctorate: "Doctor of Philosophy (Ph.D.)" }[degree] : detail?.(pool);
   const value = stated;
+  const s = school(pool);
+  if (!own && value && /^degree\b/i.test(label.trim()) && detail !== attained && s && inProgress(s.date) && !inp.datesDegree) return missing(f, `your ${value} isn't finished, and this form has nowhere to say so`);
   if (value && !own && !(known?.status === "fill" && known.source === "bank")) {
     const settled = settle(f, value, "identity");
     if (settled.status === "fill") return settled;

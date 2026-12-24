@@ -223,3 +223,11 @@ test("a receipt belongs to the job it names in full, not one with a shorter titl
   assert.equal(ledger.get("one")!.status, "unconfirmed");
   assert.equal(ledger.get("two")!.outcome, "acknowledged");
 });
+
+test("an application is emailed only to an address on the employer's own domain", async () => {
+  const { ownAddress } = await import("../src/email.ts");
+  const to = (address: string) => ownAddress({ company: "Civic Labs", description: `To apply, send your resume to ${address}.` });
+  assert.equal(to("jobs@civiclabs.org"), "jobs@civiclabs.org");
+  assert.equal(to("hiring.dept247@gmail.com"), null);
+  assert.equal(to("jobs@otherbank.example"), null);
+});

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Page } from "playwright";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
-import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, neverLeft, sendToEmployer } from "./email.ts";
+import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, neverLeft, ownAddress, sendToEmployer } from "./email.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
 import { declineCookies, fillForm, noticeOver, overwritten, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
@@ -201,7 +201,9 @@ export async function processForm(ctx: Ctx, job: Job, packet: Packet, opts: Appl
 async function complete(ctx: Ctx, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
   const onWorkday = isWorkdayUrl(job.applyUrl);
   if (!onWorkday && !job.autoApplicable && !opts.handoff) {
-    if (ctx.cfg.email?.send && applyByEmailAddress(job)) return emailApplication(ctx, job, packet, opts.submit);
+    if (ctx.cfg.email?.send && ownAddress(job)) return emailApplication(ctx, job, packet, opts.submit);
+    const to = applyByEmailAddress(job);
+    if (to) return { status: "needs_human", detail: `the posting asks for applications at ${to}${ctx.cfg.email?.send ? `, which isn't on ${job.company}'s own domain, so check that it's really theirs` : ""}; your documents are in ${packet.dir}` };
     return { status: "needs_human", detail: `finish on ${new URL(job.applyUrl).host} (resumetron apply ${job.id.slice(0, 8)} --handoff fills what it can); your documents are in ${packet.dir}` };
   }
   const page = await ctx.browser.newPage(opts.handoff ? false : undefined);
@@ -316,7 +318,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
   if (toShow) return toShow;
   const letterLeft = packet.coverPath && coverRequested(job) && !all.some((r) => isCoverField(r.field) && r.status === "fill");
   const letter = letterLeft ? `; the posting asks for a cover letter and this form has no place for one, so it goes separately: ${packet.coverPath}` : "";
-  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review${letter}` };
+  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review${packet.coverPath && coverRequested(job) ? ", and a cover letter" : ""}${letter}` };
 
   ctx.ledger.sending(job.id, packet.dir);
   const sent = await submitForm(page);

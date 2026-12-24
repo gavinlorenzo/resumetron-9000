@@ -215,8 +215,14 @@ export async function sendToEmployer(mailbox: Mailbox, m: OutboundMessage, job: 
 }
 
 /** Whether Resumetron can send this application itself: a form it fills, or an email address the posting gives. */
+/** Where to email an application, when the address is on the employer's own domain. On a job site, anyone can post any address, so others are left to the person. */
+export const ownAddress = (job: Pick<Job, "description" | "company">): string | null => {
+  const to = applyByEmailAddress(job);
+  return to && sentFrom(to, job.company) ? to : null;
+};
+
 export const canSend = (job: Job, cfg: Pick<Config, "email" | "workday">) =>
-  (employerForm(job) && (!isWorkdayUrl(job.applyUrl) || workdayReady(cfg))) || Boolean(cfg.email?.send && applyByEmailAddress(job));
+  (employerForm(job) && (!isWorkdayUrl(job.applyUrl) || workdayReady(cfg))) || Boolean(cfg.email?.send && ownAddress(job));
 
 /** Nearly every employer on Workday wants an account there, so those jobs need a password and your permission to register. */
 export const workdayReady = (cfg: Pick<Config, "workday">) => cfg.workday.createAccounts && Boolean(process.env[cfg.workday.passwordEnv]);
