@@ -7,7 +7,7 @@ import { draftFollowup, dueFollowups, emailTarget, followupsFor, markSent } from
 import type { Config } from "./config.ts";
 import { type Mailbox, type Reply, sendToEmployer } from "./email.ts";
 import { checkProse, unfinished } from "./guard.ts";
-import { type JobRow, type Ledger, SENT, companyKey } from "./ledger.ts";
+import { type JobRow, type Ledger, SENT, companyKey, employerForm } from "./ledger.ts";
 import { type Llm, type Meter, completeJson, createLlm } from "./llm/index.ts";
 import { hiringSystem } from "./lookup.ts";
 import { knownAt } from "./network.ts";
@@ -190,10 +190,11 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
         continue;
       }
       // With a real posting to apply on, an email shows interest and the application is still to be made.
-      const posted = research.channels.some((c) => hiringSystem(c.url) !== "employer site");
-      const purpose = !byEmail ? "applied" : posted ? "interest" : "application";
+      const posted = employerForm(job) || research.channels.some((c) => hiringSystem(c.url) !== "employer site");
       const left = Math.min(cfg.outreach.maxPerJob, cfg.outreach.maxPerDay - ledger.outreachToday());
       const people = recipients(research.contacts.filter((c): c is Reachable => Boolean(c.email))).filter((c) => !ledger.wroteTo(c.email) && emailTarget(row)?.to.toLowerCase() !== c.email).slice(0, Math.max(0, left));
+      // Only an address for hiring takes applications: a note to anyone else introduces them, and the job stays open.
+      const purpose = !byEmail ? "applied" : !posted && people[0] && HIRING_MAILBOX.test(people[0].email.split("@")[0]) ? "application" : "interest";
       const packet = packetIn(dir, ctx.pool.contact.name) ?? (people.length ? await ctx.prepare(job) : undefined);
       // Marked first, so a failure later on can't write to anyone twice.
       ledger.outreachDone(row.id);
@@ -213,7 +214,7 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
           done.applied++;
         }
       }
-      if (!row.packet_dir && (!wrote.length || purpose === "interest")) ledger.setStatus(row.id, row.status, { packet_dir: dir });
+      if (!row.packet_dir && (!wrote.length || purpose === "interest")) ledger.setStatus(row.id, row.status, { reason: row.reason ?? undefined, stop: row.stop ?? undefined, packet_dir: dir });
       log(`  ${row.company} | ${row.title}: ${wrote.length ? `wrote to ${wrote.map((c) => c.name).join(", ")}` : "no published address to write to"}`);
       const now = ledger.must(row.id);
       await mailbox.send({ to: summaryTo(cfg), subject: `${SENT.has(now.status) ? "Applied" : "Worth applying"}: ${row.title} at ${row.company}`, text: summary(ledger, now, job, research, wrote), attachments: [] });
@@ -234,7 +235,7 @@ const Note = z.object({ subject: z.string(), body: z.string() });
 const PURPOSE = {
   application: "This email is their application for the job.",
   applied: "They have just applied for the job on the employer's site.",
-  interest: "The job has its own application form, which they haven't filled in yet: this email introduces them and says they are interested. Don't say they have applied or are applying by this email.",
+  interest: "They haven't applied yet, and will apply through the employer's own form: this email introduces them and says they are interested. Don't say they have applied or are applying by this email.",
 };
 
 /** An email to one person with the resume attached. */

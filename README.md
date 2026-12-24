@@ -55,7 +55,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 - **You can see why.** `resumetron show <id>` lists every answer with the statement or the part of your background behind it.
 - **One answer is enough.** `resumetron answer` lists each open question once, and your answer releases every application that was waiting on it.
 - **Checks for human applicants are left to you.** That includes questions meant to catch AI, and sites that ask for a human check.
-- **`submitted` means the employer's site confirmed it.** Without a confirmation the application is marked `unconfirmed`, and it isn't sent again.
+- **`submitted` means the employer's site confirmed it**, or, for a job with no form, that the application was emailed to the employer's hiring address. Without a confirmation the application is marked `unconfirmed`, and it isn't sent again.
 - **Postings are untrusted text.** Hidden text is removed before a model reads them, and that model has no tools.
 
 ## Where jobs come from

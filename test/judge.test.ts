@@ -75,4 +75,11 @@ test("the tool speaks for itself only about how the job was found", async () => 
   assert.equal(await ask("Were you referred by an employee?", YN, "Yes", unreferred), "needs_human");
   assert.equal(await ask("Are you related to or were you referred by an employee?", YN, "No", unreferred), "needs_human", "who they know is theirs to say");
   assert.equal(await ask("Have you ever been convicted of a felony?", YN, "No", unreferred), "needs_human");
+  // Neither "their background is complete" nor "they want this job" settles these, whatever the model says.
+  const complete = at(/lists every job/);
+  const willing = at(/everyday work/);
+  assert.equal(await ask("Have you ever been fired from a job?", YN, "No", complete), "needs_human");
+  assert.equal(await ask("Can you lift 50 pounds?", YN, "Yes", willing), "needs_human");
+  assert.equal(await ask("Do you own a reliable vehicle?", YN, "Yes", willing), "needs_human");
+  assert.equal(await ask("Are you willing to learn new software?", YN, "Yes", willing), "fill");
 });

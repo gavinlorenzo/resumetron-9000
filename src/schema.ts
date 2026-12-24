@@ -72,6 +72,8 @@ const maybe = z.string().nullish().transform((s) => s?.trim() || undefined);
 export const Contact = z
   .object({
     name: z.string(),
+    /** For a name of three words or more, where forms ask for the last name alone. */
+    lastName: maybe,
     phone: maybe,
     email: maybe,
     links: z.array(z.string()).default([]).transform((l) => l.filter((x) => x.trim())),

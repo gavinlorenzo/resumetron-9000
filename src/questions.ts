@@ -1,5 +1,5 @@
 import { type Applicant, applicantKey, judge } from "./forms/judge.ts";
-import { AI_CHECK, HISTORY_DATE, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
+import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import type { JobRow, Ledger } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
@@ -69,7 +69,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
  * questions are also read again when anything you've said has changed. Returns how many went back.
  */
 export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?: Llm): Promise<number> {
-  const key = applicantKey(applicant);
+  const key = (row: JobRow) => applicantKey(applicant, ledger.sentTo(row.company));
   const waiting = ledger.byStatus("needs_human").flatMap((row) => {
     const file = row.packet_dir ? readFields(row.packet_dir) : undefined;
     return file?.fields.some(isOpen) ? [{ row, file }] : [];
@@ -86,7 +86,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
     }
   }
   if (llm) {
-    const again = new Map(waiting.filter((w) => w.file.key !== key).flatMap(({ row, file }) => file.fields.filter((f) => isOpen(f) && f.kind !== "file" && !HISTORY_DATE.test(f.label.trim()) && !decided.has(keyOf(f))).map((f) => [at(row, f), { ...f, options: f.options ?? [], row }])));
+    const again = new Map(waiting.filter((w) => w.file.key !== key(w.row)).flatMap(({ row, file }) => file.fields.filter((f) => isOpen(f) && f.kind !== "file" && !HISTORY_DATE.test(f.label.trim()) && !(APPLIED_BEFORE.test(f.label) && ledger.sentTo(row.company).length) && !decided.has(keyOf(f))).map((f) => [at(row, f), { ...f, options: f.options ?? [], row }])));
     const fields = [...again.values()];
     for (let i = 0; i < fields.length; i += 25) {
       const batch = fields.slice(i, i + 25);
@@ -105,7 +105,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
       const r = answerTo(row, f);
       return r ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill", source: r.source, value: r.value, because: r.because } : f;
     });
-    writeFieldsFile(row.packet_dir!, { ...file, fields, key: llm ? key : file.key });
+    writeFieldsFile(row.packet_dir!, { ...file, fields, key: llm ? key(row) : file.key });
     const no = file.fields.flatMap((f) => {
       const r = answerTo(row, f);
       return r?.rulesOut ? [{ label: f.label, value: r.value }] : [];

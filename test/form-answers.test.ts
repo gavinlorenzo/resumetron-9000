@@ -59,3 +59,32 @@ test("questions about using AI for the application are the person's, and questio
   for (const q of ["Did you use AI to write any part of this application?", "Are you a real person?", "Was your cover letter generated with ChatGPT?"]) assert.equal(asksAboutAiUse(q), true, q);
   for (const q of ["Do you have experience using AI tools?", "Describe a project where you used language models", "Email", "Cover letter"]) assert.equal(asksAboutAiUse(q), false, q);
 });
+
+test("a degree they left without is never claimed", async () => {
+  const { attained } = await import("../src/forms/resolve.ts");
+  const pool = (degree: string, date: string, left: string[] = []) => ({ sections: [{ type: "education", entries: [{ degree, date, left, right: [] }] }] }) as unknown as Parameters<typeof attained>[0];
+  assert.equal(attained(pool("Coursework toward Bachelor of Arts (90 credits, degree not completed)", "2016 - 2018")), "Some College");
+  assert.equal(attained(pool("Bachelor of Science", "2016 - 2018", ["Did not finish"])), "Some College");
+  assert.equal(attained(pool("Bachelor of Science", "2016 - 2020", ["Relevant coursework: Statistics"])), "Bachelor's Degree");
+});
+
+test("a name splits only where it plainly does", async () => {
+  const { nameParts } = await import("../src/forms/resolve.ts");
+  assert.deepEqual(nameParts({ name: "Ana Ruiz, PMP" }), { first: "Ana", last: "Ruiz" });
+  assert.deepEqual(nameParts({ name: "Dr. Ana Ruiz" }), { first: "Ana", last: "Ruiz" });
+  assert.deepEqual(nameParts({ name: "Ana M. Ruiz" }), { first: "Ana", last: "Ruiz" });
+  assert.deepEqual(nameParts({ name: "Jan van der Berg" }), { first: "Jan", last: "van der Berg" });
+  assert.deepEqual(nameParts({ name: "Mary Ann Smith" }), {}, "theirs to say");
+  assert.deepEqual(nameParts({ name: "Mary Ann Smith", lastName: "Smith" }), { first: "Mary Ann", last: "Smith" });
+});
+
+test("what was sent to an employer beats a saved answer that says nothing was", async () => {
+  const { formInputs, examplePool } = await import("./helpers.ts");
+  const { resolveFields, exactMatch } = await import("../src/forms/resolve.ts");
+  const label = "Have you previously applied to Acme?";
+  const field = { rtId: "a", kind: "radio" as const, label, required: true, options: ["Yes", "No"] };
+  const answers = [{ match: exactMatch(label), answer: "No" }];
+  const value = async (sentBefore?: string[]) => (await resolveFields([field], formInputs(examplePool(), answers, { sentBefore }))).map((r) => r.status === "fill" && r.value);
+  assert.deepEqual(await value(), ["No"]);
+  assert.deepEqual(await value(["Analyst, on 2026-12-01"]), ["Yes"]);
+});

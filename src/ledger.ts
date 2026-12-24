@@ -521,9 +521,9 @@ export class Ledger {
     });
   }
 
-  /** Applications already sent to this employer: "Analyst, on 2026-12-01". */
+  /** Applications already sent to this employer, or that may have been: "Analyst, on 2026-12-01". */
   sentTo(company: string): string[] {
-    const rows = this.db.prepare("SELECT company, title, submitted_at FROM jobs WHERE status = 'submitted'").all() as { company: string; title: string; submitted_at: string | null }[];
+    const rows = this.db.prepare("SELECT company, title, submitted_at FROM jobs WHERE status IN ('submitted', 'unconfirmed')").all() as { company: string; title: string; submitted_at: string | null }[];
     return rows.filter((r) => companyKey(r.company) === companyKey(company)).map((r) => `${r.title}${r.submitted_at ? `, on ${r.submitted_at.slice(0, 10)}` : ""}`);
   }
 

@@ -508,3 +508,23 @@ test("a trial run shows a resume even when no good match has a form", async () =
   assert.equal(row.status, "matched");
   assert.ok(existsSync(join(row.packet_dir!, `${safeFileName(ctx.pool.contact.name)}_Resume.pdf`)));
 });
+
+test("an email to someone hiring leaves a job with its own form to be finished there", async () => {
+  const { reachOut } = await import("../src/outreach.ts");
+  const { ctx, ledger } = makeCtx({ submit: "auto" });
+  const sent: OutboundMessage[] = [];
+  const mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async (m: OutboundMessage) => (sent.push(m), `<m${sent.length}@example.com>`), verify: async () => {} };
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  const jobs = [job(8, "Policy Analyst", { company: "Form Org" }), job(9, "Policy Analyst", { company: "Hello Org", autoApplicable: false, applyUrl: "https://aggregator.example/9" })];
+  ledger.addJobs(jobs, "b:1");
+  ledger.setStatus("job8", "matched", { fit: 90, screened: true });
+  ledger.setStatus("job8", "needs_human", { reason: "the site asked for a human check", stop: "human_check" });
+  ledger.setStatus("job9", "matched", { fit: 90, screened: true });
+  const { preparePacket } = await import("../src/prepare.ts");
+  const r = await reachOut({ ...ctx, mailbox, applications: ctx.ws.applications, prepare: (j) => preparePacket(ctx, j, "tailored"), linkForm: async () => false, researcher: async (j) => ({ contacts: [{ name: "Office", title: "", email: j.id === "job8" ? "careers@form.example.org" : "hello@hello.example.org" }], channels: [] }) }, jobs.map((j) => ledger.must(j.id)));
+  assert.deepEqual([r.notes, r.applied], [2, 0]);
+  assert.equal(ledger.get("job8")!.status, "needs_human");
+  assert.equal(ledger.get("job8")!.stop, "human_check", "still offered by finish");
+  assert.equal(ledger.get("job9")!.status, "matched", "a general address takes no applications");
+  ledger.close();
+});

@@ -424,3 +424,20 @@ test("a posting that asks for a word to show you read it is noticed", async () =
   assert.ok(asksForAWord("We love detail. Please include the word marigold in your cover letter. Thanks."));
   assert.equal(asksForAWord("You will write clear reports and use Word and Excel. Reset passwords for staff."), undefined);
 });
+
+test("a page partway through a form is not a sent application", async () => {
+  const { sentByPerson } = await import("../src/forms/fill.ts");
+  for (const text of [
+    "Step 2 of 5. Thank you for your interest in this position.",
+    "Thank you for your interest in Acme. Please create an account to begin your application.",
+    "Thank you for starting your application.</p><input><textarea></textarea><p>",
+  ]) {
+    const page = await browser.newPage();
+    await page.setContent("<p>Careers</p>");
+    const waiting = sentByPerson(page);
+    await page.waitForTimeout(300);
+    await page.evaluate((t) => void (document.body.innerHTML = `<p>${t}</p>`), text);
+    setTimeout(() => void page.close(), 2500);
+    assert.equal(await waiting, false, text);
+  }
+});

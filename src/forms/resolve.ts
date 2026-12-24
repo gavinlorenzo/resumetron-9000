@@ -66,6 +66,15 @@ export const asksAboutAiUse = (label: string) =>
   /\bare you an? (real|actual) (person|human)\b/i.test(label) || (AI_USE.test(label) && /\b(us(e|ed|ing)|writ(e|ten|ing)|wrote|generat\w*|creat\w*|complet\w*|prepar\w*|assist\w*|help\w*|without)\b/i.test(label));
 
 const placeOf = (p: Pool) => [p.contact.city, p.contact.state].filter(Boolean).join(", ") || undefined;
+const PARTICLE = /^(de|del|de la|da|di|du|la|le|van|von|der|den|ter|bin|ibn|al|el|st\.?|san|mac|o)$/i;
+/** First and last name without titles and credentials. How three plain words split ("Mary Ann Smith") is theirs to say. */
+export function nameParts(c: { name: string; lastName?: string }): { first?: string; last?: string } {
+  const words = c.name.split(",")[0].trim().split(/\s+/).filter((w) => !/^(dr|mr|mrs|ms|mx|miss|prof)\.?$|^(jr|sr|ii|iii|iv|phd|md|mba|cpa|rn|pmp|esq)\.?$/i.test(w) && !/^[a-z]\.?$/i.test(w));
+  if (c.lastName) return { first: c.name.replace(c.lastName, " ").trim().split(/,/)[0].split(/\s+/).filter((w) => words.includes(w)).join(" ") || words[0], last: c.lastName };
+  const particle = words.findIndex((w, i) => i > 0 && PARTICLE.test(w));
+  if (words.length <= 2) return { first: words[0], last: words[1] };
+  return particle > 0 ? { first: words.slice(0, particle).join(" "), last: words.slice(particle).join(" ") } : {};
+}
 const linkTo = (re: RegExp) => (p: Pool) => p.contact.links.find((l) => re.test(l));
 
 /**
@@ -77,8 +86,8 @@ const EMAIL = (p: Pool) => p.contact.email;
 const PHONE = (p: Pool) => p.contact.phone;
 const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["(full |legal |full legal |first and last |first last |candidate |applicant )?name|name first and last|first (and )?last", (p) => p.contact.name],
-  ["(legal |preferred )?(first|given) name( legal| preferred)?|preferred name", (p) => p.contact.name.split(/\s+/)[0]],
-  ["(legal )?(last|family) name( legal)?|surname", (p) => p.contact.name.split(/\s+/).slice(1).join(" ")],
+  ["(legal |preferred )?(first|given) name( legal| preferred)?|preferred name", (p) => nameParts(p.contact).first],
+  ["(legal )?(last|family) name( legal)?|surname", (p) => nameParts(p.contact).last],
   ["(primary |personal |contact |preferred )?e ?mail( address| id)?", EMAIL],
   ["country phone code|phone country code|country code", (p) => p.contact.country],
   ["(primary |personal |contact |preferred |best |home )?(phone|telephone|mobile|cell|cell phone|mobile phone|contact)( phone)? number|(primary |personal |home )?(phone|telephone|mobile|mobile phone|cell phone)", PHONE],
@@ -93,9 +102,9 @@ const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["current (employer|company)( name)?", (p) => latestJob(p, true)?.org],
   ["(school|university|college)( name| attended)?|name of (school|university|college)", (p) => school(p)?.school],
   // The degree you're studying for answers a plain "Degree" field; what you've attained answers the rest.
-  ["degree", (p) => degreeLevel(school(p)?.degree)],
+  ["degree", (p) => { const s = school(p); return s && !unfinishedDegree(s) ? degreeLevel(s.degree) : undefined; }],
   ["discipline|major|(field|area) of study", (p) => fieldOfStudy(school(p)?.degree)],
-  ["(highest )?((level of )?education|education level|level of education)( completed| attained| achieved| obtained)?|highest (degree|education)( level)?( completed| earned| obtained| attained)?|(what )?degree (have you |you have )?(earned|obtained|completed)", (p) => attained(p)],
+  ["(highest )?((level of )?education|education level|level of education)( completed| attained| achieved| obtained)?|highest (degree|education)( level)?( completed| earned| obtained| attained)?|(what )?degree (have you |you have )?(earned|obtained|completed)", attained],
   ["city and state|city state|(current )?location( city)?|where are you (currently )?(located|based)", placeOf],
   ["(current |home )?city", (p) => p.contact.city],
   // Split address forms: line 1 is the street; line 2 (apartment, suite) only if your address has one.
@@ -162,13 +171,18 @@ export const inProgress = (date: string, now = new Date()) => {
   return new Date(Number(end[3]), month + 1, 1) > now;
 };
 
+/** "Coursework toward a B.A. (90 credits)": they left without the degree. */
+const unfinishedDegree = (e: { degree: string; date: string; left?: string[]; right?: string[] }) =>
+  /\b(not (completed?|finished|awarded|conferred|earned)|incomplete|unfinished|did not (finish|complete|graduate)|didn['’]t (finish|complete|graduate)|no degree|non-?degree|withdr[ae]w\w*|left (school|early)|courses?|coursework|credits?|toward|studied|studies toward|attended|some college|partial)\b/i.test([e.degree, e.date].join(" ")) ||
+  /\b(not (completed|finished|awarded|earned)|did not (finish|complete|graduate)|no degree|withdr[ae]w\w*|(degree|program) (incomplete|unfinished))\b/i.test([...(e.left ?? []), ...(e.right ?? [])].join(" "));
+
 const LEVELS = [/^associate/i, /^bachelor/i, /^master/i, /^(doctor|juris)/i];
 
 /** The highest degree finished, or "Some College" while the only one is in progress. */
 export function attained(p: Pool, now = new Date()): string | undefined {
   const entries = p.sections.flatMap((s) => (s.type === "education" ? s.entries : []));
   const level = (degree: string) => LEVELS.findIndex((re) => re.test(degree));
-  const done = entries.filter((e) => !inProgress(e.date, now)).map((e) => degreeLevel(e.degree)!);
+  const done = entries.filter((e) => !inProgress(e.date, now) && !unfinishedDegree(e)).map((e) => degreeLevel(e.degree)!);
   if (done.length) return done.reduce((best, d) => (level(d) > level(best) ? d : best));
   return entries.length ? "Some College" : undefined;
 }
@@ -416,6 +430,9 @@ function payAmounts(fields: FormField[], out: Map<FormField, Resolution>): void 
   }
 }
 
+export const APPLIED_BEFORE = /\b(previously|ever|before|already|in the past)\b[^?]*\bappl(y|ied)\b|\bappl(y|ied)\b[^?]*\b(previously|ever|before|already|in the past)\b/i;
+const DATED = /\b(month|year|week|day)s?\b|\bwhen\b|\bwhich\b|\bif (so|yes)\b/i;
+
 /** What needs no judgment: files, contact details, and questions you have answered word for word. */
 function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | undefined): Resolution | undefined {
   const { pool, bank } = inp.applicant;
@@ -436,7 +453,10 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   const known = inp.known?.find((k) => sameField(k, f));
   // Your contact details fill a box that names one, unless you answered that very question yourself.
   const detail = f.history ? undefined : fieldFor(label);
-  const value = detail?.(pool);
+  // What they said about their highest degree comes before what their resume seems to say.
+  const degree = inp.applicant.goal?.eligibility.degree;
+  const stated = detail === attained && degree ? { none: attained(pool) === "Some College" ? "Some College" : undefined, associate: "Associate's Degree", bachelor: "Bachelor's Degree", master: "Master's Degree", doctorate: "Doctor of Philosophy (Ph.D.)" }[degree] : detail?.(pool);
+  const value = stated;
   if (value && !own && !(known?.status === "fill" && known.source === "bank")) {
     const settled = settle(f, value, "identity");
     if (settled.status === "fill") return settled;
@@ -446,6 +466,8 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     const again = settle(f, known.value, known.source, known.because);
     if (again.status === "fill") return again;
   }
+  // The record of what was sent beats an answer saved before it.
+  if (inp.sentBefore?.length && APPLIED_BEFORE.test(label)) return DATED.test(label) || (f.options.length > 0 && !matchOption("Yes", f.options)) ? undefined : settle(f, "Yes", "identity", `applied before: ${inp.sentBefore.join("; ")}`);
   if (own) return settle(f, own.answer, "bank", "your answer to this question");
   // "Start date year", "End date month": a date inside an education or work-history entry, not when you can start.
   if (HISTORY_DATE.test(label.trim())) {

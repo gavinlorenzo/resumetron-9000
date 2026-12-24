@@ -22,8 +22,8 @@ export type Verdict =
   | { verdict: "write" }
   | { verdict: "ask"; reason: string };
 
-/** Changes when anything that could settle a question changes: what they've said, or the rules for reading it. */
-export const applicantKey = (a: Applicant) => shortHash(JSON.stringify([statements(a), docToText(a.pool), SYSTEM]));
+/** Changes when anything that could settle a question changes: what they've said, what this employer has been sent, or the rules for reading it. */
+export const applicantKey = (a: Applicant, sentBefore: string[] = []) => shortHash(JSON.stringify([statements(a), docToText(a.pool), SYSTEM, ...sentBefore]));
 
 const EXCEPT = /\(\?!((?:[^()]|\([^()]*\))*)\)/g;
 const words = (pattern: string) =>
@@ -90,6 +90,10 @@ const toolMaySay = (label: string, cited: string[], answer: string) =>
   (pastJob(label) && cited.includes(COMPLETE) && NO.test(answer)) ||
   (/\brefer(red|ral|rer)\b/i.test(label) && !/relat(ed|ive)|family|friend|know/i.test(label) && cited.includes(UNREFERRED) && NO.test(answer)) ||
   (/\bhow (did|have) you (first )?(hear|heard|find|found|learn)/i.test(label) && cited.includes(FOUND) && /\b(board|website|site|page|online|internet|search|other)\b/i.test(answer));
+
+/** Subjects the tool's own wording never settles, whatever the model says. */
+const THEIRS =
+  /\b(fired|terminat\w*|dismiss\w*|let go|laid off|disciplin\w*|resign\w*|asked to leave|lift\w*|pounds|lbs?|physical\w*|standing|transport\w*|vehicle|car|drive|driving|vaccin\w*|immuni[sz]\w*|accommodat\w*|medical|health condition|weekends?|holidays?|overnight|nights?|on.?call|overtime|hours|internet|home office|workspace|credit (check|history)|bankrupt\w*|lawsuit|litigation|bond(ed|able))\b/i;
 
 const Verdicts = z.object({
   questions: z.array(
@@ -166,7 +170,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const cited = [...(r.basis ?? "").matchAll(/\bS(\d+)\b/g)].map((m) => said[Number(m[1]) - 1]);
     const quote = normalize(collapse(r.basis ?? ""));
     const quoted = !cited.length && quote.length >= 6 && ` ${normalize(background)} `.includes(` ${quote} `);
-    if (cited.some((s) => !s) || (!cited.length && !quoted) || (personal(f.label) && (quoted || (cited.every((s) => ASSUMED.includes(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
+    if (cited.some((s) => !s) || (!cited.length && !quoted) || ((personal(f.label) || (THEIRS.test(f.label) && !quoted)) && (quoted || (cited.every((s) => ASSUMED.includes(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
     const from = cited.length ? "bank" : "llm";
     const rulesOut = r.rulesOut ? { rulesOut: true } : {};
     const because = cited.length ? cited.join(" ") : r.basis!;

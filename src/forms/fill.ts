@@ -325,7 +325,9 @@ export interface Sent {
   stop?: Stop;
 }
 
-const CONFIRM = /thank(s| you)[^.]{0,40}(appl|submit|interest)|application submitted|you('ve| have) (successfully )?applied|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied)/i;
+/** Said by a page that still has more to fill in. */
+const UNFINISHED = /\bstep \d+ (of|\/) \d+\b|\bcreate (an|your) (account|profile)\b|\b(sign|log) in\b|\bto (begin|start|continue|complete|finish|submit)\b[^.]{0,30}\bapplication\b|\bnext step\b[^.]{0,20}\bbutton\b/i;
+const CONFIRM = /thank(s| you)[^.]{0,40}\b(applying|application|submi\w+)|application submitted|you('ve| have) (successfully )?applied|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied)/i;
 const CONFIRM_URL = /\/(thank-?you|thanks|confirmation|confirmed|success|submitted|application-submitted)\b/i;
 /** Greenhouse emails a code when it doubts a person is there. Like a CAPTCHA, it is yours to answer. */
 const EMAILED_CODE = /verification code was sent to|confirm you('re| are) (a )?human/i;
@@ -418,6 +420,9 @@ export async function sentByPerson(page: Page): Promise<boolean> {
 async function confirms(page: Page, before: PageState): Promise<boolean> {
   const now = await pageState(page);
   const news = [...now.lines].filter((l) => !before.lines.has(l)).join("\n");
+  if (UNFINISHED.test(news)) return false;
+  // A page that still asks for things isn't the end of the form, whatever it thanks them for.
+  if ((await page.locator("input:not([type=hidden]):not([type=search]):not([type=submit]), textarea, select").filter({ visible: true }).count().catch(() => 0)) > 1) return false;
   return CONFIRM.test(news) || (now.url !== before.url && CONFIRM_URL.test(new URL(now.url).pathname));
 }
 
@@ -433,7 +438,7 @@ export async function readOutcome(page: Page, before: PageState): Promise<Sent> 
     // A posting may thank you for your interest before anything is sent: only words that are new count.
     const news = body.split("\n").filter((l) => !before.lines.has(l.trim())).join("\n");
     if (await challenged(page)) break;
-    if (CONFIRM.test(news)) return { outcome: "submitted", detail: "confirmation page recognized" };
+    if (CONFIRM.test(news) && !UNFINISHED.test(news)) return { outcome: "submitted", detail: "confirmation page recognized" };
     if (page.url() !== before.url && CONFIRM_URL.test(new URL(page.url()).pathname)) {
       return { outcome: "submitted", detail: `the site moved to a confirmation page (${page.url()})` };
     }
