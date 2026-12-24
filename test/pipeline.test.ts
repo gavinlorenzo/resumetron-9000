@@ -566,3 +566,28 @@ test("in review mode, an answer that changed since you looked is shown before an
   assert.equal(board.submissions.length, before + 1);
   ledger.close();
 });
+
+test("an email that never left is not counted as an application, and is never followed up", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto" });
+  const { processForm } = await import("../src/apply.ts");
+  const { preparePacket } = await import("../src/prepare.ts");
+  const { dueFollowups } = await import("../src/aftercare.ts");
+  ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, maxPerSync: 50 };
+  const j = job(9, "Program Aide", { company: "Lakeside Council", autoApplicable: false, applyUrl: "https://x.example/9", description: "Support community programs. To apply, send your resume to jobs@lakeside.example.org." });
+  ledger.addJobs([j], "b:1");
+  ledger.setStatus("job9", "matched", { fit: 90, screened: true });
+  const packet = await preparePacket(ctx, j, "tailored");
+  const failing = (code: string) => ({ fetchHeaders: async () => [], fetchText: async () => new Map(), send: async () => Promise.reject(Object.assign(new Error(code), { code })), verify: async () => {} });
+  const send = async (code: string) => {
+    ctx.mailbox = failing(code);
+    return processForm(ctx, j, packet, { submit: true, mode: "tailored" });
+  };
+  const r = await send("ENOTFOUND");
+  assert.deepEqual([r.status, r.stop], ["failed", "never_sent"]);
+  ledger.setStatus("job9", r.status, { reason: r.detail, stop: r.stop });
+  assert.deepEqual(ledger.sentTo("Lakeside Council"), []);
+  await assert.rejects(send("ETIMEDOUT"));
+  assert.equal(ledger.get("job9")!.status, "unconfirmed", "a timeout may have come after it was delivered");
+  assert.equal(dueFollowups(ledger, { afterDays: 7, everyDays: 7, max: 2 }, Date.now() + 9 * 86_400_000).length, 0);
+  ledger.close();
+});

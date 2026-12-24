@@ -33,7 +33,7 @@ export function followupsFor(ledger: Ledger, jobId: string, kind = "followup"): 
  */
 export function dueFollowups(ledger: Ledger, p: FollowupPolicy, now = Date.now()): { row: JobRow; n: number; days: number }[] {
   const rows = ledger.db
-    .prepare("SELECT * FROM jobs WHERE status IN ('submitted','unconfirmed') AND COALESCE(outcome, 'none') IN ('none','acknowledged') AND packet_dir IS NOT NULL AND NOT EXISTS (SELECT 1 FROM emails WHERE emails.job_id = jobs.id AND emails.kind <> 'acknowledged')")
+    .prepare("SELECT * FROM jobs WHERE status = 'submitted' AND COALESCE(outcome, 'none') IN ('none','acknowledged') AND packet_dir IS NOT NULL AND NOT EXISTS (SELECT 1 FROM emails WHERE emails.job_id = jobs.id AND emails.kind <> 'acknowledged')")
     .all() as unknown as JobRow[];
   const out: { row: JobRow; n: number; days: number }[] = [];
   for (const row of rows) {

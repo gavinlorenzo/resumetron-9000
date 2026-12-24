@@ -89,10 +89,13 @@ const ASSUMED = [
 /** Whether they have worked somewhere, or in some field: a resume answers that, so a "No" can rest on its being complete. */
 const pastJob = (label: string) => /\b(worked|employed|former employee|work experience)\b/i.test(label) && !/relative|family|friend|spouse|relat|know|felon|convict|crimin|authori[sz]|visa|sponsor|eligib|citizen|terminat|fired|dismiss|disciplin|resign|asked to leave|remote|currently/i.test(label);
 
+/** "Have you ever worked for us?" People leave short and old jobs off a resume, so only they can say no. */
+const NAMED_EMPLOYER = /\b(worked|employed|employee|work) (by|for|at|with|of)\b|\bworked here\b/i;
+
 const NO = /^(no\b|0$|none\b|never\b|n\/?a$|not applicable)/i;
-/** What the tool may say for them on a personal question, because it knows: how the job was found, that nobody referred them, and that an employer isn't on their resume. */
+/** What the tool may say for them on a personal question, because it knows: how the job was found, that nobody referred them, and that a kind of work isn't on their resume. */
 const toolMaySay = (label: string, cited: string[], answer: string) =>
-  (pastJob(label) && cited.includes(COMPLETE) && NO.test(answer)) ||
+  (pastJob(label) && !NAMED_EMPLOYER.test(label) && cited.includes(COMPLETE) && NO.test(answer)) ||
   (/\brefer(red|ral|rer)\b/i.test(label) && !/relat(ed|ive)|family|friend|know/i.test(label) && cited.includes(UNREFERRED) && NO.test(answer)) ||
   (/\bhow (did|have) you (first )?(hear|heard|find|found|learn)/i.test(label) && cited.includes(FOUND) && /\b(board|website|site|page|online|internet|search|other)\b/i.test(answer));
 

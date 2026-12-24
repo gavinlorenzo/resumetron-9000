@@ -331,6 +331,7 @@ test("what the tool assumes about an applicant never settles a personal question
   const complete = at(/lists every job/);
   assert.equal(await ask("Have you previously worked in e-learning?", complete, "No"), "answer");
   assert.equal(await ask("Have you previously worked in e-learning?", complete), "ask");
+  assert.equal(await ask("Have you ever been employed by Acme?", complete, "No"), "ask", "a job may be missing from the resume");
   assert.equal(await ask("Have you ever been convicted of a felony?", complete, "No"), "ask");
   const { declines } = await import("../src/forms/resolve.ts");
   assert.equal(declines({ label: "Pronouns", kind: "text", required: true, options: [] }), "Prefer not to say");

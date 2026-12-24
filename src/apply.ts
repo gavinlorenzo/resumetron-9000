@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Page } from "playwright";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
-import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, sendToEmployer } from "./email.ts";
+import { type Mailbox, applicationEmail, applyByEmailAddress, hasSendInstructions, neverLeft, sendToEmployer } from "./email.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
 import { declineCookies, fillForm, noticeOver, overwritten, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
@@ -97,7 +97,13 @@ async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: bool
   if (!ctx.mailbox) return { status: "needs_human", detail: "email is not configured; the draft is in email.txt" };
   if (unfinished(msg.text, [job.title, job.company])) return { status: "needs_human", detail: `the email has unfinished text; check the draft in ${join(packet.dir, "email.txt")}` };
   ctx.ledger.sending(job.id, packet.dir);
-  const id = await sendToEmployer(ctx.mailbox, msg, job);
+  let id: string;
+  try {
+    id = await sendToEmployer(ctx.mailbox, msg, job);
+  } catch (e) {
+    if (!neverLeft(e)) throw e; // it may have arrived, so it stays unconfirmed
+    return { status: "failed", detail: `the email was never sent (${errorMessage(e)}); it is safe to try again`, stop: "never_sent" };
+  }
   ctx.ledger.setChannel(job.id, "email", id);
   return { status: "submitted", detail: `emailed to ${msg.to}` };
 }

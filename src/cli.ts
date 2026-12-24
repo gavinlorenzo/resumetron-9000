@@ -609,11 +609,11 @@ async function handOff(ctx: Ctx, row: JobRow, job: Job, packet: Packet, createAc
   const result = await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode, handoff: true, createAccount }).catch((e: unknown): Awaited<ReturnType<typeof processForm>> => ({ status: "needs_human", detail: errorMessage(e) }));
   if (result.status === "needs_human" && result.maybeSent) {
     // It may have gone out, so no run sends it again.
-    ctx.ledger.setStatus(row.id, "needs_human", { reason: `you had this open and something was sent, but no confirmation was seen; if it went out: resumetron outcome ${row.id.slice(0, 8)} submitted`, packet_dir: packet.dir });
+    ctx.ledger.setStatus(row.id, "needs_human", { force: true, reason: `you had this open and something was sent, but no confirmation was seen; if it went out: resumetron outcome ${row.id.slice(0, 8)} submitted`, packet_dir: packet.dir });
     return result.status;
   }
   if (inLine && result.status === "needs_human") ctx.ledger.setStatus(row.id, row.status, { reason: row.reason ?? undefined, stop: row.stop ?? undefined, packet_dir: packet.dir });
-  if (result.status !== "needs_human" && result.status !== "ready") ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, packet_dir: packet.dir });
+  if (result.status !== "needs_human" && result.status !== "ready") ctx.ledger.setStatus(row.id, result.status, { force: true, reason: result.detail, packet_dir: packet.dir }); // what they did counts, whatever the job's status was
   return result.status;
 }
 

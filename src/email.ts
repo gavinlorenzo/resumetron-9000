@@ -201,6 +201,12 @@ export function applicationEmail(job: Job, name: string, coverText: string | und
   };
 }
 
+/** Whether a failed send plainly never reached the mail server, or was refused by it: no connection, no sign-in, or an error reply. A timeout proves nothing. */
+export const neverLeft = (e: unknown): boolean => {
+  const { code, responseCode } = (e ?? {}) as { code?: unknown; responseCode?: unknown };
+  return ["EAUTH", "EDNS", "ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "EENVELOPE"].includes(String(code)) || (typeof responseCode === "number" && responseCode >= 400);
+};
+
 /** Every message to an employer goes out through here: text with a placeholder left in it is never sent. */
 export async function sendToEmployer(mailbox: Mailbox, m: OutboundMessage, job: Pick<Job, "title" | "company">): Promise<string> {
   const blank = unfinished(m.text, [job.title, job.company]);
