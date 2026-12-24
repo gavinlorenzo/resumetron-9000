@@ -208,3 +208,18 @@ test("an email proves an application arrived only when it says so, about that em
   await read(mail(3, "no-reply@greenhouse.io", "Your application to Gap", "Thank you for applying to Gap. We received your application."));
   assert.equal(ledger.get("g1")!.status, "submitted");
 });
+
+test("a receipt belongs to the job it names in full, not one with a shorter title", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rt-mail-"));
+  dirs.push(root);
+  const ledger = new Ledger(join(root, "ledger.db"));
+  ledgers.push(ledger);
+  const job = (id: string, title: string): Job => ({ id, source: "t", company: "Civic Labs", title, location: "", remote: false, url: id, applyUrl: id, description: "", autoApplicable: true });
+  ledger.addJobs([job("two", "Policy Analyst II"), job("one", "Policy Analyst")], "q:1");
+  ledger.setStatus("two", "submitted", { force: true });
+  ledger.setStatus("one", "unconfirmed", { force: true });
+  const receipt = { uid: 1, messageId: "<m1>", inReplyTo: [], from: "no-reply@greenhouse.io", subject: "Civic Labs", date: "", text: "Thank you for applying to Civic Labs. We received your application for Policy Analyst II." };
+  await syncInbox(fakeMailbox([receipt]), ledger, { limit: 50, log: () => {} });
+  assert.equal(ledger.get("one")!.status, "unconfirmed");
+  assert.equal(ledger.get("two")!.outcome, "acknowledged");
+});

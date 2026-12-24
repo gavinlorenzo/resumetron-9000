@@ -328,11 +328,16 @@ test("what the tool assumes about an applicant never settles a personal question
   assert.equal(await ask("Are you willing to relocate?", willing), "ask");
   assert.equal(await ask("Do you agree to a background check?", at(/background check/)), "answer");
   assert.equal(await ask("Are you comfortable answering phones?", willing), "answer");
-  const complete = at(/lists every job/);
-  assert.equal(await ask("Have you previously worked in e-learning?", complete, "No"), "answer");
-  assert.equal(await ask("Have you previously worked in e-learning?", complete), "ask");
-  assert.equal(await ask("Have you ever been employed by Acme?", complete, "No"), "ask", "a job may be missing from the resume");
-  assert.equal(await ask("Have you ever been convicted of a felony?", complete, "No"), "ask");
+  const listed = at(/^Employers on their resume/);
+  for (const q of ["Have you previously worked in e-learning?", "Have you ever been employed by Acme?", "Are you CPR certified?", "Have you used Microsoft Word?"]) assert.equal(await ask(q, listed, "No"), "ask", q);
+  assert.equal(await ask("Have you ever been convicted of a felony?", listed, "No"), "ask");
+  const unlisted = async (label: string, told: string) => {
+    me.bank.answers = [{ match: "experience the resume doesn't show", answer: told }];
+    return ask(label, "S1", "No");
+  };
+  assert.equal(await unlisted("Are you CPR certified?", "Ask me each time"), "ask", "they asked to be asked");
+  assert.equal(await unlisted("Are you CPR certified?", "Answer No"), "answer");
+  assert.equal(await unlisted("Have you ever been employed by Acme?", "Answer No"), "ask", "a job may be missing from the resume");
   const { declines } = await import("../src/forms/resolve.ts");
   assert.equal(declines({ label: "Pronouns", kind: "text", required: true, options: [] }), "Prefer not to say");
   assert.equal(declines({ label: "Pronouns", kind: "select", required: true, options: ["She/her", "He/him", "I choose not to disclose"] }), "I choose not to disclose");
@@ -423,6 +428,7 @@ test("once anything but a visitor counter goes out, a form is never called safe 
 test("a posting that asks for a word to show you read it is noticed", async () => {
   const { asksForAWord } = await import("../src/posting.ts");
   assert.ok(asksForAWord("We love detail. Please include the word marigold in your cover letter. Thanks."));
+  assert.equal(asksForAWord("You will use the word processor daily. Write and maintain password reset documentation."), undefined);
   assert.equal(asksForAWord("You will write clear reports and use Word and Excel. Reset passwords for staff."), undefined);
 });
 
@@ -479,6 +485,8 @@ test("a thank-you that also says it failed is not a confirmation", async () => {
   assert.equal(await says("Your application could not be submitted. Thank you for applying; please try again later."), "failed");
   assert.equal(await says("You have already applied. Your application was received on Dec 1."), "unconfirmed");
   assert.equal(await says("Thank you for your application. Please confirm your address or your application will not be reviewed."), "unconfirmed");
+  assert.equal(await says("Thank you for your application. Now tell us about your work history.<input required><input required>"), "unconfirmed", "it still asks for things");
+  for (const text of ["Thank you for applying. Your draft has been saved.", "Your session has expired. Thank you for your application.", "Thank you for applying. Unfortunately this position is closed and we are not accepting applications."]) assert.equal(await says(text), "unconfirmed", text);
   assert.equal(await says("Thank you for applying. We are unable to reply to everyone, and we will contact you if we would like to go ahead."), "submitted");
   await page.close();
 });

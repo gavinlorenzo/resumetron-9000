@@ -279,7 +279,7 @@ const domainOf = (addr: string) => addr.split("@")[1]?.toLowerCase() ?? "";
 
 const PERSONAL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|msn|aol|icloud|me|proton|protonmail|gmx|comcast|att|verizon)$/;
 /** Whether an address belongs to this employer, by the way companies shorten their names: "acmerobotics.com", "acme.io" and "nlc.org". */
-function sentFrom(from: string, company: string): boolean {
+export function sentFrom(from: string, company: string): boolean {
   const parts = domainOf(from).split(".");
   const name = (parts.at(-2)?.length ?? 0) <= 3 && parts.length > 2 && (parts.at(-1)?.length ?? 0) === 2 ? parts.at(-3)! : (parts.at(-2) ?? ""); // acme.co.uk
   const domain = name.replace(/[^a-z0-9]/g, "");
@@ -300,6 +300,18 @@ const namedIn = (text: string, key: string) =>
 /** They started and never sent it. */
 const NOT_SENT_YET = /\b(haven['’]t|have not|hasn['’]t|has not|not yet|didn['’]t|did not|never)\b[^.!?\n]{0,30}\b(submit|finish|complet)\w*|\b(finish|complete|resume|continue) your application\b|\bincomplete application\b|\bapplication (is|remains) incomplete\b/i;
 
+/** The applications whose title a message names. "Policy Analyst II" is not also "Policy Analyst". */
+function titledIn<T extends { title: string }>(hay: string, apps: T[]): T[] {
+  let rest = hay;
+  const found = new Set<string>();
+  for (const t of [...new Set(apps.map((a) => normalize(a.title)))].sort((a, b) => b.length - a.length)) {
+    if (!t || !rest.includes(` ${t} `)) continue;
+    found.add(t);
+    rest = rest.replaceAll(` ${t} `, " | ");
+  }
+  return apps.filter((a) => found.has(normalize(a.title)));
+}
+
 /** Which application a message is about, if any: a reply to our email, or a named company plus a hiring context. */
 function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentApplication; by: string } | null {
   const byThread = apps.find((a) => a.threads.some((id) => m.inReplyTo.includes(id)));
@@ -313,11 +325,11 @@ function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentAppl
   });
   if (!named.length) {
     // An assistant or an agency may write without naming the company, but the job's title is specific enough.
-    const byTitle = apps.filter((a) => normalize(a.title).split(" ").length >= 2 && hay.includes(` ${normalize(a.title)} `));
+    const byTitle = titledIn(hay, apps).filter((a) => normalize(a.title).split(" ").length >= 2);
     return byTitle.length === 1 ? { app: byTitle[0], by: "title" } : null;
   }
   // Several applications at one company: prefer the one whose title is mentioned, else the latest.
-  const titled = named.find((a) => hay.includes(` ${normalize(a.title)} `));
+  const titled = titledIn(hay, named)[0];
   return { app: titled ?? named[0], by: titled ? "company+title" : named.length === 1 ? "company" : "one of several" };
 }
 

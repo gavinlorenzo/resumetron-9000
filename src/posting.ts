@@ -139,7 +139,7 @@ export function cleanPosting(input: string, opts: { html?: boolean } = {}): Clea
 
 /** "Include the word marigold in your cover letter": a check that a person read the posting, which a person should pass. */
 export const asksForAWord = (description: string): string | undefined =>
-  description.match(/[^.!?\n]*\b(include|mention|use|write|add|put|type|start|begin|quote)\b[^.!?\n]{0,40}\b(the (word|phrase)|code ?word|secret word|password)\b[^.!?\n]*/i)?.[0].trim();
+  description.match(/[^.!?\n]*\b(include|mention|use|write|add|put|type|start|begin|quote)\b[^.!?\n]{0,40}\b(the (word|phrase)(?! process)|code ?word|secret word|password(?=[^.!?\n]{0,60}\b(cover letter|application|subject|e-?mail|resume)\b))\b[^.!?\n]*/i)?.[0].trim();
 
 /** Whether a posting tried to instruct AI software. Used as a legitimacy signal. */
 export const hasAiInstructions = (flags: string[] | undefined) => Boolean(flags?.some((f) => /addressed to AI|tag characters|hidden content/.test(f)));

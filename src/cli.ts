@@ -981,6 +981,9 @@ program
         check(false, errorMessage(e));
       }
     }
+    for (const [needed, name, what] of [[cfg.email && !cfg.email.oauth, cfg.email?.passwordEnv, "email"], [cfg.workday.createAccounts, cfg.workday.passwordEnv, "Workday"]] as const) {
+      if (needed && name) check(Boolean(process.env[name]), process.env[name] ? `${what} password` : `${what} password: ${name} isn't set here; after setting it, open a new terminal`);
+    }
     if (cfg.sources.lookup?.type !== "command") log(`note finding the people who are hiring needs Claude Code or another command with web search (sources.lookup, see the README)${cfg.sources.lookup ? "" : ", and so does finding employers' own forms"}`);
     if (cfg.mode === "efficiency") check(loadStandards(w).length > 0, `standard resumes for efficiency mode (${loadStandards(w).length})`);
     const browser = new BrowserHost({ headless: true, channel: cfg.browser.channel });

@@ -139,7 +139,7 @@ export function degreeLevel(degree?: string): string | undefined {
   if (/\bph\.?\s?d\b|doctor of philosophy|doctorate/.test(d)) return "Doctor of Philosophy (Ph.D.)";
   if (/\bm\.?b\.?a\b|business administration/.test(d) && /master|m\.?b\.?a/.test(d)) return "Master of Business Administration (M.B.A.)";
   if (/\bj\.?d\b|juris doctor/.test(d)) return "Juris Doctor (J.D.)";
-  if (/master|\bm\.?(a|s|sc|eng|pp|pa)\b\.?/.test(d)) return "Master's Degree";
+  if (/master|\bm\.?(a|s|sc|eng|pp|pa|sw|ed|ph|fa|div|ha|arch|lis|sn)\b\.?/.test(d)) return "Master's Degree";
   if (/bachelor|\bb\.?(a|s|sc|eng|fa)\b\.?/.test(d)) return "Bachelor's Degree";
   if (/associate|\ba\.?(a|s)\b\.?/.test(d)) return "Associate's Degree";
   return degree;
@@ -186,6 +186,8 @@ export function attained(p: Pool, now = new Date()): string | undefined {
   const entries = p.sections.flatMap((s) => (s.type === "education" ? s.entries : []));
   const level = (degree: string) => LEVELS.findIndex((re) => re.test(degree));
   const done = entries.filter((e) => !inProgress(e.date, now) && !unfinishedDegree(e)).map((e) => degreeLevel(e.degree)!);
+  // A degree it can't place could be the highest, so it doesn't guess.
+  if (done.some((d) => level(d) < 0 && !/certificat|diploma|high school|\bged\b/i.test(d))) return undefined;
   if (done.length) return done.reduce((best, d) => (level(d) > level(best) ? d : best));
   return entries.length ? "Some College" : undefined;
 }

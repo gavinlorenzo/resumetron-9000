@@ -69,7 +69,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
     `Their own contact details: full legal name ${c.name}${[["email", c.email], ["mobile phone", c.phone], ["street address", c.address], ["city", c.city], ["state", c.state], ["ZIP code", c.zip], ["country", c.country], ["links", c.links.join(" ")]].map(([k, v]) => (v ? `; ${k} ${v}` : "")).join("")}.`,
     `They live in ${[c.city, c.state, c.country].filter(Boolean).join(", ") || "a place they haven't given"}.`,
     ...(where.length ? [`Where they would like to work: ${where.join("; ")}. This says nothing about relocating, commuting or travel.`] : []),
-    `Employers on their resume: ${orgs.join("; ") || "none given"}.`,
+    `${EMPLOYERS}${orgs.join("; ") || "none given"}.`,
     ...(schools.length ? [`Their education: ${schools.join("; ")}. "Present" or a year still ahead means they are studying there now.`] : []),
     ...pool.facts,
     ...ASSUMED,
@@ -77,25 +77,27 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
 }
 
 /** What applying at all says about them. It's the tool's wording, not theirs, so it never settles a personal question alone. */
-const COMPLETE = "Their background lists every job, license, certification and work tool they have. One that isn't there is one they don't have.";
 const FOUND = "They found this job on an online job board. When a form doesn't offer that, they found it on the company's website or careers page. Anything else they said about how they find jobs comes first.";
 const UNREFERRED = "They found this posting themselves: nobody referred them to it, and no recruiter or agency sent them.";
 const ASSUMED = [
   FOUND,
   UNREFERRED,
   "They are applying because they want this job, and they are willing to do the everyday work its posting describes.",
-  COMPLETE,
 ];
-/** Whether they have worked somewhere, or in some field: a resume answers that, so a "No" can rest on its being complete. */
-const pastJob = (label: string) => /\b(worked|employed|former employee|work experience)\b/i.test(label) && !/relative|family|friend|spouse|relat|know|felon|convict|crimin|authori[sz]|visa|sponsor|eligib|citizen|terminat|fired|dismiss|disciplin|resign|asked to leave|remote|currently/i.test(label);
-
 /** "Have you ever worked for us?" People leave short and old jobs off a resume, so only they can say no. */
-const NAMED_EMPLOYER = /\b(worked|employed|employee|work) (by|for|at|with|of)\b|\bworked here\b/i;
+const NAMED_EMPLOYER = /\b(worked|employed|employee|work) (by|for|at|of)\b|\bworked (here|with us)\b/i;
 
 const NO = /^(no\b|0$|none\b|never\b|n\/?a$|not applicable)/i;
-/** What the tool may say for them on a personal question, because it knows: how the job was found, that nobody referred them, and that a kind of work isn't on their resume. */
+const EMPLOYERS = "Employers on their resume: ";
+/** What they said to do about experience the resume doesn't show. */
+const UNLISTED = /^When a form asks about "[^"]*\bexperience\b[^"]*\b(resume|background)\b/i;
+/** They asked to be asked. */
+const ASK_ME = /, they answer: "ask\b/i;
+/** A resume leaves things out, so its list of employers never proves a "No". */
+const provesNothing = (label: string, cited: string[], answer: string) =>
+  cited.some((s) => ASK_ME.test(s)) || (cited.length > 0 && NO.test(answer) && cited.every((s) => s.startsWith(EMPLOYERS) || (NAMED_EMPLOYER.test(label) && UNLISTED.test(s))));
+/** What the tool may say for them on a personal question, because it knows: how the job was found, and that nobody referred them. */
 const toolMaySay = (label: string, cited: string[], answer: string) =>
-  (pastJob(label) && !NAMED_EMPLOYER.test(label) && cited.includes(COMPLETE) && NO.test(answer)) ||
   (/\brefer(red|ral|rer)\b/i.test(label) && !/relat(ed|ive)|family|friend|know/i.test(label) && cited.includes(UNREFERRED) && NO.test(answer)) ||
   (/\bhow (did|have) you (first )?(hear|heard|find|found|learn)/i.test(label) && cited.includes(FOUND) && /\b(board|website|site|page|online|internet|search|other)\b/i.test(answer));
 
@@ -125,7 +127,7 @@ const SYSTEM = `You help someone apply for jobs. You are given the questions on 
 "write": a text question that asks for something in their own words, such as why they want the job, what they did, or an example, and their background holds real material for it. Someone else will write it.
 "ask": everything else. This includes promises, preferences and opinions they haven't given, personal facts they haven't mentioned, relatives, legal history, and anything you are unsure about.
 
-Their background is complete about jobs, licenses, certifications, and the products and tools they have worked with. When a question asks whether they have a named one ("Do you hold a life insurance license?", "Have you worked with Salesforce?", "Have you worked at a startup?") and nothing they said or listed comes close, the answer is "No" (or 0, when it asks for years), with the statement that says so as the basis. This covers only what a resume would list. How they worked, such as remotely, is not on a resume: "ask". What their jobs plainly involve counts as experience: someone who worked in a cafe or a shop has served customers and worked at a fast pace, so "Yes", copying that job from the background as the basis. For experience with a duty their background doesn't show ("Have you written SOPs?", "Do you have experience on the phone?"), follow their statement about experience the resume doesn't show when there is one: if it says to answer No, the answer is "No" or 0. Without one, "ask". Their total years of work experience are the years their jobs in the background cover, with overlapping years counted once; copy the dates of the earliest job as the basis.
+People leave things off a resume: common software, certificates, short jobs. When a question asks about a tool, a license, a certificate, a kind of work or a duty that their background doesn't show ("Have you used Microsoft Word?", "Are you CPR certified?", "Have you written SOPs?"), follow what they said about that subject, or their statement about experience the resume doesn't show: if it says to answer No, the answer is "No", or 0 when it asks for years, with that statement as the basis. If it says to ask, or they said nothing about it, "ask". Only they can say whether they ever worked for a named employer. How they worked, such as remotely, is "ask" too. What their jobs plainly involve counts as experience: someone who worked in a cafe or a shop has served customers and worked at a fast pace, so "Yes", copying that job from the background as the basis. Their total years of work experience are the years their jobs in the background cover, with overlapping years counted once; copy the dates of the earliest job as the basis.
 
 Applying already says they are willing to do the job's everyday work. "Are you comfortable talking with customers by phone most of the day?", "Can you work at a fast pace?" and "Are you willing to learn new software?" get "Yes" from that statement, unless something they said goes against it. When a text box asks how they feel about those everyday duties, it is "write". It covers nothing else: hours, dates, training schedules, travel, pay, equipment, internet, workspace, health, lifting, driving, tests, checks and contracts each need their own statement.
 
@@ -183,6 +185,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const quote = normalize(collapse(r.basis ?? ""));
     const quoted = !cited.length && quote.length >= 6 && ` ${normalize(background)} `.includes(` ${quote} `);
     if (cited.some((s) => !s) || (!cited.length && !quoted) || ((personal(f.label) || (THEIRS.test(f.label) && !quoted)) && (quoted || (cited.every((s) => ASSUMED.includes(s) || NOT_SENT.test(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
+    if (provesNothing(f.label, cited, values[0])) return { verdict: "ask", reason: "your resume doesn't mention it, so only you can say" };
     const from = cited.length ? "bank" : "llm";
     const rulesOut = r.rulesOut ? { rulesOut: true } : {};
     const because = cited.length ? cited.join(" ") : r.basis!;

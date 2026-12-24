@@ -14,7 +14,7 @@ Talk like a career advisor who is on their side. Give your opinion when you have
 - **Facts about them.** The CV pool holds only what they said or what their documents say. Never add a number, tool, title or result yourself. If something is vague, ask what happened.
 - **Personal answers.** Work authorization, sponsorship, pay, demographics, disability, veteran status, criminal history, age, start date and legal agreements go into `answers.yaml` in their words, even when the answer looks obvious to you.
 - **Sending.** Get a clear yes before you turn on automatic sending, install a schedule or run `resumetron apply`. `run --dry-run` and `preview` never send anything. Ask about each of these separately, because a yes to one is not a yes to the others: sending applications, emailing people who are hiring (with follow-ups), and opening accounts on employers' sites. If they don't want the emails, set `outreach: { enabled: false }` and `followup: { max: 0 }`.
-- **Passwords.** They set these as environment variables in their own terminal (Windows: `setx NAME "value"`, then a new terminal). Never ask for one in the chat.
+- **Passwords.** Never ask for one in the chat. Give them the exact command to run in their own terminal, with the real variable name. Windows: `setx NAME "the password"`. Mac: `echo 'export NAME="the password"' >> ~/.zshrc` (Linux: `~/.bashrc`). You can't see a new password until they close Claude Code, open a new terminal and start it again there, so say that, and that `/resumetron` picks up where you left off. Then run `resumetron doctor`: it says whether each password is set, without showing it.
 
 ## Getting started
 
@@ -79,6 +79,7 @@ answers:   # write only the ones they have answered so far
   - { match: background check and drug test, answer: "Yes to both" }
   - { match: past convictions, answer: "None" }
   - { match: experience the resume doesn't show, answer: "Answer No" }   # or "Ask me each time"
+  - { match: software they have used, answer: "Microsoft Word, Outlook, Google Docs" }   # what the resume leaves out
   - { match: relocation, answer: "No" }
   - { match: working from home, answer: "Has a quiet room and fast internet" }
   - { match: worked for this employer before, answer: "Only the employers on the resume; no other jobs" }
@@ -102,7 +103,8 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - When can you start, and which hours can you work: evenings, weekends, holidays?
 - What pay should I ask for? Some forms take only a number, so save one with its period ("$18 an hour").
 - Have you applied to any employers yourself in the past year? Are there any you'd love to work for, or that I should avoid, such as your current one?
-- Forms often ask "Do you have experience with...?" about things a resume doesn't mention. Should I answer No to those, or stop and ask you each time? Answering No keeps applications moving; asking gives you the chance to say Yes.
+- Which everyday software have you used that isn't on your resume, such as Word, Excel, Outlook or Google Docs? Do you hold any certificates or licenses, such as CPR or food handling?
+- When a form asks about other software, certificates or experience your resume doesn't mention, should I answer No, or stop and ask you each time? Answering No keeps applications moving; asking gives you the chance to say Yes.
 - Is any job missing from your resume, even a short or old one? Forms ask "Have you ever worked for us?", and I'll answer from your list.
 - Do you have relatives or friends at any employer we might apply to?
 - What is your LinkedIn address? It's fine if you don't have one.

@@ -44,6 +44,8 @@ test("a degree counts only once it is finished, and the highest one is given", a
   const pool = (...entries: [string, string][]) => ({ sections: [{ type: "education", entries: entries.map(([degree, date]) => ({ degree, date })) }] }) as unknown as Parameters<typeof attained>[0];
   assert.equal(attained(pool(["Bachelor of Arts", "Aug 2022 - May 2026"]), march), "Some College");
   assert.equal(attained(pool(["Associate of Science in Nursing", "2023"], ["Bachelor of Arts", "2012"]), march), "Bachelor's Degree");
+  assert.equal(attained(pool(["MSW", "2020"], ["BA", "2016"]), march), "Master's Degree");
+  assert.equal(attained(pool(["Licentiate", "2020"], ["BA", "2016"]), march), undefined, "it may be the higher one");
 });
 
 test("an answer never picks the option that says the opposite", async () => {

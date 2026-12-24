@@ -404,22 +404,23 @@ test("an unfinished message never reaches an employer", async () => {
 
 test("a contact's address counts only when the page it was found on shows it", async () => {
   const j = job(1, "Policy Analyst", { company: "Civic Org" });
-  const page = "Civic Org team. Ada Park, Policy Director. ada@civic.example.org, (555) 010-2222";
+  const page = "Civic Org team. Ada Park, Policy Director. ada@civicorg.example, (555) 010-2222";
   const c = (over: object) => ({ name: "Ada Park", title: "Policy Director", source: "https://civic.example.org/team", ...over });
   const r = await verified(
     {
       contacts: [
-        c({ email: "ada@civic.example.org", phone: "+1 555-010-2222" }),
-        c({ name: "Guess", email: "guess@civic.example.org" }),
-        c({ name: "Broker", email: "ada@civic.example.org", source: "https://rocketreach.co/ada" }),
-        c({ name: "Privacy", email: "privacy@civic.example.org" }),
+        c({ email: "ada@civicorg.example", phone: "+1 555-010-2222" }),
+        c({ name: "Guess", email: "guess@civicorg.example" }),
+        c({ name: "Broker", email: "ada@civicorg.example", source: "https://rocketreach.co/ada" }),
+        c({ name: "Privacy", email: "privacy@civicorg.example" }),
+        c({ name: "Neighbor", email: "careers@otherbank.example", source: "https://directory.example/employers" }),
       ],
       channels: [{ label: "bad", url: "javascript:alert(1)" }],
     },
     j,
-    async () => `${page} privacy@civic.example.org`,
+    async () => `${page} privacy@civicorg.example. Other Bank: careers@otherbank.example`,
   );
-  assert.deepEqual(r.contacts.map((x) => [x.name, x.email, x.phone]), [["Ada Park", "ada@civic.example.org", "+1 555-010-2222"]]);
+  assert.deepEqual(r.contacts.map((x) => [x.name, x.email, x.phone]), [["Ada Park", "ada@civicorg.example", "+1 555-010-2222"]]);
   assert.deepEqual(r.channels, []);
 });
 
