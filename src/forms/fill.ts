@@ -6,6 +6,20 @@ import { matchOption, type Resolution } from "./resolve.ts";
 
 const el = (page: Page, id: string) => page.locator(`[data-rt-id="${id}"]`);
 
+/** Whether a list now shows the option that was picked, in its box or beside it. */
+async function shows(box: Locator, option: string): Promise<boolean> {
+  for (let i = 0; i < 5; i++) {
+    const now = await box.evaluate((e) => {
+      let wrap: Element = e;
+      for (let d = 0; d < 4 && wrap.parentElement; d++) wrap = wrap.parentElement;
+      return `${(e as HTMLInputElement).value ?? ""} ${(wrap as HTMLElement).innerText}`;
+    }).catch(() => option); // the box was redrawn, which only happens when a choice is taken
+    if (normalize(now).includes(normalize(option)) || /^\W*\+\d/.test(now.trim())) return true;
+    await box.page().waitForTimeout(200);
+  }
+  return false;
+}
+
 const PAY = /salary|\bpay\b|compensation|wage|\brate\b/i;
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}.]/gu, "").replace(/\.(?!\d)/g, "");
 const digits = (s: string) => s.replace(/\D/g, "");
@@ -119,7 +133,12 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           const value = String(r.value);
           await openCombo(page, f.rtId);
           const typing = (await loc.evaluate((e) => e.tagName)) === "INPUT";
-          // Typing filters the menu; a few characters keep option text intact for matching.
+          // An option that is on show already is simply clicked.
+          await page.waitForTimeout(300);
+          const listed = matchOption(value, (await comboOptions(page, f.rtId).allInnerTexts()).map((t) => t.trim()).filter(Boolean));
+          if (listed && (await comboOptions(page, f.rtId).pick(listed).catch(() => false)) && (await shows(loc, listed))) break;
+          // Typing filters the menu; a few characters keep option text intact for matching. It starts from an empty box.
+          if (typing && (await loc.inputValue())) await loc.fill("");
           if (typing) await loc.pressSequentially(value.replace(/^the\s+/i, "").replace(/,.*$/, "").slice(0, 24), { delay: 15 }).catch(() => {});
           await page.waitForTimeout(700);
           // Only an option that matches the answer is ever chosen; never "whatever is first".

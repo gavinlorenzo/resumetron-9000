@@ -289,8 +289,7 @@ export async function extractFields(page: Page): Promise<FormField[]> {
       await openCombo(page, f.rtId);
       await page.waitForTimeout(300);
       f.options = (await comboOptions(page, f.rtId).allInnerTexts()).map((t) => t.trim()).filter((t) => t && t !== "--");
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(100);
+      await closeCombo(page, f.rtId);
     } catch {
       f.options = [];
     }
@@ -301,11 +300,23 @@ export async function extractFields(page: Page): Promise<FormField[]> {
 /** Opens a custom list. Some lay their placeholder text over the box, which takes an ordinary click. */
 export async function openCombo(page: Page, rtId: string): Promise<void> {
   const box = page.locator(`[data-rt-id="${rtId}"]`);
+  if ((await box.getAttribute("aria-expanded")) === "true") return;
   const click = () => box.click({ timeout: 2000 }).catch(() => box.click({ force: true, timeout: 2000 }));
   await click();
   await page.waitForTimeout(200);
   // Leaving the box before it can redraw the page, which closes a list that was just opened.
   if ((await box.getAttribute("aria-expanded")) === "false") await click();
+}
+
+/** Closes a list without choosing. Some ignore Escape and only close when their box is clicked, after a moment. */
+async function closeCombo(page: Page, rtId: string): Promise<void> {
+  const box = page.locator(`[data-rt-id="${rtId}"]`);
+  const open = async () => (await box.getAttribute("aria-expanded")) === "true";
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  if (!(await open())) return;
+  await box.click({ timeout: 2000 }).catch(() => {});
+  for (let i = 0; i < 15 && (await open()); i++) await page.waitForTimeout(100);
 }
 
 /** The options of one open combobox, found through the listbox it points at. */
