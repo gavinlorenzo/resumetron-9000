@@ -107,8 +107,10 @@ export class TurnedAway extends Error {
   }
 }
 
-/** Opens a hosted form and reads its fields; null when the page has no application form. */
-async function openForm(ctx: Ctx, page: Page, job: Job, resumePath?: string) {
+/** Opens a hosted form and reads its fields; null when the page has no application form. A page can come up empty once, so it gets a second try. */
+const openForm = async (ctx: Ctx, page: Page, job: Job, resumePath?: string) => (await readForm(ctx, page, job, resumePath)) ?? (await readForm(ctx, page, job, resumePath));
+
+async function readForm(ctx: Ctx, page: Page, job: Job, resumePath?: string) {
   const res = await page.goto(job.applyUrl, { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs }).catch((e) => {
     throw new TurnedAway(job.applyUrl, /timeout/i.test(errorMessage(e)) ? "no answer in time" : "it refused this computer or couldn't be reached");
   });
