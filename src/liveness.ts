@@ -1,5 +1,5 @@
 import type { Job } from "./schema.ts";
-import { errorMessage, sleep } from "./util.ts";
+import { errorMessage } from "./util.ts";
 
 // Is a posting still open? Checked before tokens are spent screening it, before a packet is
 // built, and before submitting. The ATS's own API answers when there is one; otherwise the
@@ -10,7 +10,7 @@ import { errorMessage, sleep } from "./util.ts";
 export type Liveness = { state: "open" | "closed" | "unknown"; detail: string };
 
 const CLOSED =
-  /\b(no longer (accepting (applications|candidates)|available|open|active|posted)|this (job|position|posting|role|requisition|vacancy) (has been|is|was) (filled|closed|expired|removed|deleted|cancell?ed)|(position|job|role) (has been )?filled|(job|posting|listing|vacancy) (has )?expired|applications? (are |is )?(now )?closed|(we('re| are)|is) no longer hiring|job (you('re| are) looking for|you requested) (is no longer|was not found|could not be found|doesn't exist)|page you('re| are) looking for (doesn't|does not|no longer) exist)\b/i;
+  /\b(no longer (accepting (applications|candidates)|available|open|active|posted)|this (job|position|posting|role|requisition|vacancy) (has been|is|was) (filled|closed|expired|removed|deleted|cancell?ed)|(position|job|role) (has been )?filled|(job|posting|listing|vacancy) (has )?expired|applications? (are |is )?(now )?closed|(we('re| are)|is) no longer hiring|job (you('re| are) looking for|you requested) (is no longer|was not found|could not be found|doesn't exist)|page you('re| are) looking for (doesn't|does not|no longer) exist|job does not exist or is not currently active)\b/i;
 const CHALLENGE = /\b(verify you are (a )?human|are you a robot|attention required|checking your browser|enable javascript and cookies|captcha)\b/i;
 
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; resumetron-9000)" };
@@ -62,9 +62,10 @@ async function viaApi(job: Job): Promise<Liveness | null> {
       if (res.ok) return { state: "open", detail: "listed on Lever" };
       return { state: "unknown", detail: `Lever answered HTTP ${res.status}` };
     }
+    // Workable answers only a few requests to these links; the form page says when a job is closed.
+    if (u.hostname === "apply.workable.com" && u.pathname.startsWith("/j/")) return { state: "unknown", detail: "checked when its form opens" };
     const workable = u.hostname === "apply.workable.com" && u.pathname.match(/^\/([\w-]+)\/j\/(\w+)/);
     if (workable && workable[1] !== "api") {
-      await sleep(500); // it limits bursts
       const res = await get(`https://apply.workable.com/api/v1/accounts/${workable[1]}/jobs/${workable[2]}`);
       if (res.status === 404 || res.status === 410) return { state: "closed", detail: "Workable no longer lists this job" };
       if (!res.ok) return { state: "unknown", detail: `Workable answered HTTP ${res.status}` };

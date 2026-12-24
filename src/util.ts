@@ -55,7 +55,7 @@ export class HttpError extends Error {
 }
 
 /** Sites that limit how fast one connection may ask, across all their employers. Going past the limit gets it blocked, by Workday for hours. */
-const PACE_MS: Record<string, number> = { "myworkdayjobs.com": 1500, "workable.com": 1000 };
+const PACE_MS: Record<string, number> = { "myworkdayjobs.com": 1500, "workable.com": 300 };
 const turns = new Map<string, Promise<unknown>>();
 const takeTurn = (site: string) => {
   const turn = (turns.get(site) ?? Promise.resolve()).then(() => sleep(PACE_MS[site]));
@@ -73,7 +73,7 @@ export async function politeFetch(url: string, init: RequestInit = {}): Promise<
     if (PACE_MS[site]) await takeTurn(site);
     if (refusing.has(host)) throw new HttpError(429, host);
     const res = await fetch(url, { ...init, headers: { "User-Agent": "resumetron-9000", ...init.headers }, signal: AbortSignal.timeout(30_000) });
-    if (res.ok || (init.redirect === "manual" && res.status < 400)) return res;
+    if (res.ok) return res;
     if ((res.status !== 429 && res.status !== 503) || tries === 3) {
       if (res.status === 429) refusing.add(host);
       throw new HttpError(res.status, host);

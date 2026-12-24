@@ -63,7 +63,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 | Source | Key | Coverage | How it applies |
 |---|---|---|---|
 | Job index | None | About a million openings on employers' own boards, updated daily by the open-source [job-board-aggregator](https://github.com/Riley-Dorrington/job-board-aggregator). The AI reads every new title you could apply to and picks the ones worth opening | On Greenhouse, Lever, Ashby, Workable and Workday |
-| Greenhouse, Lever, Ashby, Workable and Workday boards | None | Employers you name or it discovers | Fills in and sends the form |
+| Greenhouse, Lever, Ashby, Workable, Paylocity and Workday boards | None | Employers you name or it discovers | Fills in and sends the form |
 | SmartRecruiters and Recruitee boards | None | Employers you name or it discovers | By email, or you finish it |
 | Himalayas | None | Remote jobs | Finds the employer's own form or address |
 | USAJOBS | Free | US federal jobs | You finish it |

@@ -5,7 +5,7 @@ import { workdayReady } from "./email.ts";
 import type { Goal, Job } from "./schema.ts";
 import { type Liveness, checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
-import { sameJob } from "./ledger.ts";
+import { companyKey, sameJob } from "./ledger.ts";
 import type { Meter } from "./llm/index.ts";
 import { isPaylocityUrl } from "./forms/paylocity.ts";
 import { createLookup } from "./lookup.ts";
@@ -136,7 +136,7 @@ async function employerName(url: string, title: string, code: string): Promise<s
 }
 
 /** One opening from the job index, read from the employer's hiring system. Null once it's gone. */
-async function readOpening(url: string, code: string, title: string): Promise<Job | null> {
+async function readOpening(url: string, code: string, title: string, location = ""): Promise<Job | null> {
   const u = new URL(url);
   const board = boardFromUrl(url);
   const id = u.searchParams.get("gh_jid") ?? u.pathname.match(/\/jobs\/(\d+)/)?.[1];
@@ -150,7 +150,7 @@ async function readOpening(url: string, code: string, title: string): Promise<Jo
   }
   if (board?.ats === "ashby") return (await ashby(board.token, await employerName(url, title, code))).find((j) => canonicalUrl(j.url) === canonicalUrl(url)) ?? null;
   if (isPaylocityUrl(url)) return paylocityPosting(url, code);
-  if (u.hostname === "apply.workable.com") return workablePosting(url, code);
+  if (u.hostname === "apply.workable.com") return board ? workablePosting(url, code) : workableListing(url, code, title, location);
   if (board?.ats === "workday") return workdayPosting(url, code, "");
   return null;
 }
@@ -210,14 +210,35 @@ async function smartrecruiters(id: string, name?: string, keep?: TitleFilter): P
 
 const workableUrl = (account: string, code: string) => `https://apply.workable.com/${account}/j/${code}/`;
 
-/** One Workable posting. A bare job link (/j/CODE) says nothing about the account, but it redirects to the one that does. */
+/**
+ * An opening the job index links to by its code alone (/j/CODE). Workable refuses a connection that reads
+ * more than about ten postings from employers' accounts, so it is read from Workable's own job site instead.
+ */
+async function workableListing(url: string, company: string, title: string, location: string): Promise<Job | null> {
+  const name = (s: string) => companyKey(s).replace(/ /g, "");
+  const country = location.replace(/ \(\+.*$/, "").split(",").pop()!.trim(); // "Remote, United States (+4 more)"
+  const search = new URLSearchParams({ query: title, location: country, ...(isRemote(location) ? { workplace: "remote" } : {}) });
+  for (let page = 1; page <= 4; page++) {
+    const found = await fetchJson(`https://jobs.workable.com/api/v1/jobs?${search}`);
+    const j = found.jobs.find((x: any) => name(x.company.title) === name(company) && sameJob(x.title, title));
+    if (j) {
+      const places = (j.locations ?? []).filter((l: string) => l !== "TELECOMMUTE").join("; ");
+      return job({
+        source: "workable", company: j.company.title, title: j.title, location: places, remote: j.workplace === "remote",
+        url, applyUrl: `${url.replace(/\/$/, "")}/apply`, html: [j.employmentType && `<p>${j.employmentType}</p>`, j.description, j.requirementsSection, j.benefitsSection].filter(Boolean).join(""),
+        postedAt: j.created, autoApplicable: true,
+      });
+    }
+    if (!found.nextPageToken || !found.jobs.length) break;
+    search.set("pageToken", found.nextPageToken);
+  }
+  return null;
+}
+
 async function workablePosting(url: string, company: string): Promise<Job | null> {
+  const account = boardFromUrl(url)?.token;
   const code = url.match(/\/j\/([A-Z0-9]+)/i)?.[1];
-  if (!code) return null;
-  // Only the address is wanted: Workable soon refuses a connection that loads its pages one after another.
-  const leadsTo = async () => new URL((await politeFetch(url, { redirect: "manual" })).headers.get("location") ?? url, url).href;
-  const account = (boardFromUrl(url) ?? boardFromUrl(await leadsTo()))?.token;
-  if (!account) return null;
+  if (!account || !code) return null;
   const j = await fetchJson(`https://apply.workable.com/api/v1/accounts/${encodeURIComponent(account)}/jobs/${code}`);
   if (j.state !== "published") return null;
   const places = (j.locations?.length ? j.locations : [j.location]).filter((l: any) => l && !l.hidden).map((l: any) => [l.city, l.region, l.country].filter(Boolean).join(", "));
@@ -573,7 +594,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDi
   return {
     async employerPosting(company, title) {
       const hit = await directory?.find(company, title);
-      return hit ? readOpening(hit[3], hit[0], hit[1]).catch(() => null) : null;
+      return hit ? readOpening(hit[3], hit[0], hit[1], hit[2]).catch(() => null) : null;
     },
     openings: directory && (async (limit, pick, skip) => {
       const found = await directory.next(limit, pick, skip);
@@ -581,7 +602,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; cacheDi
       const unanswered: Opening[] = [];
       while (found.length) {
         const read = found.splice(0, READ_AT_ONCE).map((o) =>
-          readOpening(o[3], o[0], o[1]).catch((e) => {
+          readOpening(o[3], o[0], o[1], o[2]).catch((e) => {
             if (!/HTTP 4(04|10)/.test(errorMessage(e))) unanswered.push(o);
             return null;
           }),
