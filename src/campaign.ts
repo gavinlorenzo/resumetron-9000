@@ -51,15 +51,18 @@ export async function gather(ctx: CampaignCtx, pick: TitlePicker): Promise<{ req
   let budget = c.maxRequestsPerRun;
   const out = { requests: 0, fresh: 0, seen: 0 };
 
-  const room = cfg.matching.maxScreenPerRun * 2 - ledger.unscreened(FROM_INDEX);
-  if (room > 0 && sources.openings) {
-    try {
-      const r = ledger.addJobs(await sources.openings(room, pick), FROM_INDEX);
+  try {
+    // Some picks are already known from an employer's board, so it asks again until there is enough to judge.
+    for (let room = cfg.matching.maxScreenPerRun - ledger.unscreened(FROM_INDEX); room > 0 && sources.openings; ) {
+      const jobs = await sources.openings(room, pick);
+      if (!jobs.length) break;
+      const r = ledger.addJobs(jobs, FROM_INDEX);
       out.fresh += r.fresh;
       out.seen += r.seen;
-    } catch (e) {
-      log(`  job index skipped: ${errorMessage(e)}`);
+      room -= r.fresh;
     }
+  } catch (e) {
+    log(`  job index skipped: ${errorMessage(e)}`);
   }
 
   for (const b of ledger.boards("active")) {

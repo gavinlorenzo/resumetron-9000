@@ -35,6 +35,36 @@ async function pickSuggestion(page: Page, loc: Locator, value: string): Promise<
   return true;
 }
 
+type Filled = Extract<Resolution, { status: "fill" }>;
+const isTicked = (r: Resolution) => ["radio", "checkbox", "checkbox-group"].includes(r.field.kind);
+
+/** Every box or button of an answer that is ticked, with whether it should be on. */
+const ticks = (page: Page, { field: f, value }: Filled): [Locator, boolean][] =>
+  f.kind === "checkbox"
+    ? [[el(page, f.rtId), value === "true"]]
+    : f.kind === "radio"
+      ? [[el(page, f.optionIds![String(value)]), true]]
+      : Object.entries(f.optionIds!).map(([option, id]) => [el(page, id), value.includes(option)]);
+
+/** Ashby's Yes/No questions are a pair of buttons, not radio inputs. */
+const isButton = (loc: Locator) => loc.evaluate((e) => e.tagName === "BUTTON", undefined, { timeout: 5000 });
+
+async function choose(page: Page, r: Filled): Promise<void> {
+  for (const [loc, on] of ticks(page, r)) {
+    if (await isButton(loc)) await loc.click();
+    else await loc.setChecked(on, { force: true });
+  }
+}
+
+/** Whether the page shows the ticks as chosen. A plain button doesn't say, so it is believed. */
+async function chosen(page: Page, r: Filled): Promise<boolean> {
+  for (const [loc, on] of ticks(page, r)) {
+    const shown = await isButton(loc).then((button) => (button ? on : loc.isChecked()), () => undefined);
+    if (shown !== on) return false;
+  }
+  return true;
+}
+
 /** Writes resolved values into the form. Returns labels that could not be filled. */
 export async function fillForm(page: Page, resolutions: Resolution[]): Promise<string[]> {
   const failed: string[] = [];
@@ -57,18 +87,10 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
         case "select":
           await loc.selectOption({ label: String(r.value) });
           break;
-        case "radio": {
-          const option = el(page, f.optionIds![String(r.value)]);
-          // Ashby's Yes/No questions are a pair of buttons, not radio inputs.
-          if (await option.evaluate((e) => e.tagName === "BUTTON")) await option.click();
-          else await option.check({ force: true });
-          break;
-        }
-        case "checkbox-group":
-          for (const [option, id] of Object.entries(f.optionIds!)) await el(page, id).setChecked(r.value.includes(option), { force: true });
-          break;
+        case "radio":
         case "checkbox":
-          await loc.setChecked(r.value === "true", { force: true });
+        case "checkbox-group":
+          await choose(page, r);
           break;
         case "combobox": {
           const value = String(r.value);
@@ -92,8 +114,16 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           await loc.fill(String(r.value));
       }
     } catch {
-      refused(r);
+      if (!isTicked(r)) refused(r); // a tick gets a second try below
     }
+  }
+  const file = resolutions.find((r) => r.status === "fill" && r.field.kind === "file");
+  if (!(await uploads.done(file ? 60_000 : 0)) && file) failed.push(`${file.field.label}: the upload didn't finish`);
+  // A page may redraw itself when an upload finishes and lose a tick made in the meantime.
+  for (const r of resolutions) {
+    if (r.status !== "fill" || !isTicked(r) || (await chosen(page, r))) continue;
+    await choose(page, r).catch(() => {});
+    if (!(await chosen(page, r))) refused(r);
   }
   // Some boxes empty themselves unless one of their own suggestions is picked, so what the page
   // shows is read back: an answer that didn't stick is never reported as given.
@@ -121,8 +151,6 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
       refused(r);
     }
   }
-  const file = resolutions.find((r) => r.status === "fill" && r.field.kind === "file");
-  if (!(await uploads.done(file ? 60_000 : 0)) && file) failed.push(`${file.field.label}: the upload didn't finish`);
   return failed;
 }
 

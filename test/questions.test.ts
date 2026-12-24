@@ -32,7 +32,8 @@ test("the form waits for the resume to finish uploading", async () => {
   const page = await browser.newPage();
   let uploaded = false;
   await page.route("http://upload.test/**", async (route) => {
-    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: `<label>Resume <input type="file" onchange="fetch('/up', { method: 'POST', body: 'x' })"></label>` });
+    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: `<form><label>Resume <input type="file" onchange="fetch('/up', { method: 'POST', body: 'x' }).then(() => { for (const r of document.querySelectorAll('[type=radio]')) r.checked = false; })"></label>
+      <fieldset><legend>Do you need sponsorship?</legend><label><input type="radio" name="s" value="1"> Yes</label><label><input type="radio" name="s" value="0" id="no"> No</label></fieldset></form>` });
     await new Promise((done) => setTimeout(done, 1500));
     uploaded = true;
     await route.fulfill({ body: "ok" });
@@ -40,8 +41,9 @@ test("the form waits for the resume to finish uploading", async () => {
   await page.goto("http://upload.test/");
   const fields = await extractFields(page);
   const file = fileURLToPath(new URL("./fixtures/questions.html", import.meta.url));
-  assert.deepEqual(await fillForm(page, [{ field: fields[0], status: "fill", value: file, source: "file" }]), []);
+  assert.deepEqual(await fillForm(page, [{ field: fields[0], status: "fill", value: file, source: "file" }, { field: fields[1], status: "fill", value: "No", source: "bank" }]), []);
   assert.ok(uploaded);
+  assert.ok(await page.locator("#no").isChecked(), "a tick the page lost while redrawing is made again");
 });
 
 test("a box that empties itself takes its own suggestion, and is never reported as filled when it stays empty", async () => {
