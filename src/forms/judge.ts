@@ -65,6 +65,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
     `Employers on their resume: ${orgs.join("; ") || "none given"}.`,
     ...(schools.length ? [`Their education: ${schools.join("; ")}. "Present" or a year still ahead means they are studying there now.`] : []),
     ...pool.facts,
+    "They are applying because they want this job, and they are willing to do the everyday work its posting describes.",
     "Their background lists every job, license, certification and work tool they have. One that isn't there is one they don't have.",
   ];
 }
@@ -87,7 +88,9 @@ const SYSTEM = `You help someone apply for jobs. You are given the questions on 
 "write": a text question that asks for something in their own words, such as why they want the job, what they did, or an example, and their background holds real material for it. Someone else will write it.
 "ask": everything else. This includes promises, preferences and opinions they haven't given, personal facts they haven't mentioned, relatives, legal history, and anything you are unsure about.
 
-Their background is complete about jobs, licenses, certifications, and the products and tools they have worked with. When a question asks whether they have a named one ("Do you hold a life insurance license?", "Have you worked with Salesforce?", "Have you worked at a startup?") and nothing they said or listed comes close, the answer is "No", with the statement that says so as the basis. This covers only what a resume would list. How they worked, such as remotely or under pressure, and what they are willing or able to do are not on a resume: "ask".
+Their background is complete about jobs, licenses, certifications, and the products and tools they have worked with. When a question asks whether they have a named one ("Do you hold a life insurance license?", "Have you worked with Salesforce?", "Have you worked at a startup?") and nothing they said or listed comes close, the answer is "No", with the statement that says so as the basis. This covers only what a resume would list. How they worked, such as remotely, is not on a resume: "ask".
+
+Applying already says they are willing to do the job's everyday work. "Are you comfortable talking with customers by phone most of the day?", "Can you work at a fast pace?" and "Are you willing to learn new software?" get "Yes" from that statement, unless something they said goes against it. It covers nothing else: hours, dates, training schedules, travel, pay, equipment, internet, workspace, health, lifting, driving, tests, checks and contracts each need their own statement.
 
 Agreeing to privacy notices, terms or text messages about the application is theirs to give: "answer" only when a statement covers it.
 
