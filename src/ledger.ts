@@ -495,7 +495,7 @@ export class Ledger {
 
   /** Jobs that passed the free filters and are still waiting for a model to screen them. */
   unscreened(origin?: string): number {
-    return (this.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'matched' AND screened_at IS NULL AND origin = COALESCE(?, origin)").get(origin ?? null) as any).n;
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'matched' AND screened_at IS NULL AND origin IS COALESCE(?, origin)").get(origin ?? null) as any).n;
   }
 
   counts(): Record<string, number> {
