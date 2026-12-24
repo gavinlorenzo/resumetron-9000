@@ -34,6 +34,11 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
   return [...out.values()].sort((a, b) => b.jobs.length - a.jobs.length);
 }
 
+/** "Can you work the hours of this role?": a No here turns the application down. */
+export const turnsDown = (label: string, answer: string) => /^no\b/i.test(answer) && aboutThisJob(label) && TERMS.test(label) && !NOT_TERMS.test(label);
+const TERMS = /\b(can|could|will|would|are|do) you\b[^?]{0,120}\b(able|willing|comfortable|available|meet|agree|commit|live|located|reside|commute|work|relocate|travel|attend|start)\b/i;
+const NOT_TERMS = /\b(unable|not|cannot|need|require|restrict\w*|limit\w*|prevent\w*|commitments?|experience|ever|currently|previously|before|sponsor\w*|visa|accommodat\w*|relatives?|conflict)\b/i;
+
 /**
  * Saves an answer: for every form that asks this (answers.yaml), or for one application only.
  * An answer about the employer or the posting ("Have you worked here before?", "Does this schedule suit you?") stays there.
@@ -60,6 +65,10 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
     questionKey(f.label) === questionKey(q.label) ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill" as const, source: "saved" as const, value: answer } : f,
   );
   writeFieldsFile(row.packet_dir, data);
+  if (row.status === "needs_human" && turnsDown(q.label, answer)) {
+    ledger.setStatus(row.id, "skipped", { reason: ruledOutReason(q.label, answer), stop: "ruled_out" });
+    return;
+  }
   if (row.status === "needs_human" && !data.fields.some(isOpen)) ledger.setStatus(row.id, "matched", { reason: "its questions are answered now" });
 }
 

@@ -183,3 +183,12 @@ test("a requirement the posting waives, or a range that starts low, turns nobody
   assert.equal(rejects("Minimum of three to 5 years of experience."), false);
   assert.equal(rejects("Minimum of five to 7 years of experience."), true);
 });
+
+test("an application nobody confirmed doesn't answer whether they applied before", async () => {
+  const { formInputs, examplePool } = await import("./helpers.ts");
+  const { resolveFields } = await import("../src/forms/resolve.ts");
+  const { MAY_NOT_HAVE_ARRIVED } = await import("../src/ledger.ts");
+  const ask = async (...sentBefore: string[]) => (await resolveFields([{ rtId: "a", kind: "radio", label: "Have you applied to us before?", required: true, options: ["Yes", "No"] }], formInputs(examplePool(), [], { sentBefore })))[0].status;
+  assert.equal(await ask(`Clerk, on 2026-12-01${MAY_NOT_HAVE_ARRIVED}`), "needs_human");
+  assert.equal(await ask(`Clerk, on 2026-12-01${MAY_NOT_HAVE_ARRIVED}`, "Analyst, on 2026-12-02"), "fill");
+});

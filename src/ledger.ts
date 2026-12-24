@@ -182,6 +182,9 @@ const titleCore = (title: string) => [...new Set(normalize(title).split(" ").fil
 /** The same job under a board's slightly different title: "Data Entry Specialist" and "Data Entry Specialist (Remote)". */
 export const sameJob = (a: string, b: string) => titleCore(a) !== "" && titleCore(a) === titleCore(b);
 
+/** Marks an application nobody confirmed, so it never settles "Have you applied here before?" alone. */
+export const MAY_NOT_HAVE_ARRIVED = " (it may not have arrived)";
+
 /** Reasons that turn a job down for where it is. */
 export const WRONG_PLACE = /^location|^not remote|^remote only/;
 
@@ -528,8 +531,8 @@ export class Ledger {
 
   /** Applications already sent to this employer, or that may have been: "Analyst, on 2026-12-01". */
   sentTo(company: string): string[] {
-    const rows = this.db.prepare("SELECT company, title, submitted_at FROM jobs WHERE status IN ('submitted', 'unconfirmed')").all() as { company: string; title: string; submitted_at: string | null }[];
-    return rows.filter((r) => companyKey(r.company) === companyKey(company)).map((r) => `${r.title}${r.submitted_at ? `, on ${r.submitted_at.slice(0, 10)}` : ""}`);
+    const rows = this.db.prepare("SELECT company, title, status, submitted_at FROM jobs WHERE status IN ('submitted', 'unconfirmed')").all() as { company: string; title: string; status: string; submitted_at: string | null }[];
+    return rows.filter((r) => companyKey(r.company) === companyKey(company)).map((r) => `${r.title}${r.submitted_at ? `, on ${r.submitted_at.slice(0, 10)}` : ""}${r.status === "unconfirmed" ? MAY_NOT_HAVE_ARRIVED : ""}`);
   }
 
   /** Applications to one employer in the last 30 days; `prepared` also counts those waiting for an answer from you. */

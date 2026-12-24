@@ -271,9 +271,11 @@ test("an application a person finishes is recorded when the page confirms it", a
   await page.setContent("<p>Thank you for your interest in Acme</p><form><button>Submit</button></form>");
   await page.evaluate(() => void setTimeout(() => (document.body.innerHTML = "<h1>Application submitted</h1>"), 1500));
   assert.equal(await sentByPerson(page), "confirmed");
-  await page.setContent("<p>Thank you for your interest in Acme</p>");
-  setTimeout(() => void page.close(), 2500);
-  assert.equal(await sentByPerson(page), "no", "closing the window sends nothing");
+  await page.close();
+  const left = await browser.newPage();
+  await left.setContent("<p>Thank you for your interest in Acme</p>");
+  setTimeout(() => void left.close(), 2500);
+  assert.equal(await sentByPerson(left), "no", "closing the window sends nothing");
 });
 
 test("a handoff waits while the person passes Workday's security check", async () => {
@@ -499,7 +501,11 @@ test("a form a person sent is remembered even when its thanks aren't recognized"
   await page.goto("http://apply.test/");
   const waiting = sentByPerson(page);
   await page.waitForTimeout(300);
-  await page.evaluate(() => fetch("/send", { method: "POST", body: "x" }).then(() => void (document.body.innerHTML = "<p>Thanks, Jordan! We've got your details.</p>")));
+  await page.evaluate(() => {
+    document.body.innerHTML = "<button type=button>Submit application</button>";
+    document.querySelector("button")!.onclick = () => void fetch("/send", { method: "POST", body: "x" }).then(() => void (document.body.innerHTML = "<p>Thanks, Jordan! We've got your details.</p>"));
+  });
+  await page.click("button");
   setTimeout(() => void page.close(), 1500);
   assert.equal(await waiting, "maybe");
 });
@@ -532,4 +538,25 @@ test("a line of the resume backs a No only when it is about the thing asked", as
   assert.equal(await ask("Are you fluent in Spanish?", "Spanish (conversational)"), "answer");
   assert.equal(await ask("Do you have 3 or more years of Spanish teaching?", "Spanish (conversational)"), "ask");
   assert.equal(await ask("Have you used Salesforce?", "Spanish (conversational)"), "ask");
+});
+
+test("a form that only saved itself was not sent", async () => {
+  const { sentByPerson } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<p>Apply</p>" }));
+  await page.goto("http://apply.test/");
+  const waiting = sentByPerson(page);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => fetch("/autosave", { method: "POST", body: "x" }).then(() => undefined));
+  setTimeout(() => void page.close(), 1200);
+  assert.equal(await waiting, "no");
+});
+
+test("a No to what the job itself asks turns it down, and other Nos don't", async () => {
+  const { turnsDown } = await import("../src/questions.ts");
+  const no = (label: string) => turnsDown(label, "No");
+  assert.ok(no("Are you able to meet the in-office requirement for this role?"));
+  assert.ok(no("Can you work the hours listed above?"));
+  assert.ok(!turnsDown("Can you work the hours listed above?", "Yes"));
+  for (const label of ["Are you unable to work any of the shifts listed?", "Will you require sponsorship to work in this role?", "Do you have experience working in this position?", "Do you need an accommodation to attend an interview for this role?", "Have you worked here before?"]) assert.ok(!no(label), label);
 });

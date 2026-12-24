@@ -2,7 +2,7 @@ import { claimList, inventedIn } from "../claims.ts";
 import { z } from "zod";
 import { checkProse } from "../guard.ts";
 import { latestJob } from "../latest.ts";
-import { companyKey } from "../ledger.ts";
+import { MAY_NOT_HAVE_ARRIVED, companyKey } from "../ledger.ts";
 import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
 import type { Job, Pool } from "../schema.ts";
@@ -507,7 +507,9 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     if (again.status === "fill") return again;
   }
   // The record of what was sent beats an answer saved before it.
-  if (inp.sentBefore?.length && APPLIED_BEFORE.test(label) && appliedToThem(label, inp.job.company)) return DATED.test(label) || (f.options.length > 0 && !matchOption("Yes", f.options)) ? undefined : settle(f, "Yes", "identity", `applied before: ${inp.sentBefore.join("; ")}`);
+  const toThem = Boolean(inp.sentBefore?.length) && APPLIED_BEFORE.test(label) && appliedToThem(label, inp.job.company);
+  if (toThem && !own && inp.sentBefore!.every((s) => s.endsWith(MAY_NOT_HAVE_ARRIVED))) return missing(f, `an application may have reached them: ${inp.sentBefore!.join("; ")}`);
+  if (toThem && inp.sentBefore!.some((s) => !s.endsWith(MAY_NOT_HAVE_ARRIVED))) return DATED.test(label) || (f.options.length > 0 && !matchOption("Yes", f.options)) ? undefined : settle(f, "Yes", "identity", `applied before: ${inp.sentBefore!.join("; ")}`);
   if (own && !aboutThisJob(label)) return settle(f, own.answer, "bank", "your answer to this question");
   // "Start date year", "End date month": a date inside an education or work-history entry, not when you can start.
   if (HISTORY_DATE.test(label.trim())) {

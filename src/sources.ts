@@ -551,11 +551,14 @@ async function usajobs(cfg: NonNullable<Config["sources"]["usajobs"]>, query: st
   const jobs = (data.SearchResult?.SearchResultItems ?? []).map((item: any) => {
     const d = item.MatchedObjectDescriptor;
     const pay = d.PositionRemuneration?.[0];
+    // A job open in several towns is only labeled "Multiple Locations", and lists them separately.
+    const places = [...new Set((d.PositionLocation ?? []).map((p: any) => p.LocationName).filter(Boolean))];
+    const place = /multiple locations/i.test(d.PositionLocationDisplay ?? "") && places.length ? places.join("; ") : (d.PositionLocationDisplay ?? "");
     return job({
       source: "usajobs",
       company: d.OrganizationName,
       title: d.PositionTitle,
-      location: d.PositionLocationDisplay ?? "",
+      location: place,
       remote: isRemote(d.PositionLocationDisplay) || d.UserArea?.Details?.RemoteIndicator === true,
       url: d.PositionURI,
       applyUrl: d.ApplyURI?.[0] ?? d.PositionURI,

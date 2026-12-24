@@ -427,12 +427,25 @@ const mayCarryForm = (r: Request, home: string) => {
   return ["POST", "PUT"].includes(r.method()) && ["document", "fetch", "xhr"].includes(r.resourceType()) && (host === home || !TRACKERS.test(host));
 };
 
-/** Waits while a person finishes a form themselves, until the page confirms it or they close the window. "maybe": something went out, and nothing confirmed it. */
+/** Waits while a person finishes a form themselves, until the page confirms it or they close the window. "maybe": they pressed a button that sends, something went out, and nothing confirmed it. */
 export async function sentByPerson(page: Page): Promise<"confirmed" | "maybe" | "no"> {
   const before = await pageState(page);
   const home = URL.canParse(before.url) ? new URL(before.url).hostname : "";
+  // Many forms save themselves while they are filled in, so a request counts only after the form was sent off by hand.
+  let pressed = false;
   let sent = false;
-  page.on("request", (r) => void (mayCarryForm(r, home) && (sent = true)));
+  await page.exposeBinding("rtPressed", () => void (pressed = true));
+  const listen = () => {
+    const tell = () => void (window as unknown as { rtPressed: () => void }).rtPressed();
+    document.addEventListener("submit", tell, true);
+    document.addEventListener("click", (e) => {
+      const button = (e.target as Element | null)?.closest?.("button, input[type=submit], [role=button], a");
+      if (button && /submit|send|apply|finish|complete/i.test(`${button.textContent} ${(button as HTMLInputElement).value ?? ""} ${button.getAttribute("aria-label") ?? ""}`)) tell();
+    }, true);
+  };
+  await page.addInitScript(listen);
+  for (const frame of page.frames()) await frame.evaluate(listen).catch(() => {});
+  page.on("request", (r) => void (pressed && mayCarryForm(r, home) && (sent = true)));
   while (!page.isClosed()) {
     await page.waitForTimeout(1000).catch(() => {});
     if (await confirms(page, before)) return "confirmed";

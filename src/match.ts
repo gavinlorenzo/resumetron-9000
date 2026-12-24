@@ -159,7 +159,7 @@ export const worthApplying = (s: Screen, minFit: number) => !s.dealbreaker && s.
 /** Words that prove nothing alone: "This role". */
 const EMPTY_WORDS = /^(this|that|the|these|and|for|with|our|you|your|will|are|role|position|job|company|team|candidate|work)$/;
 /** A posting's own requirement, which nobody has to set as a limit. */
-const HARD = /licen[sc]|clearance|certif|\byears?\b|degree|requir|\bmust\b|minimum/i;
+const HARD = /licen[sc]|clearance|certif|\byears?\b|degree|requir|\bmust\b|minimum|\bonly (open|available) to\b|\bopen only to\b|\beligible to apply\b|\b(currently|be) enrolled\b|\b(rising|current) (\w+ )?(students?|freshm[ae]n|sophomores?|juniors?|seniors?)\b/i;
 /** "Starts immediately" is how postings say they are hiring. Two weeks' notice doesn't break it. */
 const HIRING_NOW = /\b(immediate(ly)?|as soon as possible|asap|right away|urgent(ly)?)\b/i;
 
