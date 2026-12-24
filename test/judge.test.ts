@@ -62,3 +62,17 @@ test("what a saved answer leaves out is said along with what it covers", () => {
   const said = statements({ pool, bank: { answers: [{ match: "^(?!.*drug).*consent", answer: "Yes" }] } })[0];
   assert.match(said, /never covers .*drug/);
 });
+
+test("the tool speaks for itself only about how the job was found", async () => {
+  const said = statements({ pool, bank: { answers: [] } });
+  const at = (re: RegExp) => `S${said.findIndex((s) => re.test(s)) + 1}`;
+  const ask = async (label: string, options: string[], answer: string, basis: string) => (await resolveFields([field(label, options)], formInputs(pool, [], { llm: says({ verdict: "answer", answer, basis }) })))[0].status;
+  const found = at(/online job board/);
+  const unreferred = at(/nobody referred/);
+  assert.equal(await ask("How did you hear about us?", ["Online Job Board", "Employee"], "Online Job Board", found), "fill");
+  assert.equal(await ask("How did you hear about us?", ["Online Job Board", "Employee"], "Employee", found), "needs_human");
+  assert.equal(await ask("Were you referred by an employee?", YN, "No", unreferred), "fill");
+  assert.equal(await ask("Were you referred by an employee?", YN, "Yes", unreferred), "needs_human");
+  assert.equal(await ask("Are you related to or were you referred by an employee?", YN, "No", unreferred), "needs_human", "who they know is theirs to say");
+  assert.equal(await ask("Have you ever been convicted of a felony?", YN, "No", unreferred), "needs_human");
+});

@@ -78,6 +78,7 @@ answers:   # write only the ones they have answered so far
   - { match: hours, answer: "Full-time, any weekday hours. Weekends yes. No holidays, not on call." }
   - { match: background check and drug test, answer: "Yes to both" }
   - { match: past convictions, answer: "None" }
+  - { match: experience the resume doesn't show, answer: "Answer No" }   # or "Ask me each time"
   - { match: relocation, answer: "No" }
   - { match: working from home, answer: "Has a quiet room and fast internet" }
   - { match: worked for this employer before, answer: "Only the employers on the resume; no other jobs" }
@@ -101,6 +102,8 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - When can you start, and which hours can you work: evenings, weekends, holidays?
 - What pay should I ask for? Some forms take only a number, so save one with its period ("$18 an hour").
 - Have you applied to any employers yourself in the past year? Are there any you'd love to work for, or that I should avoid, such as your current one?
+- Forms often ask "Do you have experience with...?" about things a resume doesn't mention. Should I answer No to those, or stop and ask you each time? Answering No keeps applications moving; asking gives you the chance to say Yes.
+- Do you have relatives or friends at any employer we might apply to?
 - What is your LinkedIn address? It's fine if you don't have one.
 - Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
 - Most forms make you accept a privacy notice, certify that your answers are true, and agree to texts about the application. Should I accept those for you, or show you each one?
