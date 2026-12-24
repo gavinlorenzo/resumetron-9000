@@ -13,7 +13,7 @@ import { errorMessage, normalize, shortHash } from "./util.ts";
 // Resumetron can fill, in places the seeker can work, are kept.
 
 const INDEX = "https://raw.githubusercontent.com/Riley-Dorrington/job-board-data/HEAD/data/chunks";
-const FILLABLE = new Set(["Greenhouse", "Lever", "Ashby", "Workable", "Workday"]);
+const FILLABLE = new Set(["Greenhouse", "Lever", "Ashby", "Workable", "Paylocity", "Workday"]);
 
 /** A "remote" title posted in this many cities is an advertisement for applicants, not a job... */
 const CLONED = 5;

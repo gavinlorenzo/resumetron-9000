@@ -193,6 +193,9 @@ export function matchOption(answer: string, options: string[]): string | undefin
     const hit = matchOne(v, options);
     if (hit) return hit;
   }
+  // "Illinois" in a list of two-letter codes.
+  const code = Object.entries(STATES).find(([, name]) => normalize(name) === normalize(answer))?.[0];
+  if (code && options.includes(code)) return code;
   // A single "I agree" box is a yes.
   if (/^(y|yes|agree|i agree)$/i.test(answer.trim()) && options.length === 1 && /^(yes|i (agree|acknowledge|accept|consent|confirm|understand)|agree|accept|acknowledged?)\b/i.test(options[0].trim())) return options[0];
   return sameMeaning(answer, options);
@@ -352,17 +355,19 @@ const PAY_PERIOD = / \(pay period\)$/;
 function payAmounts(fields: FormField[], out: Map<FormField, Resolution>): void {
   for (const period of fields.filter((f) => PAY_PERIOD.test(f.label))) {
     const amount = fields.find((f) => f !== period && f.label === period.label.replace(PAY_PERIOD, ""));
+    const most = fields.find((f) => f.label === period.label.replace(PAY_PERIOD, " (up to)"));
     const said = amount && out.get(amount);
     if (!amount || said?.status !== "fill") continue;
     const text = String(said.value);
-    const n = text.match(/\d[\d,]*(\.\d+)?\s*k?\b/i)?.[0].replace(/,/g, "");
-    const pay = n ? Number.parseFloat(n) * (/k$/i.test(n) ? 1000 : 1) : 0;
+    const figures = [...text.matchAll(/\d[\d,]*(\.\d+)?\s*k?\b/gi)].map(([n]) => Number.parseFloat(n.replace(/,/g, "")) * (/k$/i.test(n) ? 1000 : 1));
+    const pay = figures[0] ?? 0;
     const chosen = out.get(period);
     const per =
       /hour|\/\s?hr/i.test(text) ? "Hourly" : /week/i.test(text) ? "Weekly" : /month/i.test(text) ? "Monthly" : /year|annual|salary/i.test(text) ? "Yearly" :
       pay > 0 && pay < 300 ? "Hourly" : pay >= 10_000 ? "Yearly" : chosen?.status === "fill" ? String(chosen.value) : undefined;
     if (pay && per) {
       out.set(amount, { ...said, value: String(pay) });
+      if (most) out.set(most, { ...said, field: most, value: String(/\d\s*k?\s*(-|–|to)\s*\$?\d/i.test(text) ? figures[1] : pay) });
       out.set(period, settle(period, per, said.source, said.because));
     } else {
       out.set(amount, { field: amount, status: "needs_human", reason: pay ? `it needs the pay period too, and your answer is "${text}"` : `it only takes a number, and your answer is "${text}"` });

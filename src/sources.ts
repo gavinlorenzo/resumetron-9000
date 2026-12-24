@@ -7,6 +7,7 @@ import { type Liveness, checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
 import { sameJob } from "./ledger.ts";
 import type { Meter } from "./llm/index.ts";
+import { isPaylocityUrl } from "./forms/paylocity.ts";
 import { createLookup } from "./lookup.ts";
 import { errorMessage, HttpError, canonicalUrl, decodeEntities, fetchJson, htmlToText, politeFetch, shortHash } from "./util.ts";
 
@@ -148,6 +149,7 @@ async function readOpening(url: string, code: string, title: string): Promise<Jo
     return leverJob(board.token, await fetchJson(`https://api.lever.co/v0/postings/${encodeURIComponent(board.token)}/${posting}`), await employerName(url, title, code));
   }
   if (board?.ats === "ashby") return (await ashby(board.token, await employerName(url, title, code))).find((j) => canonicalUrl(j.url) === canonicalUrl(url)) ?? null;
+  if (isPaylocityUrl(url)) return paylocityPosting(url, code);
   if (u.hostname === "apply.workable.com") return workablePosting(url, code);
   if (board?.ats === "workday") return workdayPosting(url, code, "");
   return null;
@@ -212,7 +214,9 @@ const workableUrl = (account: string, code: string) => `https://apply.workable.c
 async function workablePosting(url: string, company: string): Promise<Job | null> {
   const code = url.match(/\/j\/([A-Z0-9]+)/i)?.[1];
   if (!code) return null;
-  const account = boardFromUrl(url)?.token ?? boardFromUrl((await politeFetch(url)).url)?.token;
+  // Only the address is wanted: Workable soon refuses a connection that loads its pages one after another.
+  const leadsTo = async () => new URL((await politeFetch(url, { redirect: "manual" })).headers.get("location") ?? url, url).href;
+  const account = (boardFromUrl(url) ?? boardFromUrl(await leadsTo()))?.token;
   if (!account) return null;
   const j = await fetchJson(`https://apply.workable.com/api/v1/accounts/${encodeURIComponent(account)}/jobs/${code}`);
   if (j.state !== "published") return null;
@@ -348,11 +352,30 @@ async function breezyPosting(raw: string, company: string): Promise<Job | null> 
 }
 
 /** Boards read one posting at a time, because they have no listing API to sweep. */
-export const isSinglePostingUrl = (url: string) => isManatalUrl(url) || isBreezyUrl(url);
+export const isSinglePostingUrl = (url: string) => isManatalUrl(url) || isBreezyUrl(url) || isPaylocityUrl(url);
+
+/** One Paylocity posting, from the job data its page carries for search engines. */
+async function paylocityPosting(raw: string, company: string): Promise<Job | null> {
+  const id = raw.match(/\/Jobs\/(?:Details|Apply)\/(\d+)/i)?.[1];
+  if (!id) return null;
+  const url = `https://recruiting.paylocity.com/recruiting/Jobs/Details/${id}`;
+  const data = (await (await politeFetch(url)).text()).match(/application\/ld\+json">\s*(\{[\s\S]*?\})\s*<\/script>/)?.[1];
+  if (!data) return null; // a closed job leads to "Job not found"
+  const j = JSON.parse(data);
+  const place = [j.jobLocation].flat()[0]?.address;
+  const pay = j.baseSalary?.value;
+  const location = [place?.addressLocality, place?.addressRegion].filter(Boolean).join(", ");
+  return job({
+    source: "paylocity", company: j.hiringOrganization?.name ?? company, title: j.title, location,
+    remote: j.jobLocationType === "TELECOMMUTE" || isRemote(location, j.title), url, applyUrl: `https://recruiting.paylocity.com/Recruiting/Jobs/Apply/${id}`,
+    html: `${j.employmentType ? `<p>${[j.employmentType].flat().join(", ")}</p>` : ""}${j.description ?? ""}`, postedAt: j.datePosted,
+    salaryMin: yearly(pay?.minValue, pay?.unitText), salaryMax: yearly(pay?.maxValue, pay?.unitText), autoApplicable: true,
+  });
+}
 
 /** A single posting read from its URL, on the boards that are read one posting at a time. */
 const singlePosting = (url: string, company: string, title: string) =>
-  isManatalUrl(url) ? manatalPosting(url, company) : isBreezyUrl(url) ? breezyPosting(url, company) : workdayPosting(url, company, title);
+  isManatalUrl(url) ? manatalPosting(url, company) : isBreezyUrl(url) ? breezyPosting(url, company) : isPaylocityUrl(url) ? paylocityPosting(url, company) : workdayPosting(url, company, title);
 
 /** One Workday posting, from its own URL or by looking the title up on the employer's Workday site. */
 async function workdayPosting(raw: string, company: string, title: string): Promise<Job | null> {

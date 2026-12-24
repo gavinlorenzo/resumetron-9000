@@ -38,7 +38,7 @@ export async function extractFields(page: Page): Promise<FormField[]> {
     const textOf = (node: Element | null): string => {
       if (!node) return "";
       const clone = node.cloneNode(true) as Element;
-      clone.querySelectorAll("input,select,textarea,option,ul,[role=listbox],script,style,svg").forEach((n) => n.remove());
+      clone.querySelectorAll("input,select,textarea,option,ul,[role=listbox],[aria-haspopup=listbox],script,style,svg").forEach((n) => n.remove());
       return (clone.textContent ?? "").replace(/\s+/g, " ").trim();
     };
     const visible = (el: Element) => {
@@ -51,9 +51,9 @@ export async function extractFields(page: Page): Promise<FormField[]> {
     };
     const container = (el: Element) =>
       el.closest("[data-automation-id^='formField-'],.application-question,.field,.form-group,.form-field,[class*='question'],[class*='Field'],[class*='field'],fieldset,li");
-    // Ashby, Lever and Breezy wrap each question in an entry whose title is not tied to the control.
-    const entryOf = (el: Element) => el.closest(".ashby-application-form-field-entry,fieldset[class*='ashby-application-form'],.application-question,li.question,.desired-salary");
-    const entryTitle = (el: Element) => entryOf(el)?.querySelector(".ashby-application-form-question-title,.application-label .text,.application-label,h3") ?? null;
+    // Ashby, Lever, Breezy and Paylocity wrap each question in an entry whose title is not tied to the control.
+    const entryOf = (el: Element) => el.closest(".ashby-application-form-field-entry,fieldset[class*='ashby-application-form'],.application-question,li.question,.desired-salary,.editable-screener");
+    const entryTitle = (el: Element) => entryOf(el)?.querySelector(".ashby-application-form-question-title,.application-label .text,.application-label,h3,.form-group > p") ?? null;
     /** Text of the nearest wrapper that says something and holds no other question. */
     const nearbyText = (el: Element): string => {
       const name = (el as HTMLInputElement).name;
@@ -167,7 +167,7 @@ export async function extractFields(page: Page): Promise<FormField[]> {
       const input = el as HTMLInputElement;
       const type = (input.type || "").toLowerCase();
       if (el.tagName === "INPUT" && ["hidden", "submit", "button", "reset", "image", "search"].includes(type)) continue;
-      if (input.disabled) continue;
+      if (input.disabled || el.closest("#forceUploadResumeModal")) continue; // Paylocity's pop-up is handled before the form is read
 
       if (el.closest("[class*='autofill']")) continue; // "upload a resume to fill this form": values must come from you
 
@@ -215,9 +215,12 @@ export async function extractFields(page: Page): Promise<FormField[]> {
       }
       if (!visible(el) || (el.getAttribute("aria-hidden") === "true" && input.tabIndex < 0)) continue; // hidden text inputs are honeypots or framework internals
       const payPeriod = el.tagName === "SELECT" && Boolean(el.closest(".desired-salary")); // Breezy: "Hourly / Weekly / Monthly / Yearly" beside the amount
-      const raw = `${questionLabel(el)}${payPeriod ? " (pay period)" : ""}`;
+      // Paylocity asks for one pay answer in three boxes: the period, the least and the most.
+      const pay = { "info.desiredSalaryType": "Desired pay (pay period) *", "info.minimumDesiredSalary": "Desired pay *", "info.maximumDesiredSalary": "Desired pay (up to) *" }[el.id];
+      const raw = pay ?? `${questionLabel(el)}${payPeriod ? " (pay period)" : ""}`;
       const isPrompt = el.getAttribute("data-uxi-widget-type") === "selectinput" || Boolean(el.closest('[data-automation-id="multiselectInputContainer"]'));
-      const isCombo = el.getAttribute("role") === "combobox" || el.tagName === "BUTTON";
+      const list = el.getAttribute("aria-autocomplete") === "list" ? el.closest('[aria-haspopup="listbox"]') : null; // a typing box inside a custom list
+      const isCombo = el.getAttribute("role") === "combobox" || el.tagName === "BUTTON" || Boolean(list);
       const kind =
         el.tagName === "SELECT" ? "select" :
         el.tagName === "TEXTAREA" ? "textarea" :
@@ -227,10 +230,11 @@ export async function extractFields(page: Page): Promise<FormField[]> {
       const wrapper = el.closest('[data-automation-id^="formField-"]');
       const current =
         kind === "prompt" ? textOf(wrapper?.querySelector('[data-automation-id="selectedItemList"]') ?? null) :
+        list || el.matches("div[role=combobox]") ? textOf(list ?? el) :
         el.tagName === "BUTTON" ? (el.textContent ?? "").replace(/\s+/g, " ").trim() :
         el.tagName === "SELECT" ? ((el as HTMLSelectElement).value ? (el as HTMLSelectElement).selectedOptions[0]?.text.trim() ?? "" : "") :
         (input.value ?? "").trim();
-      const value = current && !/^(select one|select|choose|--|0 items selected)$/i.test(current) ? current : undefined;
+      const value = current && !/^((select|choose)( one| an?( [\w ]+)?)?|--|0 items selected)$/i.test(current) ? current : undefined;
       const options =
         el.tagName === "SELECT"
           ? [...(el as HTMLSelectElement).options]
@@ -242,12 +246,25 @@ export async function extractFields(page: Page): Promise<FormField[]> {
     }
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {
+      // A group without a title of its own is read with its options run onto the end.
+      const run = f.options.join("");
+      if (f.optionIds && run && f.label.length > run.length && f.label.endsWith(run)) f.label = f.label.slice(0, -run.length).trim();
       if (f.kind === "checkbox" && f.options.length > 1) f.kind = "checkbox-group";
       if (f.ticked) f.value = f.kind === "checkbox-group" ? f.ticked.join(", ") : "Yes";
       delete f.ticked;
       // Its label may only be the input's name ("terms_and_condition"); the box's own text says more.
       const codeName = /^[\w-]+$/.test(f.label) && /\s/.test(f.options[0] ?? "");
       if (f.kind === "checkbox" && f.options.length === 1 && (!f.label || f.label === f.options[0] || codeName)) f.label = f.options[0];
+      // "I accept the above" agrees to whatever stands above it, which may include a background check.
+      if (f.kind === "checkbox" && /\babove\b/i.test(f.label)) {
+        const box = document.querySelector(`[data-rt-id="${Object.values(f.optionIds)[0]}"]`);
+        for (let p = box?.parentElement, d = 0; p && d < 8; p = p.parentElement, d++) {
+          const text = textOf(p).split(f.options[0])[0].trim();
+          if (text.length < 40) continue;
+          f.label = `${f.label}: ${text.slice(-3000)}`;
+          break;
+        }
+      }
     }
     return out;
   });
@@ -255,9 +272,9 @@ export async function extractFields(page: Page): Promise<FormField[]> {
   // Custom dropdowns only reveal their options when opened.
   for (const f of fields.filter((x) => x.kind === "combobox")) {
     try {
-      await page.locator(`[data-rt-id="${f.rtId}"]`).click({ timeout: 2000 });
+      await openCombo(page, f.rtId);
       await page.waitForTimeout(300);
-      f.options = (await comboOptions(page, f.rtId).allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+      f.options = (await comboOptions(page, f.rtId).allInnerTexts()).map((t) => t.trim()).filter((t) => t && t !== "--");
       await page.keyboard.press("Escape");
       await page.waitForTimeout(100);
     } catch {
@@ -267,13 +284,23 @@ export async function extractFields(page: Page): Promise<FormField[]> {
   return fields;
 }
 
+/** Opens a custom list. Some lay their placeholder text over the box, which takes an ordinary click. */
+export async function openCombo(page: Page, rtId: string): Promise<void> {
+  const box = page.locator(`[data-rt-id="${rtId}"]`);
+  const click = () => box.click({ timeout: 2000 }).catch(() => box.click({ force: true, timeout: 2000 }));
+  await click();
+  await page.waitForTimeout(200);
+  // Leaving the box before it can redraw the page, which closes a list that was just opened.
+  if ((await box.getAttribute("aria-expanded")) === "false") await click();
+}
+
 /** The options of one open combobox, found through the listbox it points at. */
 async function listboxFor(page: Page, rtId: string) {
   const id = await page
     .locator(`[data-rt-id="${rtId}"]`)
-    .evaluate((el) => el.getAttribute("aria-controls") || el.getAttribute("aria-owns"));
+    .evaluate((el) => (el.closest("[aria-controls],[aria-owns]") ?? el).getAttribute("aria-controls") || el.closest("[aria-owns]")?.getAttribute("aria-owns"));
   const scope = id ? page.locator(`[id="${id}"]`) : page.locator("[role=listbox]").filter({ visible: true }).last();
-  return scope.locator("[role=option]");
+  return scope.locator("[role=option], [role=listitem]");
 }
 
 export function comboOptions(page: Page, rtId: string) {

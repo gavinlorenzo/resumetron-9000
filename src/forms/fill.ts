@@ -1,5 +1,5 @@
 import type { Locator, Page, Request } from "playwright";
-import { comboOptions } from "./extract.ts";
+import { comboOptions, openCombo } from "./extract.ts";
 import type { Stop } from "../ledger.ts";
 import { normalize } from "../util.ts";
 import { matchOption, type Resolution } from "./resolve.ts";
@@ -43,7 +43,9 @@ const DECLINE = /^((decline|reject|refuse|deny)( all| optional| non-essential)*(
 
 /** A cookie banner covers the form and takes the clicks meant for it. Cookies that aren't needed are declined. */
 export async function declineCookies(page: Page): Promise<void> {
-  await page.locator("button, a[role=button]").filter({ visible: true, hasText: DECLINE }).first().click({ timeout: 1500 }).catch(() => {});
+  const decline = page.locator("button, a[role=button]").filter({ visible: true, hasText: DECLINE });
+  const close = page.locator(".onetrust-close-btn-handler").filter({ visible: true }); // OneTrust banners without a decline button take closing as a no
+  await decline.or(close).first().click({ timeout: 1500 }).catch(() => {});
 }
 
 /** Every box or button of an answer that is ticked, with whether it should be on. */
@@ -59,9 +61,21 @@ const isButton = (loc: Locator) => loc.evaluate((e) => e.tagName === "BUTTON", u
 
 async function choose(page: Page, r: Filled): Promise<void> {
   for (const [loc, on] of ticks(page, r)) {
-    if (await isButton(loc)) await loc.click();
+    if (await isButton(loc)) {
+      await loc.click();
+      continue;
+    }
+    const was = await loc.evaluate((e: HTMLInputElement) => ({ id: e.dataset.rtId, name: e.name, at: [...document.getElementsByName(e.name)].indexOf(e) }));
+    const problem = await loc.setChecked(on, { force: true, timeout: 5000 }).then(() => undefined, (e) => e);
     // A box hidden behind a styled card takes no click of its own, but its label does.
-    else await loc.setChecked(on, { force: true, timeout: 10_000 }).catch(() => loc.evaluate((e: HTMLInputElement) => e.labels?.[0]?.click()));
+    if (problem && (await loc.count())) await loc.evaluate((e: HTMLInputElement) => e.labels?.[0]?.click());
+    // Paylocity draws a new box in place of one that is clicked. The new one takes over its number.
+    if (was.name && !(await loc.count())) {
+      await page.evaluate((was) => {
+        const now = document.getElementsByName(was.name)[was.at];
+        if (now) now.dataset.rtId = was.id;
+      }, was);
+    }
   }
 }
 
@@ -103,16 +117,22 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           break;
         case "combobox": {
           const value = String(r.value);
-          await loc.click();
+          await openCombo(page, f.rtId);
+          const typing = (await loc.evaluate((e) => e.tagName)) === "INPUT";
           // Typing filters the menu; a few characters keep option text intact for matching.
-          await loc.pressSequentially(value.replace(/^the\s+/i, "").replace(/,.*$/, "").slice(0, 24), { delay: 15 }).catch(() => {});
+          if (typing) await loc.pressSequentially(value.replace(/^the\s+/i, "").replace(/,.*$/, "").slice(0, 24), { delay: 15 }).catch(() => {});
           await page.waitForTimeout(700);
           // Only an option that matches the answer is ever chosen; never "whatever is first".
           const shown = (await comboOptions(page, f.rtId).allInnerTexts()).map((t) => t.trim()).filter(Boolean);
           const pick = matchOption(value, shown);
           if (!pick || !(await comboOptions(page, f.rtId).pick(pick))) {
             await page.keyboard.press("Escape").catch(() => {});
-            throw new Error("no matching option");
+            // A box that only suggests (a street address) keeps what is typed. One that needs a pick empties itself.
+            if (f.options.length || !typing) throw new Error("no matching option");
+            await loc.fill(value);
+            await loc.press("Tab");
+            await page.waitForTimeout(500);
+            if (!holds(await loc.inputValue(), value)) throw new Error("no matching option");
           }
           break;
         }

@@ -283,3 +283,22 @@ test("a handoff waits while the person passes Workday's security check", async (
   assert.equal(await personPassed(page, 10_000), true);
   await page.close();
 });
+
+test("a box that accepts \"the above\" is read with the text above it", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><input type="file"><section><h2>Acknowledgement</h2><p>I authorize the employer to run a background check on me before I start.</p>
+    <div><input type="checkbox" id="a"><label for="a">I have read and accept the above acknowledgement (required)</label></div></section></form>`);
+  const box = (await extractFields(page)).find((f) => f.kind === "checkbox")!;
+  assert.match(box.label, /above acknowledgement: .*background check/);
+  assert.equal(box.required, true);
+  await page.close();
+});
+
+test("a Paylocity pay answer fills the period, the least and the most", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><input type="file"><select id="info.desiredSalaryType"><option value="">--</option><option>Hourly</option><option>Yearly</option></select>
+    <input id="info.minimumDesiredSalary"><input id="info.maximumDesiredSalary"></form>`);
+  const fields = (await extractFields(page)).filter((f) => f.kind !== "file");
+  assert.deepEqual(fields.map((f) => f.label), ["Desired pay (pay period)", "Desired pay", "Desired pay (up to)"]);
+  await page.close();
+});

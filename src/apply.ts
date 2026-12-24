@@ -8,6 +8,7 @@ import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
 import { declineCookies, fillForm, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
+import { isPaylocityUrl, nextStep, passResumePopup } from "./forms/paylocity.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, openAdvert, personPassed, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
 import { unfinished } from "./guard.ts";
@@ -107,7 +108,7 @@ export class TurnedAway extends Error {
 }
 
 /** Opens a hosted form and reads its fields; null when the page has no application form. */
-async function openForm(ctx: Ctx, page: Page, job: Job) {
+async function openForm(ctx: Ctx, page: Page, job: Job, resumePath?: string) {
   const res = await page.goto(job.applyUrl, { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs }).catch((e) => {
     throw new TurnedAway(job.applyUrl, /timeout/i.test(errorMessage(e)) ? "no answer in time" : "it refused this computer or couldn't be reached");
   });
@@ -115,6 +116,7 @@ async function openForm(ctx: Ctx, page: Page, job: Job) {
   await page.waitForSelector("input, textarea, select", { timeout: 20_000 }).catch(() => {});
   await page.waitForTimeout(1000);
   await declineCookies(page);
+  if (isPaylocityUrl(job.applyUrl) && !(await passResumePopup(page, resumePath))) throw new TurnedAway(job.applyUrl, "the resume upload didn't finish");
   const fields = await extractFields(page);
   return fields.length >= 2 && fields.some((f) => /e-?mail|name/i.test(f.label)) ? fields : null;
 }
@@ -200,32 +202,46 @@ async function workdayForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts:
 }
 
 async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
-  const fields = await openForm(ctx, page, job);
+  // Many sites take a file the moment it is chosen, so a form that isn't being sent gets none.
+  const upload = opts.submit || Boolean(opts.handoff);
+  let fields = await openForm(ctx, page, job, upload ? packet.resumePath : undefined);
   if (!fields) {
     return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}; documents in ${packet.dir}` };
   }
-  if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode);
-  const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, opts.mode));
-  writeFields(ctx, packet, resolutions);
-  const unresolved = resolutions.filter(needsHuman);
-  // Many sites take a file the moment it is chosen, so a form that isn't being sent gets none.
-  const upload = opts.submit || Boolean(opts.handoff);
-  const failed = await fillForm(page, upload ? resolutions : resolutions.filter((r) => r.field.kind !== "file"));
-  if (upload && isBreezyUrl(job.applyUrl)) {
-    // Breezy turns the uploaded resume into guessed history entries: wait for it, delete them,
-    // and put back anything its parser wrote over.
-    const parse = await clearBreezyParse(page);
-    if (!parse.uploaded) {
-      await screenshotForm(page, packet);
-      return { status: "needs_human", detail: `the resume upload didn't finish on Breezy; documents in ${packet.dir}` };
+  const all: Resolution[] = [];
+  // Most forms are one page. Paylocity's has several steps, each read and filled in like a form of its own.
+  for (let step = 1; ; step++) {
+    if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode);
+    const resolutions = await resolveFields(fields, resolveInputs(ctx, job, packet, opts.mode));
+    all.push(...resolutions);
+    writeFields(ctx, packet, all);
+    const out = ruledOut(resolutions);
+    if (out && step > 1 && !opts.insist && !opts.handoff) return out; // the first page was checked before the resume was written
+    const unresolved = resolutions.filter(needsHuman);
+    const failed = await fillForm(page, upload ? resolutions : resolutions.filter((r) => r.field.kind !== "file"));
+    if (upload && isBreezyUrl(job.applyUrl)) {
+      // Breezy turns the uploaded resume into guessed history entries: wait for it, delete them,
+      // and put back anything its parser wrote over.
+      const parse = await clearBreezyParse(page);
+      if (!parse.uploaded) {
+        await screenshotForm(page, packet);
+        return { status: "needs_human", detail: `the resume upload didn't finish on Breezy; documents in ${packet.dir}` };
+      }
+      failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
     }
-    failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
+    writeFields(ctx, packet, all);
+    await screenshotForm(page, packet);
+    if (unresolved.length || failed.length) return { status: "needs_human", detail: needYou(unresolved, failed) };
+    if (!upload || !isPaylocityUrl(job.applyUrl)) break;
+    const next = await nextStep(page);
+    if (!next.moved) {
+      if (next.last) break;
+      await screenshotForm(page, packet);
+      return { status: "needs_human", detail: `step ${step} of the form won't move on${next.wants ? `: ${next.wants}` : ""}` };
+    }
+    fields = await extractFields(page);
   }
-  writeFields(ctx, packet, resolutions);
-  await screenshotForm(page, packet);
-
-  if (unresolved.length || failed.length) return { status: "needs_human", detail: needYou(unresolved, failed) };
-  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${resolutions.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review` };
+  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review` };
 
   ctx.ledger.sending(job.id, packet.dir);
   const sent = await submitForm(page);
