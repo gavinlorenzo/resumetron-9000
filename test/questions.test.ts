@@ -270,10 +270,10 @@ test("an application a person finishes is recorded when the page confirms it", a
   const page = await browser.newPage();
   await page.setContent("<p>Thank you for your interest in Acme</p><form><button>Submit</button></form>");
   await page.evaluate(() => void setTimeout(() => (document.body.innerHTML = "<h1>Application submitted</h1>"), 1500));
-  assert.equal(await sentByPerson(page), true);
+  assert.equal(await sentByPerson(page), "confirmed");
   await page.setContent("<p>Thank you for your interest in Acme</p>");
   setTimeout(() => void page.close(), 2500);
-  assert.equal(await sentByPerson(page), false, "closing the window sends nothing");
+  assert.equal(await sentByPerson(page), "no", "closing the window sends nothing");
 });
 
 test("a handoff waits while the person passes Workday's security check", async () => {
@@ -438,7 +438,7 @@ test("a page partway through a form is not a sent application", async () => {
     await page.waitForTimeout(300);
     await page.evaluate((t) => void (document.body.innerHTML = `<p>${t}</p>`), text);
     setTimeout(() => void page.close(), 2500);
-    assert.equal(await waiting, false, text);
+    assert.equal(await waiting, "no", text);
   }
 });
 
@@ -480,4 +480,16 @@ test("a thank-you that also says it failed is not a confirmation", async () => {
   assert.equal(await says("Thank you for your application. Please confirm your address or your application will not be reviewed."), "unconfirmed");
   assert.equal(await says("Thank you for applying. We are unable to reply to everyone, and we will contact you if we would like to go ahead."), "submitted");
   await page.close();
+});
+
+test("a form a person sent is remembered even when its thanks aren't recognized", async () => {
+  const { sentByPerson } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<p>Apply</p>" }));
+  await page.goto("http://apply.test/");
+  const waiting = sentByPerson(page);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => fetch("/send", { method: "POST", body: "x" }).then(() => void (document.body.innerHTML = "<p>Thanks, Jordan! We've got your details.</p>")));
+  setTimeout(() => void page.close(), 1500);
+  assert.equal(await waiting, "maybe");
 });

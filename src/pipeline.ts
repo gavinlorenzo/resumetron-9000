@@ -383,6 +383,10 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
         continue;
       }
       if (await providerDown(ctx.llm)) throw new Outage(e);
+      if (/^provider (command|returned)/.test(errorMessage(e))) {
+        log(`  the AI stopped answering for a moment (${errorMessage(e)}); this one waits for the next run`);
+        continue;
+      }
       log(`  failed to prepare: ${errorMessage(e)}`);
       ledger.setStatus(p.job.id, "needs_human", { reason: `preparation error: ${errorMessage(e)}` });
       bump("needs_human");
@@ -504,12 +508,16 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
  * also fails means the provider is down, so no job should be judged by that failure.
  */
 async function providerDown(llm: Llm): Promise<boolean> {
-  try {
-    await llm.complete({ purpose: "probe", system: "Reply with the word OK.", messages: [{ role: "user", content: "OK?" }], maxTokens: 2000 });
-    return false;
-  } catch (e) {
-    return !(e instanceof BudgetExceededError);
+  for (const wait of [2000, 8000, 0]) {
+    try {
+      await llm.complete({ purpose: "probe", system: "Reply with the word OK.", messages: [{ role: "user", content: "OK?" }], maxTokens: 2000 });
+      return false;
+    } catch (e) {
+      if (e instanceof BudgetExceededError) return false;
+      await sleep(wait); // it may only be out for a moment
+    }
   }
+  return true;
 }
 
 /** The track of the search that surfaced a job, if it has one. */

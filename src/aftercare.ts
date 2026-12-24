@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { inventedIn } from "./claims.ts";
 import { checkProse } from "./guard.ts";
 import type { Ledger, JobRow } from "./ledger.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
@@ -72,10 +73,11 @@ function guard(text: string, own: string, posting: string): { text: string; remo
 /** Drafts the n-th follow-up for one application into its packet. */
 export async function draftFollowup(llm: Llm | undefined, ledger: Ledger, pool: Pool, row: JobRow, n: number, days: number): Promise<string> {
   const g = groundsFor(pool, row);
-  let draft = {
+  const plain = {
     subject: `Following up: ${row.title} application`,
     body: `Hello,\n\nI applied for the ${row.title} role at ${row.company} ${days} days ago and wanted to follow up. I'm still very interested, and I'd welcome the chance to talk about how I could contribute.\n\nThank you for your time,\n${pool.contact.name}`,
   };
+  let draft = plain;
   if (llm) {
     draft = await completeJson(
       llm,
@@ -93,7 +95,9 @@ export async function draftFollowup(llm: Llm | undefined, ledger: Ledger, pool: 
       `{"subject": "", "body": ""}`,
     );
   }
-  const kept = guard(draft.body, g.own, g.posting);
+  let kept = guard(draft.body, g.own, g.posting);
+  // Nobody reads it before it goes out, so a claim they never made means the plain note goes instead.
+  if (llm && (await inventedIn(llm, new Map([["note", kept.text]]), `${g.own}\nThey applied for this job ${days} days ago and are following up.`)).size) kept = { text: plain.body, removed: [] };
   const path = join(row.packet_dir!, `followup-${n}.txt`);
   const to = emailTarget(row);
   writeFileSync(path, `${to ? `To: ${to.to}\n` : ""}Subject: ${to ? `Re: ${to.subject}` : draft.subject}\n\n${kept.text}\n${kept.removed.length ? `\n# Removed for citing unverified facts:\n${kept.removed.map((r) => `# ${r}`).join("\n")}\n` : ""}`);

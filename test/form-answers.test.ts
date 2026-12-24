@@ -128,3 +128,12 @@ test("an answer about one posting is not a standing answer", async () => {
   const [r] = await resolveFields([{ rtId: "a", kind: "radio", label, required: true, options: ["Yes", "No"] }], formInputs(examplePool(), [{ match: exactMatch(label), answer: "Yes" }], { llm }));
   assert.equal(r.status, "needs_human", "read against this posting, not repeated");
 });
+
+test("only a question about applying to this employer is answered from the record", async () => {
+  const { formInputs, examplePool } = await import("./helpers.ts");
+  const { resolveFields } = await import("../src/forms/resolve.ts");
+  const llm = { complete: async () => ({ text: '{"questions": []}', usage: { input: 1, output: 1, cached: 0 } }) };
+  const ask = async (label: string) => (await resolveFields([{ rtId: "a", kind: "radio", label, required: true, options: ["Yes", "No"] }], formInputs(examplePool(), [], { llm, sentBefore: ["Analyst, on 2026-12-01"] }))).map((r) => (r.status === "fill" ? r.value : r.status))[0];
+  for (const q of ["Have you ever applied for a security clearance before?", "Have you ever applied for unemployment or disability benefits in the past?", "Have you already applied for a work visa or green card?", "Have you previously applied for this position?", "Have you ever applied for a US visa?"]) assert.equal(await ask(q), "needs_human", q);
+  for (const q of ["Have you applied for a job with us before?", "Have you previously applied to Acme?", "Have you ever applied here?", "Have you ever applied for a position at Acme?"]) assert.equal(await ask(q), "Yes", q);
+});

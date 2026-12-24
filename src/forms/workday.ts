@@ -155,6 +155,8 @@ interface EntryOptions {
   allowCreate: boolean;
   /** Waits for Workday's verification email and returns its link, or null. */
   awaitLink?: (since: Date) => Promise<string | null>;
+  /** Called with the password length this employer asks for, so later sign-ins use the same password. */
+  onMinimum?: (min: number) => void;
   /** Called once an account was created, so it can be recorded. */
   onCreated?: (tenant: string) => void;
 }
@@ -246,6 +248,7 @@ async function createAccount(page: Page, o: EntryOptions, tenant: string): Promi
   }
   const min = statedMinimum(await bodyText(page));
   const account = { ...a, password: lengthened(a.password, min) };
+  if (account.password !== a.password) o.onMinimum?.(min);
   await page.locator(SEL.email).first().fill(account.email);
   await page.locator(SEL.password).first().fill(account.password);
   await page.locator(SEL.verifyPassword).first().fill(account.password);

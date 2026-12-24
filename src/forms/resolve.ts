@@ -2,6 +2,7 @@ import { claimList, inventedIn } from "../claims.ts";
 import { z } from "zod";
 import { checkProse } from "../guard.ts";
 import { latestJob } from "../latest.ts";
+import { companyKey } from "../ledger.ts";
 import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
 import type { Job, Pool } from "../schema.ts";
@@ -451,6 +452,10 @@ function payAmounts(fields: FormField[], out: Map<FormField, Resolution>): void 
 }
 
 export const APPLIED_BEFORE = /\b(previously|ever|before|already|in the past)\b[^?]*\bappl(y|ied)\b|\bappl(y|ied)\b[^?]*\b(previously|ever|before|already|in the past)\b/i;
+/** Only "applied to us": never a clearance, a benefit, a visa or one particular position. */
+const appliedToThem = (label: string, company: string) =>
+  /\bappl(y|ied)\b[^?]{0,60}\b(us|here|(this|our) (company|employer|organi[sz]ation|firm|agency))\b/i.test(label.replace(/\bU\.?S\.?A?\b/g, " ")) ||
+  new RegExp(`\\bapplied (to|at|with|for (a |any )?(job|position|role|work|employment) (at|with)) ${escapeRegex(companyKey(company))}\\b`).test(normalize(label));
 const DATED = /\b(month|year|week|day)s?\b|\bwhen\b|\bwhich\b|\bif (so|yes)\b/i;
 
 /** What needs no judgment: files, contact details, and questions you have answered word for word. */
@@ -487,7 +492,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     if (again.status === "fill") return again;
   }
   // The record of what was sent beats an answer saved before it.
-  if (inp.sentBefore?.length && APPLIED_BEFORE.test(label)) return DATED.test(label) || (f.options.length > 0 && !matchOption("Yes", f.options)) ? undefined : settle(f, "Yes", "identity", `applied before: ${inp.sentBefore.join("; ")}`);
+  if (inp.sentBefore?.length && APPLIED_BEFORE.test(label) && appliedToThem(label, inp.job.company)) return DATED.test(label) || (f.options.length > 0 && !matchOption("Yes", f.options)) ? undefined : settle(f, "Yes", "identity", `applied before: ${inp.sentBefore.join("; ")}`);
   if (own && !aboutThisJob(label)) return settle(f, own.answer, "bank", "your answer to this question");
   // "Start date year", "End date month": a date inside an education or work-history entry, not when you can start.
   if (HISTORY_DATE.test(label.trim())) {

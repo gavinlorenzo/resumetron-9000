@@ -10,7 +10,7 @@ import { declineCookies, fillForm, noticeOver, overwritten, pageState, readOutco
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { isPaylocityUrl, nextStep, passResumePopup, stepOf } from "./forms/paylocity.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
-import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, openAdvert, personPassed, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
+import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, lengthened, openAdvert, personPassed, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, workdayTenant, verificationLinkIn } from "./forms/workday.ts";
 import { unfinished } from "./guard.ts";
 import { notAJob } from "./legitimacy.ts";
 import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packets.ts";
@@ -78,6 +78,8 @@ interface FormResult {
   status: "ready" | "needs_human" | "submitted" | "unconfirmed" | "failed" | "rejected" | "skipped";
   detail: string;
   stop?: Stop;
+  /** A person had the form open and something went out, without a confirmation the software knows. */
+  maybeSent?: boolean;
 }
 
 /**
@@ -171,6 +173,17 @@ interface ApplyOptions {
   insist?: boolean;
 }
 
+/** In review mode only answers you could look over go out. Any that are new or changed since are shown first. */
+function notYetSeen(packet: Packet): (all: Resolution[], job: Job) => FormResult | undefined {
+  const say = (label: string, value: string | string[]) => `${label}|${JSON.stringify(value)}`;
+  const shown = new Set(readFields(packet.dir)?.fields.flatMap((f) => (f.status === "fill" ? [say(f.label, f.value)] : [])));
+  return (all, job) => {
+    const labels = [...new Set(all.flatMap((r) => (r.status === "fill" && !["file", "cover"].includes(r.source) && !shown.has(say(r.field.label, r.value)) ? [r.field.label] : [])))];
+    if (!labels.length) return undefined;
+    return { status: "ready", detail: `not sent yet: ${labels.length} answer(s) are new or changed since you could look them over (${labels.slice(0, 5).map((l) => l.slice(0, 60)).join("; ")}). See them with \`resumetron show ${job.id.slice(0, 8)}\`, then run the same command again to send it` };
+  };
+}
+
 /** Opens the application form, fills it, and submits only when told to. */
 export async function processForm(ctx: Ctx, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
   const word = opts.insist || opts.handoff ? undefined : asksForAWord(job.description);
@@ -197,7 +210,8 @@ async function complete(ctx: Ctx, job: Job, packet: Packet, opts: ApplyOptions):
 /** Leaves the filled-in form to the person, and notices when they send it. */
 async function handOver(ctx: Ctx, page: Page, packet: Packet, filled: FormResult): Promise<FormResult> {
   ctx.log(filled.status === "ready" ? "  Filled in. Look it over and press Submit in the browser window." : `  ${filled.detail}\n  Finish the rest in the browser window and press Submit.`);
-  if (!(await sentByPerson(page))) return { status: "needs_human", detail: "opened for you to finish; no confirmation was seen" };
+  const sent = await sentByPerson(page);
+  if (sent !== "confirmed") return { status: "needs_human", detail: "opened for you to finish; no confirmation was seen", ...(sent === "maybe" ? { maybeSent: true } : {}) };
   await keepProof(page, packet, { outcome: "submitted", detail: "" });
   return { status: "submitted", detail: "sent by you" };
 }
@@ -221,7 +235,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
     return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}; documents in ${packet.dir}` };
   }
   const all: Resolution[] = [];
-  const shown = new Set(readFields(packet.dir)?.fields.map((f) => f.label)); // what you could look over before approving
+  const unseen = notYetSeen(packet);
   // Most forms are one page. Paylocity's has several steps, each read and filled in like a form of its own.
   for (let step = 1; ; step++) {
     if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode);
@@ -292,10 +306,8 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
   }
   const steps = isPaylocityUrl(job.applyUrl);
   if (!upload && steps) return { status: "ready", detail: `${(await stepOf(page)).toLowerCase() || "the first step"} is filled in. When you approve it, the other steps are filled in and shown to you before anything is sent` };
-  const unseen = all.filter((r) => r.status === "fill" && !shown.has(r.field.label));
-  if (opts.submit && steps && ctx.cfg.submit === "review" && unseen.length) {
-    return { status: "ready", detail: `not sent yet. Every step is filled in now; look over the ${unseen.length} new answer(s) with \`resumetron show ${job.id.slice(0, 8)}\`, then run the same command again to send it` };
-  }
+  const toShow = opts.submit && ctx.cfg.submit === "review" ? unseen(all, job) : undefined;
+  if (toShow) return toShow;
   const letterLeft = packet.coverPath && coverRequested(job) && !all.some((r) => isCoverField(r.field) && r.status === "fill");
   const letter = letterLeft ? `; the posting asks for a cover letter and this form has no place for one, so it goes separately: ${packet.coverPath}` : "";
   if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review${letter}` };
@@ -317,12 +329,14 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
   const w = ctx.cfg.workday;
   const password = process.env[w.passwordEnv];
   const email = w.email ?? ctx.pool.contact.email;
-  const account = access.signIn && password && email ? { email, password } : undefined;
+  const tenant = workdayTenant(job.applyUrl);
+  const account = access.signIn && password && email ? { email, password: lengthened(password, Number(ctx.ledger.meta(`workdayMinimum:${tenant}`) ?? 0)) } : undefined;
   const handoff = ` (\`resumetron apply ${job.id.slice(0, 8)} --handoff\` to do it in a browser)`;
   const entry = await enterWorkday(page, {
     account,
     allowCreate: access.create || w.createAccounts,
     awaitLink: ctx.mailbox ? workdayLinkReader(ctx.mailbox, w.verifyWaitSeconds) : undefined,
+    onMinimum: (min) => ctx.ledger.setMeta(`workdayMinimum:${tenant}`, String(min)),
     onCreated: (tenant) => ctx.ledger.note("workday", `created a Workday account on ${tenant} for ${account?.email}`),
   });
   const say = (s: string) => (password ? redact(s, password) : s);
@@ -334,6 +348,7 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
   }
   ctx.log(`  workday: ${say(entry.detail)}`);
 
+  const unseen = notYetSeen(packet);
   const all: Resolution[] = [];
   const answered: { label: string; value: string }[] = [];
   let resumeAttached = false;
@@ -393,6 +408,9 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
     return { status: "needs_human", detail: `Workday's Review page doesn't show what was answered for: ${omitted.map((o) => `${o.label} ("${o.value}")`).join("; ")}; check it before submitting${handoff}` };
   }
   if (how === "walk") return { status: "ready", detail: `filled ${pages} Workday pages; it's at Review for you to submit` };
+
+  const toShow = ctx.cfg.submit === "review" ? unseen(all, job) : undefined;
+  if (toShow) return toShow;
 
   const before = await pageState(page);
   ctx.ledger.sending(job.id, packet.dir);

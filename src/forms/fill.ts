@@ -391,8 +391,7 @@ export async function submitForm(page: Page): Promise<Sent> {
   const home = new URL(before.url).hostname;
   let sent = false;
   const watch = (r: Request) => {
-    // Some employers' forms post to another company's server, so anything that isn't a tracker may be the application.
-    if (["POST", "PUT"].includes(r.method()) && ["document", "fetch", "xhr"].includes(r.resourceType()) && (new URL(r.url()).hostname === home || !TRACKERS.test(new URL(r.url()).hostname))) sent = true;
+    if (mayCarryForm(r, home)) sent = true;
   };
   page.on("request", watch);
   try {
@@ -411,14 +410,23 @@ export async function submitForm(page: Page): Promise<Sent> {
   }
 }
 
-/** Waits while a person finishes a form themselves. True once the page confirms it was sent, false when they close the window. */
-export async function sentByPerson(page: Page): Promise<boolean> {
+/** Whether a request may carry the application: some employers' forms post to another company's server, so anything but a tracker counts. */
+const mayCarryForm = (r: Request, home: string) => {
+  const host = new URL(r.url()).hostname;
+  return ["POST", "PUT"].includes(r.method()) && ["document", "fetch", "xhr"].includes(r.resourceType()) && (host === home || !TRACKERS.test(host));
+};
+
+/** Waits while a person finishes a form themselves, until the page confirms it or they close the window. "maybe": something went out, and nothing confirmed it. */
+export async function sentByPerson(page: Page): Promise<"confirmed" | "maybe" | "no"> {
   const before = await pageState(page);
+  const home = URL.canParse(before.url) ? new URL(before.url).hostname : "";
+  let sent = false;
+  page.on("request", (r) => void (mayCarryForm(r, home) && (sent = true)));
   while (!page.isClosed()) {
     await page.waitForTimeout(1000).catch(() => {});
-    if (await confirms(page, before)) return true;
+    if (await confirms(page, before)) return "confirmed";
   }
-  return false;
+  return sent ? "maybe" : "no";
 }
 
 /** A posting may thank you for your interest before anything is sent, so only words that are new count. */

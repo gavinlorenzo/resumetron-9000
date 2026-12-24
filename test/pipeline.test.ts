@@ -545,3 +545,24 @@ test("a corrected answer replaces the old one on an application already waiting"
   assert.ok(answers.every((f) => f?.status === "fill" && f.value === "Yes"), JSON.stringify(answers));
   ledger.close();
 });
+
+test("in review mode, an answer that changed since you looked is shown before anything is sent", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "review" });
+  const { processForm } = await import("../src/apply.ts");
+  const { packetIn, readFields, writeFieldsFile } = await import("../src/packets.ts");
+  await run(ctx);
+  const row = ledger.byStatus("ready")[0];
+  const before = board.submissions.length;
+  const file = readFields(row.packet_dir!)!;
+  const looked = file.fields.findIndex((f) => f.status === "fill" && f.source !== "identity" && f.source !== "file" && f.source !== "cover" && typeof f.value === "string");
+  assert.ok(looked >= 0);
+  writeFieldsFile(row.packet_dir!, { ...file, key: "older", fields: file.fields.map((f, i) => (i === looked && f.status === "fill" ? { ...f, value: "something else" } : f)) });
+  const send = () => processForm(ctx, ledger.job(row), packetIn(row.packet_dir!, ctx.pool.contact.name)!, { submit: true, mode: "tailored", insist: true });
+  const first = await send();
+  assert.equal(first.status, "ready");
+  assert.match(first.detail, /not sent yet/);
+  assert.equal(board.submissions.length, before);
+  assert.equal((await send()).status, "submitted", "the same command sends it once it has been shown");
+  assert.equal(board.submissions.length, before + 1);
+  ledger.close();
+});

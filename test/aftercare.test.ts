@@ -66,8 +66,10 @@ test("follow-ups come on a cadence, at most twice, and stop once there's a real 
 test("a drafted follow-up can't claim what the application didn't", async () => {
   const { root, ledger } = fresh();
   sent(root, ledger, "e", 10);
+  const invented: { id: string; sentence: string; claim: string }[] = [];
   const llm: Llm = {
-    async complete() {
+    async complete(req) {
+      if (req.purpose === "claims") return { text: JSON.stringify({ invented }), usage: { input: 1, output: 1, cached: 0 } };
       return {
         text: JSON.stringify({
           subject: "Following up",
@@ -82,6 +84,10 @@ test("a drafted follow-up can't claim what the application didn't", async () => 
   assert.match(text, /8 peer cities/);
   assert.doesNotMatch(text.split("# Removed")[0], /council members' budgets/, "the posting's 5 council members can't become the candidate's");
   assert.match(text, /# Removed for citing unverified facts/);
+  invented.push({ id: "note", sentence: "I researched zoning policy in 8 peer cities.", claim: "made up" });
+  const plain = readFileSync(await draftFollowup(llm, ledger, examplePool(), ledger.get("e")!, 1, 10), "utf8");
+  assert.doesNotMatch(plain, /zoning/, "a claim only the second reader sees sends the plain note instead");
+  assert.match(plain, /I applied for the .* role/);
 });
 
 test("LinkedIn's export is read past its notes, and matched by company", () => {

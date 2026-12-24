@@ -83,7 +83,7 @@ export async function addCoverLetter(ctx: Ctx, job: Job, packet: Packet, mode: C
     // A doubtful sentence is cut. Too little left, or one that couldn't be found, and your own template goes instead.
     const unsound = letter.invented.length > 0 || letter.paragraphs.join(" ").split(/\s+/).length < 60;
     if (unsound) paragraphs = undefined;
-    if (letter.problems.length) ctx.log(`  cover letter ${unsound ? "replaced with your template" : "still generic after revision"}: ${letter.problems.join("; ")}`);
+    if (letter.problems.length) ctx.log(`  cover letter ${unsound ? "replaced with your template" : "kept, after these were found"}: ${letter.problems.join("; ")}`);
   }
   if (coverMode !== "off" && !paragraphs && existsSync(ctx.ws.coverTemplate)) {
     paragraphs = templateCoverLetter(readFileSync(ctx.ws.coverTemplate, "utf8"), job, pool);

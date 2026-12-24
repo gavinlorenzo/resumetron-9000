@@ -96,7 +96,7 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
     });
   }
 
-  const clearance = find(cls, CLEARANCE);
+  const clearance = find(cls.filter((c) => !/:$/.test(c)), CLEARANCE); // "Security Clearance:" is a heading
   if (clearance && !/\b(not required|no clearance)\b/i.test(clearance)) {
     const obtainable = OR_OBTAIN.test(clearance) || (OBTAIN.test(clearance) && !ACTIVE.test(clearance.replace(/\bactive\b(?=[^.]{0,30}\bobtain)/i, "")));
     const has = el.clearance;
