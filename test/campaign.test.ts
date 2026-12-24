@@ -311,7 +311,7 @@ test("Himalayas is asked for the employer's link before any web search, once per
   const page = (n: number) => `https://himalayas.app/companies/org-${n}/jobs/analyst-${n}`;
   const jobs = [1, 2, 3, 4, 5].map((n) => mk(n, { url: page(n), applyUrl: page(n) }));
   ledger.addJobs(jobs, "q:1");
-  for (const j of jobs) ledger.setStatus(j.id, "matched", { screened: true, fit: 80 });
+  for (const [i, j] of jobs.entries()) ledger.setStatus(j.id, "matched", { screened: true, fit: 80 - i });
   const asked: string[] = [];
   const searched: string[] = [];
   let limit = false;

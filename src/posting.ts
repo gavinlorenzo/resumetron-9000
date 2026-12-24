@@ -141,6 +141,10 @@ export function cleanPosting(input: string, opts: { html?: boolean } = {}): Clea
 export const asksForAWord = (description: string): string | undefined =>
   description.match(/[^.!?\n]*\b(include|mention|use|write|add|put|type|start|begin|quote)\b[^.!?\n]{0,40}\b(the (word|phrase)(?! process)|code ?word|secret word|password(?=[^.!?\n]{0,60}\b(cover letter|application|subject|e-?mail|resume)\b))\b[^.!?\n]*/i)?.[0].trim();
 
+/** "Please do not call or email our team about your application": nobody there is written to. */
+export const asksNoContact = (description: string): string | undefined =>
+  description.match(/[^.!?\n]*(\b(refrain from|do not|don['’]t|not to|avoid)\b[^.!?\n]{0,60}\b(contact|reach|call|e-?mail|phone|messag|writ)\w*\b[^.!?\n]{0,90}\b(application|applying|role|position|job|status|employees?|staff|hiring|recruiters?|team|office|us|directly)\b|\bno (phone )?(calls|e-?mails|inquiries)\b[^.!?\n]{0,30}\bplease\b)[^.!?\n]*/i)?.[0].trim();
+
 /** "Please include a resume and a one-page writing sample": something to send along that Resumetron doesn't have. */
 export const asksForDocument = (description: string): string | undefined =>
   description.split(/(?<=[.!?])\s+|\n+/).find((s) =>

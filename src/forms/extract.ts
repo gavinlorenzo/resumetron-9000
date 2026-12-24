@@ -281,6 +281,13 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const whose = block && /^(start|end|from|to)( date)? (month|year)\b/i.test(clean(raw)) ? (block === "education" ? "School: " : "Past job: ") : "";
       out.push({ rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: block });
     }
+    // "If yes, please explain" can stand under two questions, and each belongs to the one above it.
+    const DETAIL = /^(if (yes|so|no|not|other|applicable)\b|(please )?(explain|specify|describe|elaborate|provide details)\b)/i;
+    const labels = out.map((f) => f.label);
+    for (const [i, f] of out.entries()) {
+      const above = labels.slice(0, i).filter((l) => !DETAIL.test(l)).pop();
+      if (above && DETAIL.test(f.label) && labels.indexOf(f.label) !== labels.lastIndexOf(f.label)) f.label = `${above} ${f.label}`;
+    }
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {
       // A group without a title of its own is read with its options run onto the end.

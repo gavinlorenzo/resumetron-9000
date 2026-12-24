@@ -12,6 +12,7 @@ import { type JobRow, type Ledger, SENT, companyKey, employerForm } from "./ledg
 import { type Llm, type Meter, completeJson, createLlm } from "./llm/index.ts";
 import { hiringSystem } from "./lookup.ts";
 import { knownAt } from "./network.ts";
+import { asksNoContact } from "./posting.ts";
 import { type Packet, packetDir, packetIn } from "./packets.ts";
 
 import type { Job, Pool } from "./schema.ts";
@@ -195,7 +196,9 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
       // With a real posting to apply on, an email shows interest and the application is still to be made.
       const posted = employerForm(job) || research.channels.some((c) => hiringSystem(c.url) !== "employer site");
       const left = Math.min(cfg.outreach.maxPerJob, cfg.outreach.maxPerDay - ledger.outreachToday());
-      const people = recipients(research.contacts.filter((c): c is Reachable => Boolean(c.email))).filter((c) => !ledger.wroteTo(c.email) && emailTarget(row)?.to.toLowerCase() !== c.email).slice(0, Math.max(0, left));
+      const refused = asksNoContact(job.description);
+      if (refused) log(`  ${row.company} | ${row.title}: wrote to nobody, because the posting says "${refused.slice(0, 160)}"`);
+      const people = refused ? [] : recipients(research.contacts.filter((c): c is Reachable => Boolean(c.email))).filter((c) => !ledger.wroteTo(c.email) && emailTarget(row)?.to.toLowerCase() !== c.email).slice(0, Math.max(0, left));
       // Only an address for hiring takes applications: a note to anyone else introduces them, and the job stays open.
       const purpose = !byEmail ? "applied" : !posted && people[0] && HIRING_MAILBOX.test(people[0].email.split("@")[0]) ? "application" : "interest";
       const packet = packetIn(dir, ctx.pool.contact.name) ?? (people.length ? await ctx.prepare(job) : undefined);
@@ -354,7 +357,7 @@ export async function followUp(ctx: Omit<OutreachCtx, "prepare" | "researcher" |
   for (const due of dueFollowups(ledger, cfg.followup)) {
     if (sent >= cfg.outreach.maxPerDay) break;
     const threads = threadsOf(ledger, due.row);
-    if (!threads.length || ledger.hasReplyInThread(due.row.id)) continue;
+    if (!threads.length || ledger.hasReplyInThread(due.row.id) || asksNoContact(ledger.job(due.row).description)) continue;
     try {
       const path = await draftFollowup(ctx.llm, ledger, pool, due.row, due.n, due.days);
       await sendFollowup(mailbox, ledger, due.row, path, threads);

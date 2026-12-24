@@ -22,7 +22,7 @@ export type Resolution = { field: FormField } & (
 );
 
 /** The answers.yaml pattern for one exact question, as saved when you answer it. */
-export const exactMatch = (label: string) => `^${escapeRegex(label.slice(0, 300))}`;
+export const exactMatch = (label: string) => `^${escapeRegex(label)}`;
 
 /** A field as decided on an earlier pass over the same form. */
 type Known = { label: string; kind: FormField["kind"]; options?: string[] } & ({ status: "fill"; value: string | string[]; source: AnswerSource; because?: string } | { status: "skip" | "needs_human" | "draft"; reason: string });
@@ -343,7 +343,7 @@ const missing = (field: FormField, reason: string): Resolution => {
 };
 
 /** The label without the parts that change from one employer's form to the next. */
-export const questionKey = (label: string) => normalize(label).slice(0, 160);
+export const questionKey = (label: string) => normalize(label);
 
 /** A form's cover letter upload or text box. */
 export const isCoverField = (f: Pick<FormField, "kind" | "label">) =>
