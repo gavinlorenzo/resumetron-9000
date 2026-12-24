@@ -72,10 +72,13 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
 }
 
 /** What applying at all says about them. It's the tool's wording, not theirs, so it never settles a personal question alone. */
+const COMPLETE = "Their background lists every job, license, certification and work tool they have. One that isn't there is one they don't have.";
 const ASSUMED = [
   "They are applying because they want this job, and they are willing to do the everyday work its posting describes.",
-  "Their background lists every job, license, certification and work tool they have. One that isn't there is one they don't have.",
+  COMPLETE,
 ];
+/** Whether they have worked somewhere, or in some field: a resume answers that, so a "No" can rest on its being complete. */
+const pastJob = (label: string) => /\b(worked|employed|former employee|work experience)\b/i.test(label) && !/relative|family|friend|spouse|relat|know|felon|convict|crimin|authori[sz]|visa|sponsor|eligib|citizen|terminat|fired|dismiss|disciplin|resign|asked to leave|remote|currently/i.test(label);
 
 const Verdicts = z.object({
   questions: z.array(
@@ -152,7 +155,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const cited = [...(r.basis ?? "").matchAll(/\bS(\d+)\b/g)].map((m) => said[Number(m[1]) - 1]);
     const quote = normalize(collapse(r.basis ?? ""));
     const quoted = !cited.length && quote.length >= 6 && ` ${normalize(background)} `.includes(` ${quote} `);
-    if (cited.some((s) => !s) || (!cited.length && !quoted) || (personal(f.label) && (quoted || cited.every((s) => ASSUMED.includes(s))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
+    if (cited.some((s) => !s) || (!cited.length && !quoted) || (personal(f.label) && (quoted || (cited.every((s) => ASSUMED.includes(s)) && !(pastJob(f.label) && cited.includes(COMPLETE) && /^(no\b|0$|none\b|never\b)/i.test(values[0])))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
     const from = cited.length ? "bank" : "llm";
     const rulesOut = r.rulesOut ? { rulesOut: true } : {};
     const because = cited.length ? cited.join(" ") : r.basis!;

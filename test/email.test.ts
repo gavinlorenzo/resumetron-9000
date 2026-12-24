@@ -129,12 +129,16 @@ test("an invitation is found however the employer signs it", async () => {
     mail(3, "hr@nlc.org", "Hello from the hiring team"),
     mail(4, "pat@staffing.example", "Interview invitation"),
     mail(5, "alerts@indeed.com", "Interview tips for you"),
-    mail(6, "friend@gmail.com", "Lunch?"),
+    mail(6, "friend@gmail.com", "What's your availability this weekend?"),
+    mail(9, "clinic@health.example", "Next steps after your blood test"),
+    mail(10, "no-reply@gusto.com", "Your pay stub is ready"),
     mail(7, "me@gmail.com", "Interview request: Clerk at Acme Robotics"),
     mail(8, "no-reply@greenhouse.io", "Security code for your application to Acme Robotics"),
   ]);
   const llm = { complete: async () => ({ text: `{"kind":"interview"}`, usage: { input: 1, output: 1, cached: 0 } }) };
-  const r = await syncInbox(box, ledger, { llm, limit: 50, log: () => {}, self: "me@gmail.com" });
-  assert.deepEqual(r.replies.map((x) => x.jobId), ["j1", "j2", "j3", undefined], "one that names no job still reaches the person");
-  assert.deepEqual(box.bodiesFetched, [1, 2, 3, 4]);
+  const notes: string[] = [];
+  const r = await syncInbox(box, ledger, { llm, limit: 50, log: (l) => notes.push(l), self: "me@gmail.com" });
+  assert.deepEqual(r.replies.map((x) => x.jobId), ["j1", "j2", "j3"]);
+  assert.match(notes.join(), /check your inbox: "Interview invitation" from pat@staffing/);
+  assert.deepEqual(box.bodiesFetched, [1, 2, 3], "nothing private is opened");
 });

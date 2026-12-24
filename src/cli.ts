@@ -48,6 +48,12 @@ const program = new Command()
 
 const ws = (): Workspace => workspaceAt(program.opts().home);
 
+const BEFORE_SETUP = new Set(["init", "skill", "import", "doctor"]);
+program.hook("preAction", (_, command) => {
+  const name = command.parent === program ? command.name() : command.parent!.name();
+  if (!BEFORE_SETUP.has(name) && !existsSync(ws().config)) throw new Error(`there is no job search in ${ws().root} yet. Start with: resumetron init <your resume>`);
+});
+
 const meterFor = (cfg: Config, ledger: Ledger) => meter(cfg.quota.maxTokensPerRun, (p, u) => ledger.recordUsage(p, u));
 
 function llmFor(w: Workspace, ledger: Ledger) {
@@ -686,7 +692,12 @@ program
           for (const q of questions) {
             const a = (await rl.question(`${q.label}${q.options.length ? `\n  [${q.options.join(" / ")}]` : ""}\n  (${q.jobs.slice(0, 3).map((j) => j.company).join(", ")}${q.jobs.length > 3 ? ` and ${q.jobs.length - 3} more` : ""})\n> `)).trim();
             if (/^q(uit)?$/i.test(a)) break;
-            if (a) answerQuestion(w, ledger, q, a);
+            if (!a) continue;
+            try {
+              answerQuestion(w, ledger, q, a);
+            } catch (e) {
+              log(`  Not saved: ${errorMessage(e)}`);
+            }
           }
         } finally {
           rl.close();

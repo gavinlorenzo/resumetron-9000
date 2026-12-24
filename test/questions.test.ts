@@ -141,6 +141,7 @@ test("an answer about one employer never answers for another", async () => {
   assert.equal(await releaseAnswered(ledger, { pool: examplePool(), bank: { answers: [{ match: "worked for this employer before", answer: "Only Target" }] } }, llm), 1);
   assert.equal(asked.length, 2);
   assert.equal(ledger.get("j1")!.status, "needs_human");
+  assert.throws(() => answerQuestion(ws, ledger, openQuestions(ledger)[0], "Maybe"), /isn't one of the form's choices/);
   answerQuestion(ws, ledger, openQuestions(ledger)[0], "No");
   assert.equal(readFields(dirs[1])!.fields[0].status, "fill");
   assert.equal(loadAnswers(ws).answers.length, 0, "and it isn't saved for every employer");
@@ -319,12 +320,16 @@ test("what the tool assumes about an applicant never settles a personal question
   const { SENSITIVE } = await import("../src/forms/resolve.ts");
   const me = { pool: examplePool(), bank: { answers: [{ match: "background check", answer: "Yes" }] } };
   const at = (re: RegExp) => `S${statements(me).findIndex((s) => re.test(s)) + 1}`;
-  const ask = async (label: string, basis: string) => {
-    const llm = { complete: async () => ({ text: JSON.stringify({ questions: [{ id: "Q1", verdict: "answer", answer: "Yes", basis }] }), usage: { input: 1, output: 1, cached: 0 } }) };
+  const ask = async (label: string, basis: string, answer = "Yes") => {
+    const llm = { complete: async () => ({ text: JSON.stringify({ questions: [{ id: "Q1", verdict: "answer", answer, basis }] }), usage: { input: 1, output: 1, cached: 0 } }) };
     return (await judge(llm, [{ label, kind: "radio", options: ["Yes", "No"] }], me, "Acme", (l) => SENSITIVE.test(l)))[0].verdict;
   };
   const willing = at(/everyday work/);
   assert.equal(await ask("Are you willing to relocate?", willing), "ask");
   assert.equal(await ask("Do you agree to a background check?", at(/background check/)), "answer");
   assert.equal(await ask("Are you comfortable answering phones?", willing), "answer");
+  const complete = at(/lists every job/);
+  assert.equal(await ask("Have you previously worked in e-learning?", complete, "No"), "answer");
+  assert.equal(await ask("Have you previously worked in e-learning?", complete), "ask");
+  assert.equal(await ask("Have you ever been convicted of a felony?", complete, "No"), "ask");
 });

@@ -18,17 +18,26 @@ const TOO_SENIOR: [years: number, title: RegExp][] = [
   [2, /\b(manager|sr|senior|staff|lead|architect|iii|iv)\b/i],
 ];
 /** Early-career jobs with a senior word in the title: "Case Manager", "Staff Assistant", "Lead Generation Rep". */
-const NOT_SENIOR = /\b((account|case|community|social media|office|content|assistant|shift) manager|staff (assistant|accountant|associate|writer|nurse|support)|(shift|team) lead|lead gen(eration)?)\b/gi;
-export const tooSenior = (title: string, years: number | null) => years !== null && TOO_SENIOR.some(([most, re]) => years <= most && re.test(title.replace(NOT_SENIOR, "")));
+const NOT_SENIOR = /\b((account|case|community|social media|office|content|assistant|shift) manager|staff (assistant|accountant|associate|writer|nurse|support)|(shift|team) lead|lead gen(eration)?|(executive|administrative|personal) assistant\b.*|assistant to\b.*|senior (services?|cent(er|re)s?|living|care|citizens?|housing|communit(y|ies)|home|adults?|nutrition|activities))\b/gi;
+/** Whether a title asks for more years than they have. Their own target roles never do. */
+export const tooSenior = (title: string, goal: Goal) =>
+  goal.eligibility.yearsExperience !== null &&
+  TOO_SENIOR.some(([most, re]) => goal.eligibility.yearsExperience! <= most && re.test(title.replace(NOT_SENIOR, ""))) &&
+  !goal.targetRoles.some((t) => phraseIn(t, title));
+
+/** The excluded word a title contains. "Senior" leaves "Senior Center Aide" alone: there it says who is served. */
+export function excludedWord(title: string, goal: Goal): string | undefined {
+  const spelled = title.replace(/\bsr\b\.?/i, "Senior").replace(/\bjr\b\.?/i, "Junior");
+  return goal.titleExclude.find((t) => [title, spelled].some((x) => phraseIn(t, normalize(t) === "senior" ? x.replace(NOT_SENIOR, "") : x)));
+}
 
 /** Hard rules that need no model. Returns the reason a job is out, or null. */
 export function hardFilter(job: Job, goal: Goal, cfg: Config, home: Home = {}): string | null {
   const place = placeProblem(job, goal, home);
   if (place) return place;
   if (goal.blockedCompanies.some((c) => normalize(c) === normalize(job.company))) return "blocked company";
-  const title = job.title.replace(/\bsr\b\.?/i, "Senior").replace(/\bjr\b\.?/i, "Junior");
-  const ex = goal.titleExclude.find((t) => phraseIn(t, title) || phraseIn(t, job.title));
-  if (!ex && !goal.targetRoles.some((t) => phraseIn(t, job.title)) && tooSenior(job.title, goal.eligibility.yearsExperience)) return "its title asks for more years than you have";
+  const ex = excludedWord(job.title, goal);
+  if (!ex && tooSenior(job.title, goal)) return "its title asks for more years than you have";
   if (ex) return `title contains "${ex}"`;
   if (goal.dealbreakers.some((d) => /unpaid|volunteer/i.test(d)) && /\bunpaid\b|^volunteer\b(?! ?(\w+ )?(coordinat|manage|program|service|engage|director|specialist|recruit|relation))|\bvolunteer\)?$/i.test(job.title.trim())) return "unpaid, going by its title";
   if (goal.titleInclude.length && !goal.titleInclude.some((t) => phraseIn(t, job.title))) return "title matches no include term";
@@ -169,7 +178,7 @@ export async function screenJobs(
         "goals (how well the role matches what they said they want). The software combines the factors into a fit score. " +
         "List up to 4 gaps (requirements they lack, in the posting's terms) and up to 3 strengths. " +
         "A dealbreaker is anything the seeker listed as one, or a hard requirement they clearly lack (a license, clearance, or years of experience far beyond theirs). " +
-        "Check each posting against every limit the seeker set: pay, days and hours, full-time or part-time, place, kinds of work they won't do. When the posting breaks one, give the limit and the posting's exact words in \"conflict\"; the software rejects the job. Hourly pay times 2,080 is a year of full-time work. A posting that doesn't say isn't a conflict. Set \"wrongPlace\" to true when the job can only be done from a country or place that isn't theirs. " +
+        "Check each posting against every limit the seeker set: pay, days and hours, full-time or part-time, place, kinds of work they won't do. When the posting breaks one, give the limit and the posting's exact words in \"conflict\"; the software rejects the job. Hourly pay times 2,080 is a year of full-time work. A posting that doesn't say isn't a conflict, and neither is a range that includes what they want (10 to 40 hours). Set \"wrongPlace\" to true when the job can only be done from a country or place that isn't theirs. " +
         (goal.breadth === "broad"
           ? "This seeker is casting a wide net: they want to apply anywhere they meet roughly half the requirements and could plausibly learn the rest. Rate a credible stretch around 0.5, higher as the fit tightens, and below 0.5 when they'd be screened out on sight. "
           : "") +

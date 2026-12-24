@@ -30,7 +30,7 @@ export async function passResumePopup(page: Page, resumePath?: string): Promise<
   return !(await popup.isVisible());
 }
 
-const stepOf = async (page: Page) => (await page.locator("body").innerText().catch(() => "")).match(/\bStep (\d+) of (\d+)/)?.[0] ?? "";
+export const stepOf = async (page: Page) => (await page.locator("body").innerText().catch(() => "")).match(/\bStep (\d+) of (\d+)/)?.[0] ?? "";
 
 /** Goes to the next step. "last" when this step has none; otherwise false with what the page still wants when it won't move. */
 export async function nextStep(page: Page): Promise<{ moved: true } | { moved: false; last: boolean; wants: string }> {

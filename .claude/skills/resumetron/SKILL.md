@@ -46,6 +46,7 @@ Then ask, in one more message, for what almost every form asks:
 - When can you start, and what pay should I ask for? Some forms take only a number, so save one with its period ("$18 an hour").
 - If you are a student: which month and year did you start, when do you expect to graduate, and what year are you in? For summer internships, where will you be living, and between which dates can you work full time?
 - Which hours can you work? Evenings, weekends, holidays, on call?
+- Have you applied to any employers yourself in the past year, or worked anywhere that isn't on your resume?
 - What is your LinkedIn address? It's fine if you don't have one.
 - Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
 - Most forms make you accept a privacy notice or terms before you can apply. Should I accept those for you, or stop and show you each one?
@@ -115,7 +116,6 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - For jobs on your feet: can you stand for a full shift and lift about 25 or 50 pounds?
 - For remote jobs: do you have a quiet place to work and a good internet connection? Have you worked remotely before?
 - Have you had any jobs that aren't on your resume? Do you have friends or relatives at any employer we might apply to?
-- Have you applied to any employers yourself in the past year? Which ones?
 - For your latest job: what is its street address with ZIP code and county, which months did you start and leave, and why did you leave?
 - Are you bound by a non-compete or a similar agreement? Do you hold any licenses that aren't on your resume? Do you use AI tools such as ChatGPT in your work?
 

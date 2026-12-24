@@ -7,10 +7,10 @@ import { checkGates } from "../src/gates.ts";
 import { postingSignals, payTransparencyPlace } from "../src/legitimacy.ts";
 import { CLOSED_TEXT } from "../src/liveness.ts";
 import { Ledger } from "../src/ledger.ts";
-import { excerpt, fitFrom, tooSenior } from "../src/match.ts";
+import { excerpt, excludedWord, fitFrom, tooSenior } from "../src/match.ts";
 import { sameEmployer } from "../src/sources.ts";
 import { coverRequested } from "../src/posting.ts";
-import { Eligibility, type Job } from "../src/schema.ts";
+import { Eligibility, Goal, type Job } from "../src/schema.ts";
 import type { Resolution } from "../src/forms/resolve.ts";
 import { canonicalUrl } from "../src/util.ts";
 
@@ -546,9 +546,12 @@ test("a posting that accepts the lower degree, or a student, turns nobody away",
   assert.equal(checkGates(posting("Must be a U.S. citizen or authorized to work in the U.S."), el({ usCitizen: false })).reject, null);
 });
 
-test("early-career titles with a senior word in them are kept", () => {
-  for (const title of ["Case Manager", "Staff Assistant", "Assistant Account Manager", "Lead Generation Rep"]) assert.equal(tooSenior(title, 1), false, title);
-  for (const title of ["Product Manager", "Staff Engineer", "Lead Analyst", "Senior Account Manager"]) assert.equal(tooSenior(title, 1), true, title);
+test("early-career titles with a senior word in them are kept, and so are target roles", () => {
+  const goal = Goal.parse({ targetRoles: ["Program Manager"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } });
+  for (const title of ["Case Manager", "Staff Assistant", "Assistant Account Manager", "Lead Generation Rep", "Program Manager", "Assistant to the Director", "Senior Services Coordinator", "Executive Assistant to the CEO and Vice President"]) assert.equal(tooSenior(title, goal), false, title);
+  for (const title of ["Product Manager", "Staff Engineer", "Lead Analyst", "Senior Account Manager", "Assistant Director"]) assert.equal(tooSenior(title, goal), true, title);
+  assert.equal(excludedWord("Senior Center Activities Aide", goal), undefined);
+  assert.equal(excludedWord("Sr. Analyst", goal), "Senior");
 });
 
 test("a guessed board has to carry the employer's own name", () => {
@@ -569,6 +572,7 @@ test("ordinary wording is never mistaken for a requirement or a scam", () => {
   for (const text of [
     "Bilingual or sign language beneficial.",
     "Must have a bachelor's degree or 4 years of related experience.",
+    "Fluent in English or French.",
     "Our team has at least 20 years of combined experience.",
     "Requires 4+ years of experience.\nAn associate's degree with at least 1 year of experience is also accepted.",
   ]) assert.equal(checkGates(posting(text), junior).reject, null, text);

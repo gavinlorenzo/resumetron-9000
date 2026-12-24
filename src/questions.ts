@@ -12,6 +12,7 @@ import { type Workspace, loadAnswers, writeYaml } from "./workspace.ts";
 export interface OpenQuestion {
   id: string;
   label: string;
+  kind: FieldRecord["kind"];
   options: string[];
   why: string;
   /** Applications waiting on it. */
@@ -24,7 +25,7 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
     for (const f of (row.packet_dir && readFields(row.packet_dir)?.fields) || []) {
       if (f.status !== "needs_human" || f.kind === "file" || AI_CHECK.test(f.label)) continue;
       const key = questionOf(f, row.company);
-      const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, options: f.options ?? [], why: f.reason, jobs: [] };
+      const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, kind: f.kind, options: f.options ?? [], why: f.reason, jobs: [] };
       q.jobs.push({ id: row.id, company: row.company, title: row.title });
       out.set(key, q);
     }
@@ -37,6 +38,9 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
  * An answer about the employer itself ("Have you worked here before?") stays with that employer.
  */
 export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, answer: string, onlyJob?: string): void {
+  if (settle({ rtId: "", label: q.label, kind: q.kind, required: true, options: q.options }, answer, "saved").status !== "fill") {
+    throw new Error(`"${answer}" isn't one of the form's choices for "${q.label}": ${q.options.join(" / ")}`);
+  }
   if (!onlyJob && ABOUT_EMPLOYER.test(q.label)) {
     for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
     return;

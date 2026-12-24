@@ -1,4 +1,4 @@
-import { relevance, tooSenior } from "./match.ts";
+import { excludedWord, relevance, tooSenior } from "./match.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -48,6 +48,8 @@ export type TitlePicker = (openings: Opening[]) => Promise<Opening[]>;
 /** Titles read together, and how many such lists at once. */
 const TITLES = 300;
 const READERS = 5;
+/** Reading stops at this many good titles for each opening wanted now; the rest are read when they are needed. */
+const ENOUGH = 4;
 
 export class Directory {
   private cache?: Cache;
@@ -68,18 +70,20 @@ export class Directory {
     const read = new Set(cache.read);
     const all = this.left > 0 ? cache.openings.filter((o) => !read.has(shortHash(o[3]))) : [];
     let picked = cache.wanted ?? [];
-    if (all.length) {
+    const enough = () => picked.length >= limit * ENOUGH;
+    if (all.length && !enough()) {
       const near = new Map(all.map((o) => [o, relevance({ title: o[1], description: "" }, this.opts.goal.targetRoles, [])]));
       const unread = all.sort((a, b) => near.get(b)! - near.get(a)! || b[4].localeCompare(a[4])).slice(0, this.left);
-      this.left -= unread.length;
       const lists = Array.from({ length: Math.ceil(unread.length / TITLES) }, (_, i) => unread.slice(i * TITLES, (i + 1) * TITLES));
       let failed: unknown;
       let found = 0;
+      let seen = 0;
       const reader = async () => {
-        for (let list = lists.shift(); list && !failed; list = lists.shift()) {
+        for (let list = lists.shift(); list && !failed && !(seen && enough()); list = lists.shift()) {
           try {
             const good = await pick(list);
             found += good.length;
+            seen += list.length;
             picked = picked.concat(good);
             cache.read.push(...list.map((o) => shortHash(o[3])));
           } catch (e) {
@@ -88,7 +92,8 @@ export class Directory {
         }
       };
       await Promise.all(Array.from({ length: READERS }, reader));
-      this.opts.log(`  read ${unread.length.toLocaleString("en-US")} new job titles${all.length > unread.length ? `, the closest to your goals of ${all.length.toLocaleString("en-US")}` : ""}: ${found} worth a closer look${failed ? ` (stopped early: ${errorMessage(failed)})` : ""}`);
+      this.left -= seen;
+      this.opts.log(`  read ${seen.toLocaleString("en-US")} new job titles${all.length > seen ? `, the closest to your goals of ${all.length.toLocaleString("en-US")}` : ""}: ${found} worth a closer look${failed ? ` (stopped early: ${errorMessage(failed)})` : ""}`);
       picked.sort((a, b) => b[4].localeCompare(a[4]));
     }
     const page = picked.filter((o) => !skip(o[3])).slice(0, limit);
@@ -120,7 +125,7 @@ export class Directory {
   private async load(): Promise<Cache> {
     if (this.cache) return this.cache;
     const { goal, home, log } = this.opts;
-    const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, goal.eligibility.yearsExperience, home.country, home.state, this.opts.workday]));
+    const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, goal.eligibility.yearsExperience, home.country, home.state, this.opts.workday, goal.targetRoles]));
     const aim = shortHash(JSON.stringify(goal.targetRoles));
     let old: Cache | undefined;
     if (existsSync(this.path)) {
@@ -159,7 +164,7 @@ export class Directory {
     const chunks: string[] = JSON.parse((await get("jobs_manifest.json")).toString("utf8")).chunks;
     const oldest = new Date(Date.now() - maxAgeDays * 86_400_000).toISOString();
     const excluded = goal.titleExclude.length ? new RegExp(`(^| )(${goal.titleExclude.map((t) => normalize(t)).filter(Boolean).join("|").replace(/\+/g, "\\+")})( |$)`) : null;
-    const years = goal.eligibility.yearsExperience;
+    let senior = 0;
     const out: { opening: Opening; clones: Set<string>; account: Set<string> }[] = [];
     // Lead-generation accounts clone one "remote" job across dozens of cities. Employers list a remote job by state.
     const cities = new Map<string, Set<string>>();
@@ -177,9 +182,13 @@ export class Directory {
             account.add(location);
           }
           const remote = j.remote === true || /\bremote\b/i.test(`${location} ${j.title}`);
-          if (excluded?.test(normalize(j.title)) || tooSenior(j.title, years)) continue;
+          if (excluded?.test(normalize(j.title)) && excludedWord(j.title, goal)) continue;
           if (placeProblem({ location, title: j.title, remote }, goal, home)) {
             if (mine && !remote && !goal.remoteOnly && statesIn(location).includes(mine)) elsewhere++;
+            continue;
+          }
+          if (tooSenior(j.title, goal)) {
+            senior++;
             continue;
           }
           if (j.ats === "Workday" && !workday) {
@@ -191,6 +200,7 @@ export class Directory {
       }
     };
     await Promise.all(Array.from({ length: 6 }, worker));
+    if (senior) this.opts.log(`  left out ${senior.toLocaleString("en-US")} job titles that ask for more than ${goal.eligibility.yearsExperience} year(s) of experience, such as managers and directors. A role named in targetRoles is always kept.`);
     const openings = out.filter((o) => o.clones.size < CLONED && o.account.size < CLONING_ACCOUNT).map((o) => o.opening);
     return { openings, onWorkday, elsewhere };
   }

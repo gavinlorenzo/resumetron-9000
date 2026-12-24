@@ -8,7 +8,7 @@ import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
 import { declineCookies, fillForm, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
-import { isPaylocityUrl, nextStep, passResumePopup } from "./forms/paylocity.ts";
+import { isPaylocityUrl, nextStep, passResumePopup, stepOf } from "./forms/paylocity.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, openAdvert, personPassed, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, verificationLinkIn } from "./forms/workday.ts";
 import { unfinished } from "./guard.ts";
@@ -209,6 +209,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
     return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}; documents in ${packet.dir}` };
   }
   const all: Resolution[] = [];
+  const shown = new Set(readFields(packet.dir)?.fields.map((f) => f.label)); // what you could look over before approving
   // Most forms are one page. Paylocity's has several steps, each read and filled in like a form of its own.
   for (let step = 1; ; step++) {
     if (!packet.coverPath && fields.some((f) => f.required && isCoverField(f))) packet = await addCoverLetter(ctx, job, packet, opts.mode);
@@ -240,6 +241,12 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
       return { status: "needs_human", detail: `step ${step} of the form won't move on${next.wants ? `: ${next.wants}` : ""}` };
     }
     fields = await extractFields(page);
+  }
+  const steps = isPaylocityUrl(job.applyUrl);
+  if (!upload && steps) return { status: "ready", detail: `${(await stepOf(page)).toLowerCase() || "the first step"} is filled in. When you approve it, the other steps are filled in and shown to you before anything is sent` };
+  const unseen = all.filter((r) => r.status === "fill" && !shown.has(r.field.label));
+  if (opts.submit && steps && ctx.cfg.submit === "review" && unseen.length) {
+    return { status: "ready", detail: `not sent yet. Every step is filled in now; look over the ${unseen.length} new answer(s) with \`resumetron show ${job.id.slice(0, 8)}\`, then run the same command again to send it` };
   }
   if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review` };
 
