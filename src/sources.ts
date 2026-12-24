@@ -9,6 +9,7 @@ import { companyKey, sameJob } from "./ledger.ts";
 import type { Meter } from "./llm/index.ts";
 import { isPaylocityUrl } from "./forms/paylocity.ts";
 import { createLookup } from "./lookup.ts";
+import { salaryRange, yearly } from "./pay.ts";
 import { errorMessage, HttpError, canonicalUrl, decodeEntities, fetchJson, htmlToText, politeFetch, shortHash } from "./util.ts";
 
 // Job sources are official public APIs only. LinkedIn and Indeed are deliberately absent:
@@ -70,14 +71,6 @@ const greenhouseJob = (token: string, j: any, name?: string): Job =>
 async function greenhouse(token: string, name?: string): Promise<Job[]> {
   const data = await fetchJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs?content=true`);
   return (data.jobs ?? []).map((j: any) => greenhouseJob(token, j, name));
-}
-
-const PER_YEAR: [RegExp, number][] = [[/hour/i, 2080], [/day|daily/i, 260], [/bi-?week|fortnight/i, 26], [/week/i, 52], [/semi-?month|bi-?month/i, 24], [/month/i, 12], [/year|annual/i, 1]];
-
-/** Pay as a full-time year of it, or undefined when the posting doesn't say what period it covers. */
-export function yearly(amount: unknown, period?: string): number | undefined {
-  const times = PER_YEAR.find(([re]) => re.test(period ?? ""))?.[1];
-  return times && Number(amount) > 0 ? Math.round(Number(amount) * times) : undefined;
 }
 
 /** The employment type, which some boards keep apart from the text: "FullTime" reads "Employment type: Full time". */
@@ -169,16 +162,6 @@ export async function readPosting(url: string): Promise<{ description: string; t
   const description = htmlToText(html);
   if (description.length < 600) throw new Error(`couldn't read a job posting at ${url}${res.ok ? "" : ` (HTTP ${res.status})`}. Save the posting's text in a .txt file and use that instead`);
   return { description, title: decodeEntities(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? "").trim() || undefined };
-}
-
-/** "$207K - $285K" or "$95,000 – $120,000" -> annual USD bounds. Anything else is left unknown. */
-export function salaryRange(summary?: string): { salaryMin?: number; salaryMax?: number } {
-  const m = summary?.match(/\$\s?([\d.,]+)\s?([kK])?\s*(?:-|–|to)\s*\$?\s?([\d.,]+)\s?([kK])?/);
-  if (!m) return {};
-  const n = (v: string, k?: string) => Number(v.replace(/,/g, "")) * (k ? 1000 : 1);
-  const lo = n(m[1], m[2] ?? m[4]);
-  const hi = n(m[3], m[4]);
-  return lo >= 10_000 && hi >= lo ? { salaryMin: lo, salaryMax: hi } : {};
 }
 
 // The boards below list jobs whose forms Resumetron doesn't fill on its own yet: packets are

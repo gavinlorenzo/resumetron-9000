@@ -74,6 +74,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
 /** What applying at all says about them. It's the tool's wording, not theirs, so it never settles a personal question alone. */
 const COMPLETE = "Their background lists every job, license, certification and work tool they have. One that isn't there is one they don't have.";
 const ASSUMED = [
+  "They found this job in the employer's own online job listings (its careers page or job board), unless something else they said names another way.",
   "They are applying because they want this job, and they are willing to do the everyday work its posting describes.",
   COMPLETE,
 ];

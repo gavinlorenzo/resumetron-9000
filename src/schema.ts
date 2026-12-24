@@ -187,6 +187,8 @@ export const AnswerEntry = z.object({
   match: z.string(), // what the answer is about; `^...` is one exact question
   answer: z.string(),
   note: z.string().optional(),
+  /** For an answer about a past job: the latest job when it was given. The answer is left out once there is a newer one. */
+  latestJob: z.string().optional(),
 });
 export const AnswerBank = z.object({ answers: z.array(AnswerEntry).default([]) });
 export type AnswerBank = z.infer<typeof AnswerBank>;

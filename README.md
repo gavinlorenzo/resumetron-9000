@@ -74,7 +74,7 @@ The index is downloaded once a day, and the openings in places you could work ar
 
 When a good match has no form the tool can fill in, it looks for the employer's own posting, follows the employer's website to its application form, and then looks for a published address to send the application to. If it finds neither, the job is listed under "Good matches" in `resumetron queue`, with links and contacts. Outside of tech, expect to finish more of the good matches yourself than it can send, because many employers use hiring systems it can't fill in, such as iCIMS and Taleo. SmartRecruiters forms are left to you because they block automated browsers, and Resumetron doesn't try to get around that.
 
-**What it turns down for free.** Code rejects postings that are closed, too old, in the wrong place, or that clearly require a license, clearance, degree or language you've said you don't have. It rejects postings that ask you to pay or deposit a check. It also ignores a Manatal or Breezy page unless the employer's own website links to it, because fake employers use those pages.
+**What it turns down for free.** Code rejects postings that are closed, too old, in the wrong place, or that clearly require a clearance, degree or language you've said you don't have. The model checks licenses and the other requirements. It rejects postings that ask you to pay or deposit a check. It also ignores a Manatal or Breezy page unless the employer's own website links to it, because fake employers use those pages.
 
 **What the model judges.** It rates requirements, experience, education, field and your goals, and code combines the ratings into a fit score. Screening stops once about three days of applications are waiting, so you don't pay to judge jobs that would expire.
 

@@ -1,6 +1,7 @@
 import { claimList, inventedIn } from "../claims.ts";
 import { z } from "zod";
 import { checkProse } from "../guard.ts";
+import { latestJob } from "../latest.ts";
 import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
 import type { Job, Pool } from "../schema.ts";
@@ -77,10 +78,10 @@ const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["(link to |url (of|to|for) )?github( profile)?( url| link| address| page)?", linkTo(/github/i)],
   ["(online )?portfolio( or website| website)?( url| link)?|(personal )?(website|site)( or portfolio)?( url| link)?|other (website|link)s?( url)?", (p) => p.contact.links.find((l) => !/linkedin/i.test(l))],
   // The most recent role (pools list newest first) and school.
-  ["(current|most recent)( or (previous|most recent|last))? (job )?title|(current|current or previous) job title", (p) => latest(p, true)?.title],
-  ["(current or (previous|most recent|last)|most recent|previous) (employer|company)( name)?", (p) => latest(p, true)?.org],
-  ["(who is )?(your )?current or previous employer", (p) => latest(p, true)?.org],
-  ["current (employer|company)( name)?", (p) => latest(p, false)?.org],
+  ["(current|most recent)( or (previous|most recent|last))? (job )?title|(current|current or previous) job title", (p) => latestJob(p)?.title],
+  ["(current or (previous|most recent|last)|most recent|previous) (employer|company)( name)?", (p) => latestJob(p)?.org],
+  ["(who is )?(your )?current or previous employer", (p) => latestJob(p)?.org],
+  ["current (employer|company)( name)?", (p) => latestJob(p, true)?.org],
   ["(school|university|college)( name| attended)?|name of (school|university|college)", (p) => school(p)?.school],
   // The degree you're studying for answers a plain "Degree" field; what you've attained answers the rest.
   ["degree", (p) => degreeLevel(school(p)?.degree)],
@@ -104,25 +105,9 @@ function fieldFor(label: string): ((p: Pool) => string | undefined) | undefined 
   return WHOLE.find(([re]) => re.test(name))?.[1];
 }
 
-/**
- * Your most recent role and its organization. With `orPast` false it counts only a role you're
- * still in ("Present"), so "current company" is never answered with a job you've left.
- */
-function latest(p: Pool, orPast: boolean): { org: string; title: string } | undefined {
-  for (const s of p.sections) {
-    if (s.type !== "experience") continue;
-    const e = s.entries[0];
-    const r = e?.roles[0];
-    if (!e || !r) continue;
-    if (!orPast && !/present|current|now/i.test(r.dates)) return undefined;
-    return { org: e.org, title: r.title };
-  }
-  return undefined;
-}
-
 /** A question as the model reads it. "Your latest job: Position" names the job, so every box about it describes the same one. */
 const asked = (f: FormField, p: Pool): FormField => {
-  const job = f.history && latest(p, true);
+  const job = f.history && latestJob(p);
   return job ? { ...f, label: f.label.replace(/^Your latest job:/, `Your latest job (${job.title} at ${job.org}):`) } : f;
 };
 

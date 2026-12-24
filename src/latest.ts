@@ -1,0 +1,37 @@
+import type { Pool } from "./schema.ts";
+
+/** Clubs, volunteering and projects are listed like jobs, but a form that asks for an employer doesn't mean them. */
+const NOT_A_JOB = /volunteer|leadership|activit|extracurricular|club|project|community|service|campus|affiliation|membership/i;
+const A_JOB = /\b(work|employment|professional|jobs?|career|intern(ship)?s?)\b/i;
+
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+/** When a role ended, as a number to sort by. "Present" comes last of all; a year alone counts as its December. */
+function ended(dates: string): number {
+  if (/present|current|now|ongoing/i.test(dates)) return Infinity;
+  const end = dates.split(/\s*[-–—]\s*|\s+to\s+/).pop() ?? "";
+  const year = Number(end.match(/\b(19|20)\d{2}\b/)?.[0] ?? 0);
+  const month = MONTHS.indexOf(end.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i)?.[1].toLowerCase() ?? "dec");
+  return year * 12 + month;
+}
+
+/**
+ * The most recent job and its employer, by the dates in the pool. With `stillThere` it counts only
+ * a role that hasn't ended, so "current company" is never answered with a job they've left.
+ */
+export function latestJob(p: Pool, stillThere = false): { org: string; title: string } | undefined {
+  const roles = p.sections.flatMap((s) =>
+    s.type === "experience" && (A_JOB.test(s.heading) || !NOT_A_JOB.test(`${s.heading} ${s.key}`))
+      ? s.entries.flatMap((e) => e.roles.map((r) => ({ org: e.org, title: r.title, ended: ended(r.dates) })))
+      : [],
+  );
+  const last = roles.reduce<(typeof roles)[number] | undefined>((a, b) => (a && a.ended >= b.ended ? a : b), undefined);
+  return last && (!stillThere || last.ended === Infinity) ? { org: last.org, title: last.title } : undefined;
+}
+
+/** A question about one past job ("Your latest job: Reason for Leaving"). Its answer holds only until they have a newer job. */
+export const ABOUT_A_JOB = /^(your latest job|job \d+):|\breason for leaving\b|\b(current|previous|latest|last|most recent) (supervisor|manager)\b/i;
+
+export function jobName(p: Pool): string | undefined {
+  const j = latestJob(p);
+  return j && `${j.title} at ${j.org}`;
+}

@@ -4,7 +4,8 @@ import type { Llm } from "./llm/index.ts";
 import type { JobRow, Ledger } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
 import { shortHash } from "./util.ts";
-import { type Workspace, loadAnswers, writeYaml } from "./workspace.ts";
+import { ABOUT_A_JOB, jobName } from "./latest.ts";
+import { type Workspace, loadAnswers, loadPool, writeYaml } from "./workspace.ts";
 
 // Forms keep asking the same few things. Every question that is holding applications back is
 // listed once, most common first; one answer releases every application that was waiting on it.
@@ -48,7 +49,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
   if (!onlyJob) {
     const bank = loadAnswers(ws);
     const match = exactMatch(q.label);
-    bank.answers = [...bank.answers.filter((a) => a.match !== match), { match, answer }];
+    bank.answers = [...bank.answers.filter((a) => a.match !== match), { match, answer, ...(ABOUT_A_JOB.test(q.label) ? { latestJob: jobName(loadPool(ws)) } : {}) }];
     writeYaml(ws.answers, bank);
     return;
   }

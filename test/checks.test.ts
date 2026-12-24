@@ -31,6 +31,8 @@ test("gates reject only on a clear conflict, and quote the posting", () => {
   assert.equal(checkGates(noSponsor, el({ needsSponsorship: true })).reject?.gate, "sponsorship");
   assert.match(checkGates(noSponsor, el({ needsSponsorship: true })).reject!.quote, /unable to sponsor/);
   assert.equal(checkGates(noSponsor, el({ needsSponsorship: false })).reject, null);
+  assert.equal(checkGates(posting("We do not accept sponsorship from tobacco companies."), el({ needsSponsorship: true })).reject, null);
+  assert.equal(checkGates(posting("At least five years of experience is required."), el({ yearsExperience: 1 })).reject?.gate, "years");
   assert.equal(checkGates(noSponsor, el()).unknown[0].gate, "sponsorship", "unknown eligibility is noted, not rejected");
 
   const citizen = posting("Applicants must be a U.S. citizen due to contract requirements.");
@@ -280,10 +282,14 @@ test("sentences from real postings: no false alarms, real tricks still caught", 
 });
 
 test("pay ranges from Ashby, DC is not Washington State, and agent-building jobs aren't injections", async () => {
-  const { salaryRange } = await import("../src/sources.ts");
+  const { salaryRange, statedPay } = await import("../src/pay.ts");
   assert.deepEqual(salaryRange("$207K - $285K"), { salaryMin: 207_000, salaryMax: 285_000 });
   assert.deepEqual(salaryRange("$95,000 – $120,000 • Offers Equity"), { salaryMin: 95_000, salaryMax: 120_000 });
   assert.deepEqual(salaryRange("€60K - €80K"), {});
+  assert.equal(salaryRange("$18 - $22 an hour").salaryMax, 45_760);
+  assert.equal(statedPay("Great team.\nSalary: $40,000 a year"), 40_000);
+  assert.equal(statedPay("Pay: $19 per hour"), 39_520);
+  for (const open of ["Base salary $40,000 plus commission", "Pay starting at $19 an hour", "We manage a $40,000 budget", "Pay: $500 per week", "No figure here"]) assert.equal(statedPay(open), undefined, open);
   assert.equal(payTransparencyPlace("Washington, DC"), "district of columbia");
   assert.equal(payTransparencyPlace("Seattle, WA"), "washington");
   const { cleanPosting, hasAiInstructions } = await import("../src/posting.ts");
@@ -305,11 +311,9 @@ test("answers your pool states outright: latest employer and title, school, degr
     [f("Who is your current or previous employer?"), f("What is your current or previous job title?"), f("Current company"), f("Degree", "combobox", ["Associate's Degree", "Bachelor's Degree", "Master's Degree"])],
     formInputs(pool, []),
   );
-  const exp = pool.sections.find((s) => s.type === "experience") as any;
-  assert.equal(valueOf(res[0]), exp.entries[0].org);
-  assert.equal(valueOf(res[1]), exp.entries[0].roles[0].title);
-  const current = /present|current|now/i.test(exp.entries[0].roles[0].dates);
-  assert.equal(res[2].status === "fill", current, "current company only if your latest role is ongoing");
+  assert.equal(valueOf(res[0]), "City of Springfield, Office of the Mayor");
+  assert.equal(valueOf(res[1]), "Policy Intern");
+  assert.notEqual(res[2].status, "fill", "the internship has ended, so there is no current company");
   assert.equal(res[3].status, "fill");
 });
 
@@ -530,7 +534,7 @@ test("a box holds the answer only when it shows the same thing", async () => {
 });
 
 test("hourly pay is compared as a year of it, and towns without a state are taken as local", async () => {
-  const { yearly } = await import("../src/sources.ts");
+  const { yearly } = await import("../src/pay.ts");
   assert.equal(yearly(31, "per-hour-wage"), 64480);
   assert.equal(yearly(5000, "per-month-salary"), 60000);
   assert.equal(yearly(70000, "per-year-salary"), 70000);
@@ -554,7 +558,7 @@ test("a posting that accepts the lower degree, or a student, turns nobody away",
 
 test("early-career titles with a senior word in them are kept, and so are target roles", () => {
   const goal = Goal.parse({ targetRoles: ["Program Manager"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } });
-  for (const title of ["Case Manager", "Staff Assistant", "Project Manager I", "Project Manager I (Remote)", "Junior Product Manager", "Assistant Account Manager", "Lead Generation Rep", "Program Manager", "Assistant to the Director", "Senior Services Coordinator", "Executive Assistant to the CEO and Vice President"]) assert.equal(tooSenior(title, goal), false, title);
+  for (const title of ["Case Manager", "Staff Assistant", "Principal's Secretary", "Medical Staff Coordinator", "Office of the Director - Program Assistant", "Project Manager I", "Project Manager I (Remote)", "Junior Product Manager", "Assistant Account Manager", "Lead Generation Rep", "Program Manager", "Assistant to the Director", "Senior Services Coordinator", "Executive Assistant to the CEO and Vice President"]) assert.equal(tooSenior(title, goal), false, title);
   for (const title of ["Product Manager", "Staff Engineer", "Lead Analyst", "Senior Account Manager", "Assistant Director"]) assert.equal(tooSenior(title, goal), true, title);
   assert.equal(excludedWord("Senior Center Activities Aide", goal), undefined);
   assert.equal(excludedWord("Sr. Analyst", goal), "Senior");
@@ -580,6 +584,7 @@ test("ordinary wording is never mistaken for a requirement or a scam", () => {
     "Must have a bachelor's degree or 4 years of related experience.",
     "Fluent in English or French.",
     "Our team has at least 20 years of combined experience.",
+    "Bachelor's degree required, or an equivalent combination of education and experience.",
     "A Master's degree or 2 years of experience is required.",
     "Minimum 3 years experience, or a master's degree.",
     "With more than 25 years of experience in the industry, Acme needs a coordinator who must love people.",
@@ -633,4 +638,29 @@ test("reading a resume leaves out invented skills and numbers, and points out a 
   const got = await importPool(llm, [{ name: "resume.txt", text }]);
   assert.deepEqual(got.doubtful, ["Senior Policy Director"]);
   assert.deepEqual(got.dropped.map((d) => d.split(" [")[0]), ["GPA: 3.9", "Python"]);
+});
+
+test("the latest job goes by its dates and is never a club, and an answer about it lapses with a newer job", async () => {
+  const { latestJob } = await import("../src/latest.ts");
+  const { examplePool } = await import("./helpers.ts");
+  const { answerQuestion } = await import("../src/questions.ts");
+  const { loadAnswers, workspaceAt, writeYaml } = await import("../src/workspace.ts");
+  const pool = examplePool();
+  assert.equal(latestJob(pool)!.title, "Policy Intern");
+  assert.equal(latestJob(pool, true), undefined, "none of them is current");
+  const work = pool.sections.find((s) => s.heading === "Work Experience")!;
+  if (work.type !== "experience") throw new Error("the example pool lists jobs");
+  work.entries.reverse();
+  assert.equal(latestJob(pool)!.title, "Policy Intern", "whatever order they are listed in");
+
+  const root = mkdtempSync(join(tmpdir(), "rt-latest-"));
+  dirs.push(root);
+  const ws = workspaceAt(root);
+  writeYaml(ws.pool, pool);
+  const q = { id: "x", label: "Your latest job: Reason for Leaving", kind: "text" as const, options: [], why: "", jobs: [] };
+  answerQuestion(ws, undefined as never, q, "The internship ended");
+  assert.equal(loadAnswers(ws).answers.length, 1);
+  work.entries.push({ ...work.entries[0], id: "new", org: "Prairie Legal Clinic", roles: [{ ...work.entries[0].roles[0], id: "new-r", title: "Clerk", dates: "2025 - Present" }] });
+  writeYaml(ws.pool, pool);
+  assert.equal(loadAnswers(ws).answers.length, 0);
 });

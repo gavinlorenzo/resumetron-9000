@@ -18,9 +18,14 @@ interface GateResult {
   unknown: GateHit[];
 }
 
+const NUMBERS = "one two three four five six seven eight nine ten".split(" ");
+/** "Five years" and "five (5) years" are read as "5 years". */
+const YEARS_IN_WORDS = new RegExp(String.raw`\b(${NUMBERS.join("|")})(?:\s*\(\d+\))?(?=\s*(?:\+|plus|or more)?\s*years?\b)`, "gi");
+
 /** Clauses of the posting: sentence parts split at "but", "however", and semicolons, so a negation in one doesn't cancel another. */
 function clauses(text: string): string[] {
   return text
+    .replace(YEARS_IN_WORDS, (_, word: string) => String(NUMBERS.indexOf(word.toLowerCase()) + 1))
     .split(/(?<=[A-Za-z0-9]{2}[.!?])\s+|\n+/)
     .flatMap((s) => s.split(/;|\s+but\s+|\s+however,?\s+/i))
     .map((s) => s.trim())
@@ -66,7 +71,7 @@ const DEGREE: [RegExp, number][] = [
 /** "Currently enrolled in a Bachelor's program" is met by a student, not by a graduate. */
 const STUDYING = /\b(enrolled|enrollment|pursuing|working (on|toward)|student|undergraduates?|sophomore|junior|senior year|in progress|expected graduation|progress toward)\b/i;
 const DEGREE_LEVEL: Record<NonNullable<Eligibility["degree"]>, number> = { none: 0, associate: 1, bachelor: 2, master: 3, doctorate: 4 };
-const EQUIVALENT = /\b(or equivalent|equivalent (work |professional )?experience|or (related|relevant) experience|in lieu of)\b/i;
+const EQUIVALENT = /\b((or|an) equivalent|equivalent combination|equivalent (work |professional )?experience|or (related|relevant) experience|in lieu of)\b/i;
 const LANGUAGES = "spanish french german mandarin chinese cantonese japanese korean portuguese italian arabic russian hindi urdu vietnamese tagalog polish dutch hebrew farsi persian turkish greek swahili haitian creole somali ukrainian bengali punjabi gujarati tamil telugu amharic asl".split(" ").concat("american sign language", "sign language");
 const LANG_REQ = new RegExp(
   String.raw`\b(fluen(t|cy)|proficien(t|cy)|bilingual|native|business-level|conversational|written and (spoken|verbal))\b[^.]{0,40}\b(${LANGUAGES.join("|")})\b|\b(${LANGUAGES.join("|")})\b[^.]{0,30}\b(fluen(t|cy)|proficien(t|cy)|required|is a must)\b`,
@@ -78,7 +83,7 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
   const cls = clauses(job.description);
   const hits: { hit: GateHit; conflict: boolean | null }[] = [];
 
-  const noSponsor = find(cls, NO_SPONSOR, { neg: false, soft: false });
+  const noSponsor = find(cls.filter((c) => !/\bsponsorships? (from|by|of)\b|\bsponsor (events?|teams?|programs?)\b/i.test(c)), NO_SPONSOR, { neg: false, soft: false });
   if (noSponsor) hits.push({ hit: { gate: "sponsorship", quote: noSponsor, detail: "the employer won't sponsor a visa" }, conflict: el.needsSponsorship });
 
   const citizen = find(cls.filter((c) => !OR_AUTHORIZED.test(c)), CITIZEN);

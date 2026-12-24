@@ -17,6 +17,7 @@ import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packet
 import { addCoverLetter } from "./prepare.ts";
 import type { Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
+import { coverRequested } from "./posting.ts";
 import { isBambooUrl, isBreezyUrl } from "./sources.ts";
 import { errorMessage, sleep } from "./util.ts";
 
@@ -292,13 +293,15 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
   if (opts.submit && steps && ctx.cfg.submit === "review" && unseen.length) {
     return { status: "ready", detail: `not sent yet. Every step is filled in now; look over the ${unseen.length} new answer(s) with \`resumetron show ${job.id.slice(0, 8)}\`, then run the same command again to send it` };
   }
-  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review` };
+  const letterLeft = packet.coverPath && coverRequested(job) && !all.some((r) => isCoverField(r.field) && r.status === "fill");
+  const letter = letterLeft ? `; the posting asks for a cover letter and this form has no place for one, so it goes separately: ${packet.coverPath}` : "";
+  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review${letter}` };
 
   ctx.ledger.sending(job.id, packet.dir);
   const sent = await submitForm(page);
   await keepProof(page, packet, sent);
   if (sent.outcome === "blocked") return { status: "needs_human", detail: sent.detail, stop: sent.stop };
-  return { status: sent.outcome, detail: sent.detail, stop: sent.stop };
+  return { status: sent.outcome, detail: sent.detail + letter, stop: sent.stop };
 }
 
 /**

@@ -2,6 +2,7 @@ import type { Config } from "./config.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { z } from "zod";
 import type { Opening } from "./directory.ts";
+import { statedPay } from "./pay.ts";
 import { type Home, placeProblem } from "./places.ts";
 import type { Goal, Job, Standard } from "./schema.ts";
 import { escapeRegex, normalize } from "./util.ts";
@@ -18,7 +19,7 @@ const TOO_SENIOR: [years: number, title: RegExp][] = [
   [2, /\b(manager|sr|senior|staff|lead|architect|iii|iv)\b/i],
 ];
 /** Early-career jobs with a senior word in the title: "Case Manager", "Staff Assistant", "Lead Generation Rep". */
-const NOT_SENIOR = /\b((account|case|community|social media|office|content|assistant|shift) manager|staff (assistant|accountant|associate|writer|nurse|support)|(shift|team) lead|lead gen(eration)?|(executive|administrative|personal) assistant\b.*|assistant to\b.*|senior (services?|cent(er|re)s?|living|care|citizens?|housing|communit(y|ies)|home|adults?|nutrition|activities))\b/gi;
+const NOT_SENIOR = /\b(principal'?s (secretary|assistant)|medical staff \w+|office of the \w+|(account|case|community|social media|office|content|assistant|shift) manager|staff (assistant|accountant|associate|writer|nurse|support)|(shift|team) lead|lead gen(eration)?|(executive|administrative|personal) assistant\b.*|assistant to\b.*|senior (services?|cent(er|re)s?|living|care|citizens?|housing|communit(y|ies)|home|adults?|nutrition|activities))\b/gi;
 /** "Project Manager I", "Junior Project Manager": the title itself says it is a first step. */
 const FIRST_STEP = /\b(junior|jr|entry[- ]level|trainee|intern|apprentice)\b|\b(i|1)$/i;
 /** Whether a title asks for more years than they have. Their own target roles never do. */
@@ -44,7 +45,8 @@ export function hardFilter(job: Job, goal: Goal, cfg: Config, home: Home = {}): 
   if (ex) return `title contains "${ex}"`;
   if (goal.dealbreakers.some((d) => /unpaid|volunteer/i.test(d)) && /\bunpaid\b|^volunteer\b(?! ?(\w+ )?(coordinat|manage|program|service|engage|director|specialist|recruit|relation))|\bvolunteer\)?$/i.test(job.title.trim())) return "unpaid, going by its title";
   if (goal.titleInclude.length && !goal.titleInclude.some((t) => phraseIn(t, job.title))) return "title matches no include term";
-  if (goal.minSalary && job.salaryMax && job.salaryMax < goal.minSalary) return `pays up to ${job.salaryMax}`;
+  const most = job.salaryMax ?? statedPay(job.description);
+  if (goal.minSalary && most && most < goal.minSalary) return `pays up to $${Math.round(most).toLocaleString("en-US")} a year`;
   return tooOld(job, cfg);
 }
 
