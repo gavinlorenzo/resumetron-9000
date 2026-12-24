@@ -17,7 +17,7 @@ import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packet
 import { addCoverLetter } from "./prepare.ts";
 import type { Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
-import { asksForAWord, coverRequested } from "./posting.ts";
+import { asksForAWord, asksForDocument, coverRequested } from "./posting.ts";
 import { isBambooUrl, isBreezyUrl } from "./sources.ts";
 import { errorMessage } from "./util.ts";
 
@@ -206,10 +206,13 @@ function notYetSeen(packet: Packet): (all: Resolution[], job: Job) => FormResult
 
 /** Opens the application form, fills it, and submits only when told to. */
 export async function processForm(ctx: Ctx, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
-  const word = opts.insist || opts.handoff ? undefined : asksForAWord(job.description);
-  if (!word) return await complete(ctx, job, packet, opts);
+  const mine = opts.insist || opts.handoff;
+  const word = mine ? undefined : asksForAWord(job.description);
+  const document = mine ? undefined : asksForDocument(job.description);
+  if (!word && !document) return await complete(ctx, job, packet, opts);
   const result = await complete(ctx, job, packet, { ...opts, submit: false });
-  return result.status === "ready" ? { status: "needs_human", detail: `the posting asks for something to show you read it: "${word.slice(0, 160)}". Add it, then send it yourself` } : result;
+  if (result.status === "ready" && document) return { status: "needs_human", detail: `the posting asks for a document only you have: "${document.slice(0, 200)}". Send it from the form with resumetron apply ${job.id.slice(0, 8)} --handoff` };
+  return result.status === "ready" ? { status: "needs_human", detail: `the posting asks for something to show you read it: "${word!.slice(0, 160)}". Add it, then send it yourself` } : result;
 }
 
 async function complete(ctx: Ctx, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {

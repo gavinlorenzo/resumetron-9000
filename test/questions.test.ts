@@ -494,6 +494,8 @@ test("a thank-you that also says it failed is not a confirmation", async () => {
     return r.outcome;
   };
   assert.equal(await says("Your application could not be submitted. Thank you for applying; please try again later."), "failed");
+  assert.equal(await says("Your application has been received. If you were unable to upload your transcript, email it to us."), "unconfirmed", "they have it, so it isn't sent again");
+  for (const text of ["Thanks for applying! You're almost done. Check your inbox to finish.", "Thank you for your interest in applying to Acme."]) assert.equal(await says(text), "unconfirmed", text);
   assert.equal(await says("You have already applied. Your application was received on Dec 1."), "unconfirmed");
   assert.equal(await says("Thank you for your application. Please confirm your address or your application will not be reviewed."), "unconfirmed");
   assert.equal(await says("Thank you for your application. Now tell us about your work history.<input required><input required>"), "unconfirmed", "it still asks for things");
@@ -612,4 +614,10 @@ test("an emailed code is read from Greenhouse's own new email only, and entered 
   assert.ok((await asksForCode(page)) && (await enterCode(page, code!)));
   assert.equal((await submitForm(page)).outcome, "submitted");
   await page.close();
+});
+
+test("a posting that wants a document they'd have to supply is noticed", async () => {
+  const { asksForDocument } = await import("../src/posting.ts");
+  for (const s of ["Please include a cover letter, a resume and (1 page) writing sample.", "To apply, submit a resume, unofficial transcript and three professional references."]) assert.equal(asksForDocument(`Great team. ${s}`), s);
+  for (const s of ["Finalists will be asked to provide a writing sample.", "Send transcripts to students within two days.", "You may include a writing sample.", "References are checked before hiring.", "Submit your resume."]) assert.equal(asksForDocument(s), undefined, s);
 });

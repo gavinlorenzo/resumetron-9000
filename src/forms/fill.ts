@@ -338,10 +338,12 @@ export interface Sent {
 
 /** Said by a page that still has more to fill in. */
 const UNFINISHED = /\bstep \w+ (of|\/) \w+\b|\bstep (\d+|two|three|four|five) ?:|\bcreate (an|your) (account|profile)\b|\b(sign|log) in\b(?! to (keep|track|view|check|see|follow)\b)|\bto (begin|start|continue|complete|finish|submit)\b[^.]{0,30}\bapplication\b|\bnext step\b[^.]{0,20}\bbutton\b/i;
-const CONFIRM = /thank(s| you)[^.]{0,40}\b(applying|application|submi\w+)|application submitted|you('ve| have) (successfully )?applied|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied)/i;
+const CONFIRM = /thank(s| you)(?! for (your|the) interest in applying)[^.]{0,40}\b(applying|application|submi\w+)|application submitted|you('ve| have) (successfully )?applied|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied)/i;
 /** A page that thanks them and still says it didn't go through, or that something is left to do. */
 const FAILED = /\bapplication\b[^.!\n]{0,30}\b(could not|couldn['’]t|cannot|can['’]t|was not|wasn['’]t|has not been|failed to) (be )?(submit|process|sen[dt]|receiv|complet|sav|accept)\w*|\b(unable|failed) to (submit|process|send|receive) (your|the) application\b|\b(could not|couldn['’]t|(was|were) unable to) (accept|submit|process|receive|save|send|upload) (it|this|your|the)\b|\bflagged as\b/i;
-const NOT_DONE = /\bwent wrong\b|\b(an|unexpected|server) error\b|\berror (has )?occurred\b|\bthere (was|is) (a|an) [^.!\n]{0,20}(problem|error|issue)\b|\b(start(ed|ing)|resum(e|ing)|continu(e|ing)|finish(ing)?|complet(e|ing)) your application\b|\bdraft\b[^.!\n]{0,30}\bsaved\b|\bsaved\b[^.!\n]{0,20}\bdraft\b|\bsession (has )?(expired|timed out|ended)\b|\b(position|job|posting|role) is (now |already )?closed\b|\b(not|no longer) (currently )?accepting applications\b|\balready applied\b|\bpreviously applied\b|\btry again\b|\b(confirm|verify|activate) your (e-?mail|address|account)\b|\b(or|until|unless|before)\b[^.!\n]{0,60}\bapplication\b[^.!\n]{0,20}\b(will not|won['’]t|can(not| be))\b|\bapplication (is|remains) (incomplete|not complete)/i;
+/** The site plainly has it, whatever else the page says. */
+const RECEIVED = /application (has been |was )?(successfully )?(received|submitted)\b|received your application|successfully (submitted|applied)/i;
+const NOT_DONE = /\balmost (done|there|finished)\b|\b(check|open) your (inbox|e-?mail)\b[^.!\n]{0,40}\b(finish|complete|confirm|verify)\b|\bwent wrong\b|\b(an|unexpected|server) error\b|\berror (has )?occurred\b|\bthere (was|is) (a|an) [^.!\n]{0,20}(problem|error|issue)\b|\b(start(ed|ing)|resum(e|ing)|continu(e|ing)|finish(ing)?|complet(e|ing)) your application\b|\bdraft\b[^.!\n]{0,30}\bsaved\b|\bsaved\b[^.!\n]{0,20}\bdraft\b|\bsession (has )?(expired|timed out|ended)\b|\b(position|job|posting|role) is (now |already )?closed\b|\b(not|no longer) (currently )?accepting applications\b|\balready applied\b|\bpreviously applied\b|\btry again\b|\b(confirm|verify|activate) your (e-?mail|address|account)\b|\b(or|until|unless|before)\b[^.!\n]{0,60}\bapplication\b[^.!\n]{0,20}\b(will not|won['’]t|can(not| be))\b|\bapplication (is|remains) (incomplete|not complete)/i;
 const CONFIRM_URL = /\/(thank-?you|thanks|confirmation|confirmed|success|submitted|application-submitted)\b/i;
 /** Greenhouse emails a code when it doubts a person is there. It is yours to enter, unless you had the tool do it (email.enterCodes). */
 const EMAILED_CODE = /verification code was sent to|confirm you('re| are) (a )?human/i;
@@ -491,6 +493,8 @@ export async function readOutcome(page: Page, before: PageState): Promise<Sent> 
     const news = body.split("\n").filter((l) => !before.lines.has(l.trim())).join("\n");
     if (await challenged(page)) break;
     const failed = news.split("\n").find((l) => FAILED.test(l));
+    // "Received. If you were unable to upload your transcript, email it": sending it again would be a second application.
+    if (failed && RECEIVED.test(news)) return { outcome: "unconfirmed", detail: `the site said it has the application, and also: "${failed.trim().slice(0, 200)}"` };
     if (failed) return { outcome: "failed", detail: `the site said: "${failed.trim().slice(0, 200)}"` };
     if (NOT_DONE.test(news)) return { outcome: "unconfirmed", detail: `the site said: "${news.split("\n").find((l) => NOT_DONE.test(l))?.trim().slice(0, 200)}"` };
     if (!(await unfinished(page, news))) {

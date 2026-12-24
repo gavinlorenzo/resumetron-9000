@@ -141,6 +141,12 @@ export function cleanPosting(input: string, opts: { html?: boolean } = {}): Clea
 export const asksForAWord = (description: string): string | undefined =>
   description.match(/[^.!?\n]*\b(include|mention|use|write|add|put|type|start|begin|quote)\b[^.!?\n]{0,40}\b(the (word|phrase)(?! process)|code ?word|secret word|password(?=[^.!?\n]{0,60}\b(cover letter|application|subject|e-?mail|resume)\b))\b[^.!?\n]*/i)?.[0].trim();
 
+/** "Please include a resume and a one-page writing sample": something to send along that Resumetron doesn't have. */
+export const asksForDocument = (description: string): string | undefined =>
+  description.split(/(?<=[.!?])\s+|\n+/).find((s) =>
+    /\b(include|attach|submit|upload|send|provide|enclose|e-?mail)\b[^.!?\n]{0,120}\b((writing|work) samples?|transcripts?|(list of|\d|two|three) (professional )?references|letters? of (recommendation|reference))\b/i.test(s) &&
+    !/\b(optional|preferred|if (you|selected|asked|requested|available|applicable|hired)|(up)?on request|when requested|may|might|will be asked|finalists?|after|later|interview|official transcripts?|responsib\w+|clients?|customers?|patients?|students?)\b/i.test(s))?.trim();
+
 /** Whether a posting tried to instruct AI software. Used as a legitimacy signal. */
 export const hasAiInstructions = (flags: string[] | undefined) => Boolean(flags?.some((f) => /addressed to AI|tag characters|hidden content/.test(f)));
 

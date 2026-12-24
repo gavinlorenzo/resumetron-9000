@@ -165,6 +165,7 @@ const asList = (a: string | string[]) => (Array.isArray(a) ? a : [a]);
 export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" | "options" | "format">[], applicant: Applicant, employer: string, personal: (label: string) => boolean, postings: Pick<Job, "company" | "title" | "location" | "description">[] = [], history: string[] = []): Promise<Verdict[]> {
   if (!fields.length) return [];
   const said = [...statements(applicant), ...history];
+  const numbered = said.map((s, i) => `S${i + 1}. ${s}`);
   const background = docToText(applicant.pool);
   const res = await completeJson(
     llm,
@@ -172,11 +173,12 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
       purpose: "judge",
       maxTokens: 16_000,
       system: SYSTEM,
-      stable: `<statements>\n${said.map((s, i) => `S${i + 1}. ${s}`).join("\n")}\n</statements>\n\n<background>\n${background}\n</background>`,
+      // What was sent to this employer differs from form to form, so it stays out of the text that is reused.
+      stable: `<statements>\n${numbered.slice(0, said.length - history.length).join("\n")}\n</statements>\n\n<background>\n${background}\n</background>`,
       messages: [
         {
           role: "user",
-          content: `Today: ${new Date().toISOString().slice(0, 10)}\nEmployer: ${JSON.stringify(employer)}\n${postings.map((p) => `<posting>\n${p.company} - ${p.title}\n${p.location}\n${p.description.slice(0, postings.length > 1 ? 3000 : 6000)}\n</posting>\n`).join("")}<questions>\n${JSON.stringify(fields.map((f, i) => ({ id: `Q${i + 1}`, question: f.label, type: f.kind, options: f.options.length ? f.options : undefined, dateFormat: f.format })))}\n</questions>`,
+          content: `Today: ${new Date().toISOString().slice(0, 10)}\nEmployer: ${JSON.stringify(employer)}\n${history.length ? `More statements:\n${numbered.slice(-history.length).join("\n")}\n` : ""}${postings.map((p) => `<posting>\n${p.company} - ${p.title}\n${p.location}\n${p.description.slice(0, postings.length > 1 ? 3000 : 6000)}\n</posting>\n`).join("")}<questions>\n${JSON.stringify(fields.map((f, i) => ({ id: `Q${i + 1}`, question: f.label, type: f.kind, options: f.options.length ? f.options : undefined, dateFormat: f.format })))}\n</questions>`,
         },
       ],
     },
