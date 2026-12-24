@@ -315,6 +315,12 @@ const refusal = (f: FormField) =>
     ? f.options.find((o) => /^no\b/i.test(o.trim()))
     : undefined;
 
+/** A personal detail a form insists on, and they have said nothing about: declining to say is always true. */
+export const declines = (f: Pick<FormField, "label" | "kind" | "required" | "options">): string | undefined => {
+  if (!f.required || !/^(what are your |your )?(preferred )?(gender )?pronouns\b|gender identity|sexual orientation|\b(race|ethnicity)\b|transgender|veteran status|disability status/i.test(f.label)) return undefined;
+  return f.options.length ? matchOption("Prefer not to say", f.options) : f.kind === "text" ? "Prefer not to say" : undefined;
+};
+
 const HISTORY_DATE = /^(start|end|from|to)( date)? (month|year)\s*\*?$/i;
 
 /** Why a job is dropped when an honest answer would turn the application down. */
@@ -356,6 +362,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else if (v.verdict === "answer" && !f.required && !f.options.length && /^(none|n\/?a)$/i.test(String(v.value))) out.set(f, { field: f, status: "skip", reason: "you have none" });
     else if (v.verdict === "answer") out.set(f, { ...settle(f, v.value, v.from, v.because), ...(v.rulesOut ? { rulesOut: true } : {}) });
     else if (!f.required && tickedForYou(f)) out.set(f, { field: f, status: "fill", value: f.kind === "checkbox" ? "false" : [], source: "llm", because: "the form had ticked this for you, and nothing you've said agrees to it" });
+    else if (declines(f)) out.set(f, { ...settle(f, declines(f)!, "llm", "you haven't said, so it declines to answer") });
     else if (refusal(f)) out.set(f, { field: f, status: "fill", value: refusal(f)!, source: "llm", because: "nothing you've said agrees to it" });
     else out.set(f, missing(f, v.verdict === "ask" ? v.reason : "optional"));
   }

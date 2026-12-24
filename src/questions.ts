@@ -1,5 +1,5 @@
 import { type Applicant, applicantKey, judge } from "./forms/judge.ts";
-import { AI_CHECK, type Resolution, SENSITIVE, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
+import { AI_CHECK, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import type { JobRow, Ledger } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
@@ -79,7 +79,8 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
   for (const { file } of waiting) {
     for (const f of file.fields.filter((f) => isOpen(f) && !ABOUT_EMPLOYER.test(f.label))) {
       const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
-      const r = own && settle({ rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [] }, own.answer, "bank", "your answer to this question");
+      const field = { rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [] };
+      const r = own && settle(field, own.answer, "bank", "your answer to this question");
       if (r?.status === "fill") decided.set(keyOf(f), r);
     }
   }
@@ -89,7 +90,11 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
     for (let i = 0; i < fields.length; i += 25) {
       const batch = fields.slice(i, i + 25);
       const verdicts = await judge(llm, batch.map((f) => ({ ...f, label: `${f.label} [asked by ${f.row.company}]` })), applicant, "several; each question names its own", (label) => SENSITIVE.test(label), [...new Set(batch.map((f) => f.row))].map((r) => ledger.job(r)));
-      for (const [k, v] of verdicts.entries()) if (v.verdict === "answer") judged.set(at(batch[k].row, batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
+      for (const [k, v] of verdicts.entries()) {
+        const none = v.verdict === "ask" ? declines(batch[k]) : undefined;
+        if (none) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: "llm", value: none, because: "you haven't said, so it declines to answer" });
+        if (v.verdict === "answer") judged.set(at(batch[k].row, batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
+      }
     }
   }
   const answerTo = (row: JobRow, f: FieldRecord) => (isOpen(f) ? (decided.get(keyOf(f)) ?? judged.get(at(row, f))) : undefined);

@@ -22,8 +22,8 @@ export type Verdict =
   | { verdict: "write" }
   | { verdict: "ask"; reason: string };
 
-/** Changes when anything that could settle a question changes. */
-export const applicantKey = (a: Applicant) => shortHash(JSON.stringify([statements(a), docToText(a.pool)]));
+/** Changes when anything that could settle a question changes: what they've said, or the rules for reading it. */
+export const applicantKey = (a: Applicant) => shortHash(JSON.stringify([statements(a), docToText(a.pool), SYSTEM]));
 
 const EXCEPT = /\(\?!((?:[^()]|\([^()]*\))*)\)/g;
 const words = (pattern: string) =>
@@ -104,7 +104,7 @@ Applying already says they are willing to do the job's everyday work. "Are you c
 
 Agreeing to privacy notices, terms or text messages about the application is theirs to give: "answer" only when a statement covers it.
 
-For "answer", give the answer in the form's terms: one of the options word for word (a list of them when several may be chosen), "Yes" for a box to tick, or for a text box the short answer itself. When they have said they have none of what a text box asks for, such as a LinkedIn profile, the answer is "None". In "basis", give the statement that settles it, such as "S4" or "S2, S7". If only their background settles it, such as a yes or no about experience they plainly have, copy the exact phrase from the background instead.
+For "answer", give the answer in the form's terms: one of the options word for word (a list of them when several may be chosen), "Yes" for a box to tick, or for a text box the short answer itself. When they have said they have none of what a text box asks for, such as a LinkedIn profile, the answer is "None". A question that only concerns some people ("If you need accommodations because of a disability, tell us which", "If you have worked at a competitor, choose it") gets "None", or the option that says it doesn't apply, when a statement shows they aren't one of them. In "basis", give the statement that settles it, such as "S4" or "S2, S7". If only their background settles it, such as a yes or no about experience they plainly have, copy the exact phrase from the background instead.
 
 Set "rulesOut" to true when the honest answer tells this employer they can't do the job as it is posted, because of its schedule, place, start date or pay: "No" to "Can you work Saturdays, as this role requires?". The software then drops the job instead of sending an application that turns itself down. It takes a plain conflict with something they said. When a question combines several things and they can do some of them, or their words leave room, the verdict is "ask". A missing skill or fewer years of experience is not a reason.
 
@@ -155,7 +155,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const cited = [...(r.basis ?? "").matchAll(/\bS(\d+)\b/g)].map((m) => said[Number(m[1]) - 1]);
     const quote = normalize(collapse(r.basis ?? ""));
     const quoted = !cited.length && quote.length >= 6 && ` ${normalize(background)} `.includes(` ${quote} `);
-    if (cited.some((s) => !s) || (!cited.length && !quoted) || (personal(f.label) && (quoted || (cited.every((s) => ASSUMED.includes(s)) && !(pastJob(f.label) && cited.includes(COMPLETE) && /^(no\b|0$|none\b|never\b)/i.test(values[0])))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
+    if (cited.some((s) => !s) || (!cited.length && !quoted) || (personal(f.label) && (quoted || (cited.every((s) => ASSUMED.includes(s)) && !(pastJob(f.label) && cited.includes(COMPLETE) && /^(no\b|0$|none\b|never\b|n\/?a$|not applicable)/i.test(values[0])))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
     const from = cited.length ? "bank" : "llm";
     const rulesOut = r.rulesOut ? { rulesOut: true } : {};
     const because = cited.length ? cited.join(" ") : r.basis!;

@@ -332,6 +332,10 @@ test("what the tool assumes about an applicant never settles a personal question
   assert.equal(await ask("Have you previously worked in e-learning?", complete, "No"), "answer");
   assert.equal(await ask("Have you previously worked in e-learning?", complete), "ask");
   assert.equal(await ask("Have you ever been convicted of a felony?", complete, "No"), "ask");
+  const { declines } = await import("../src/forms/resolve.ts");
+  assert.equal(declines({ label: "Pronouns", kind: "text", required: true, options: [] }), "Prefer not to say");
+  assert.equal(declines({ label: "Pronouns", kind: "select", required: true, options: ["She/her", "He/him", "I choose not to disclose"] }), "I choose not to disclose");
+  assert.equal(declines({ label: "Have you ever been convicted of a felony?", kind: "text", required: true, options: [] }), undefined);
 });
 
 test("a BambooHR form is read and filled in like any other", async () => {
