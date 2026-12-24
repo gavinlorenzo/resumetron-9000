@@ -149,20 +149,28 @@ export function liveMailbox(cfg: NonNullable<Config["email"]>, root = "."): Mail
 // ---------------- applying by email ----------------
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const APPLY_CUE = /\b(apply|application|send|submit|email|e-mail)\b[^.\n]{0,80}$|^[^.\n]{0,80}\b(resume|cv|cover letter|application)\b/i;
+/** The sentence is about applying... */
+const APPLYING = /\b(resum[eé]s?|résumés?|cvs?|cover letters?|letters? of interest|to apply|how to apply|apply (by|via|at|to|with)|applications? (to|by|via|at|materials?)|your application|(interested|qualified) (candidates|applicants|parties|individuals))\b/i;
+/** ...and says to send it there. */
+const SEND = /\b(send|submit|e-?mail(ed|ing)?|forward|apply|sent|submitted)\b/i;
+/** Addresses given for another reason, or that ask people not to write. */
+const OTHER_REASON =
+  /\b(accommodat\w*|accessib\w*|disabilit\w*|assistance|not|don['’]t|never|no longer|cannot|can['’]t|unsolicited|agenc(y|ies)|recruiters?|vendors?|questions?|inquir\w*|enquir\w*|concerns?|issues?|problems?|trouble|difficult\w*|help|status|report\w*|fraud\w*|scams?|fake|phishing|suspicious|verify|legitima\w*|privacy|personal (data|information)|delete|unsubscribe|opt out)\b/i;
 
 /**
- * The address a posting asks applications to be sent to, if it asks for one.
- * The address must appear in the posting itself, next to wording about applying.
+ * The address a posting asks applications to be sent to, if it plainly asks for one. An application
+ * sent anywhere else is lost and still looks sent, so any doubt leaves the job to the person.
  */
 export function applyByEmailAddress(job: Pick<Job, "description">): string | null {
-  const text = job.description;
-  for (const m of text.matchAll(EMAIL)) {
-    const addr = m[0].replace(/\.$/, "");
-    if (/no-?reply|donotreply|privacy|accommodation|accessibility|security|abuse/i.test(addr)) continue;
-    const before = text.slice(Math.max(0, m.index! - 90), m.index);
-    const after = text.slice(m.index! + addr.length, m.index! + addr.length + 90);
-    if (APPLY_CUE.test(before) || /^[^.\n]{0,60}\b(resume|cv|cover letter)\b/i.test(after)) return addr;
+  // An address's own dots don't end a sentence: only a mark followed by a space does.
+  const sentences = job.description.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  for (const [i, s] of sentences.entries()) {
+    const addr = s.match(EMAIL)?.[0].replace(/\.$/, "");
+    if (!addr || /no-?reply|donotreply|privacy|accommodation|accessibility|security|abuse|fraud|legal/i.test(addr)) continue;
+    // "Need an accommodation? Email hr@..." gives the reason one sentence earlier.
+    if (OTHER_REASON.test(`${sentences[i - 1] ?? ""} ${s}`.replace(EMAIL, " "))) continue;
+    const words = s.replace(EMAIL, " ");
+    if (APPLYING.test(words) && (SEND.test(words) || /^how to apply\b/i.test(words))) return addr;
   }
   return null;
 }

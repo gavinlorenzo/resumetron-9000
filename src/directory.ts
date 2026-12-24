@@ -34,7 +34,7 @@ interface Cache {
   openings: Opening[];
   /** Openings whose titles have been read, so each is considered once. */
   read: string[];
-  /** Openings picked by their titles and not read in full yet, newest first. */
+  /** Openings picked by their titles and not read in full yet. */
   wanted?: Opening[];
   /** Openings left out because Workday isn't set up. */
   onWorkday?: number;
@@ -49,7 +49,7 @@ export type TitlePicker = (openings: Opening[]) => Promise<Opening[]>;
 const TITLES = 300;
 const READERS = 5;
 /** Reading stops at this many good titles for each opening wanted now; the rest are read when they are needed. */
-const ENOUGH = 4;
+const ENOUGH = 2;
 
 export class Directory {
   private cache?: Cache;
@@ -64,7 +64,7 @@ export class Directory {
     this.path = join(opts.dir, "openings.json.gz");
   }
 
-  /** The next picked openings, newest first. Every title is put to `pick` once, however many openings are taken. */
+  /** The next picked openings, the closest to the target roles first. Every title is put to `pick` once, however many openings are taken. */
   async next(limit: number, pick: TitlePicker, skip: (url: string) => boolean = () => false): Promise<Opening[]> {
     const cache = await this.load();
     const read = new Set(cache.read);
@@ -72,8 +72,7 @@ export class Directory {
     let picked = cache.wanted ?? [];
     const enough = () => picked.length >= limit * ENOUGH;
     if (all.length && !enough()) {
-      const near = new Map(all.map((o) => [o, relevance({ title: o[1], description: "" }, this.opts.goal.targetRoles, [])]));
-      const unread = all.sort((a, b) => near.get(b)! - near.get(a)! || b[4].localeCompare(a[4])).slice(0, this.left);
+      const unread = this.closestFirst(all).slice(0, this.left);
       const lists = Array.from({ length: Math.ceil(unread.length / TITLES) }, (_, i) => unread.slice(i * TITLES, (i + 1) * TITLES));
       let failed: unknown;
       let found = 0;
@@ -94,8 +93,8 @@ export class Directory {
       await Promise.all(Array.from({ length: READERS }, reader));
       this.left -= seen;
       this.opts.log(`  read ${seen.toLocaleString("en-US")} new job titles${all.length > seen ? `, the closest to your goals of ${all.length.toLocaleString("en-US")}` : ""}: ${found} worth a closer look${failed ? ` (stopped early: ${errorMessage(failed)})` : ""}`);
-      picked.sort((a, b) => b[4].localeCompare(a[4]));
     }
+    picked = this.closestFirst(picked);
     const page = picked.filter((o) => !skip(o[3])).slice(0, limit);
     const taken = new Set(page);
     cache.wanted = picked.filter((o) => !taken.has(o));
@@ -103,6 +102,12 @@ export class Directory {
     if (held) this.opts.log(`  ${held.toLocaleString("en-US")} more opening(s) worth a closer look wait: their sites asked us to slow down`);
     this.save(cache);
     return page;
+  }
+
+  /** By how close the title is to a target role, then newest. */
+  private closestFirst(openings: Opening[]): Opening[] {
+    const near = new Map(openings.map((o) => [o, relevance({ title: o[1], description: "" }, this.opts.goal.targetRoles, [])]));
+    return [...openings].sort((a, b) => near.get(b)! - near.get(a)! || b[4].localeCompare(a[4]));
   }
 
   /** Openings whose boards didn't answer: they come up again on the next run. */

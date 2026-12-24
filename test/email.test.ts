@@ -142,3 +142,23 @@ test("an invitation is found however the employer signs it", async () => {
   assert.match(notes.join(), /check your inbox: "Interview invitation" from pat@staffing/);
   assert.deepEqual(box.bodiesFetched, [1, 2, 3], "nothing private is opened");
 });
+
+test("an application never goes to an address given for another reason", () => {
+  const to = (description: string) => applyByEmailAddress({ description });
+  for (const no of [
+    "If you need a reasonable accommodation to complete the application, please email hr@acme.org.",
+    "Do you need an accommodation? Email hr@acme.org with your application number.",
+    "Please do not send resumes to info@acme.org.",
+    "Questions about benefits? Email hr@acme.org.",
+    "To report a fake job offer, send an email to help@acme.org.",
+    "Agencies: send resumes to vendors@acme.org only with a signed agreement.",
+    "To check the status of your application, email jobs@acme.org.",
+    "Email hr@acme.org to learn more about our team.",
+  ]) assert.equal(to(no), null, no);
+  for (const yes of [
+    "Interested candidates should email a resume to jobs@acme.org.",
+    "How to apply: jobs@acme.org",
+    "We pay weekly. Please submit your CV via email: jobs@acme.org. Questions? Call us.",
+    "Apply by email at jobs@acme.org",
+  ]) assert.equal(to(yes), "jobs@acme.org", yes);
+});

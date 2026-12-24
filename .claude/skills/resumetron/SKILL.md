@@ -30,7 +30,7 @@ npm install -g https://github.com/gavinlorenzo/resumetron-9000/releases/latest/d
 
 Read `pool.yaml` and tell them in two or three sentences what you see in it and what you think they're a strong candidate for. Ask about the one or two biggest holes, such as a job with no detail or a missing degree date. Check that the contact section has their street address, city, state, ZIP code and country, because many forms require them; `resumetron doctor` names what is missing. A job with fewer than three bullets leaves the resume half empty, so ask what they did there, how often and with what result, and add what they say. Improve the rest later.
 
-If they already have a job in mind, show them something at once: `resumetron preview <link>` writes a resume for it in about a minute. If it can't read the page, paste the posting into a .txt file and give it that.
+If they already have a job in mind, show them something at once: `resumetron preview <link>` writes a resume for it in about a minute. If it can't read the page, paste the posting into a .txt file and give it that, with `--company "<name>" --title "<job title>"`.
 
 **3. Ask three things.** One short message:
 

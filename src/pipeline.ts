@@ -167,7 +167,7 @@ async function widenSearch(ctx: Ctx, { camp, mode, enough, sendable }: Run): Pro
   }
 }
 
-/** The title score a job from the index gets for having been picked: it goes to the judge before keyword matches. */
+/** The least a job from the index scores for having been picked: it goes to the judge before keyword matches, closest titles first. */
 const PICKED = 0.8;
 
 async function search({ ledger, log, llm, goal, pool }: Ctx, { camp, mode, tally }: Run): Promise<void> {
@@ -196,7 +196,10 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
     const own = broad && origin ? queryText.get(origin) : undefined;
     return own ? [...goalTargets(goal), own] : goalTargets(goal);
   };
-  const scoreOf = (row: JobRow, job: Job) => Math.max(row.origin === FROM_INDEX ? PICKED : 0, relevance(job, targetsFor(row.origin), keywords));
+  const scoreOf = (row: JobRow, job: Job) => {
+    const near = relevance(job, targetsFor(row.origin), keywords);
+    return row.origin === FROM_INDEX ? PICKED + (1 - PICKED) * near : near;
+  };
   const keywords = broad ? [...new Set([...goalKeywords(goal), ...poolTags(ctx.pool)])] : goalKeywords(goal);
   const hits = new Map<number, number>();
   ledger.batch(() => {
@@ -312,7 +315,7 @@ async function searchEmployerSites(ctx: Ctx, camp: CampaignCtx, minFit: number, 
  * Prepares and applies within quota: each strategy track gets its share of today's slots,
  * best fit first within a track; slots a track can't use go to the best remaining jobs.
  */
-async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: Run, picks: Candidate[]): Promise<void> {
+async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfClosed }: Run, picks: Candidate[]): Promise<void> {
   const { cfg, ledger, log } = ctx;
   let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday());
   if (room <= 0) log("Today's quota is used; the rest wait for the next run.");
@@ -386,8 +389,10 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, bump, rejectIfClosed }: 
     }
   }
   // A trial run should still have something to show for its best match.
-  if (dryRun && !finished && unwritten) {
-    const { job, standard } = unwritten;
+  const first = ledger.screened(minFit).find((r) => !r.packet_dir);
+  const example = unwritten ?? (first && { row: first, job: ledger.job(first), standard: undefined });
+  if (dryRun && !finished && example) {
+    const { job, standard } = example;
     log(`\n> ${job.company} | ${job.title}: writing its resume, so you have one to look at`);
     const { dir, resumePath, resumeText, coverText } = await preparePacket(ctx, job, mode, standard);
     writeFieldsFile(dir, { fields: [], ...readFields(dir), resumeText, coverText });

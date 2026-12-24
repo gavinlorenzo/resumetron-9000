@@ -190,7 +190,7 @@ function unknownNames(text: string, allowed: string): string[] {
  * already claims: "Mentored two new staff" must not become "Hired two new staff".
  */
 const SCOPE: RegExp[] = [
-  /\b(led|leads?|leading|manag(e|ed|es|ing)|direct(ed|s|ing)|supervis(e|ed|es|ing)|oversaw|oversee(s|ing)?|headed|spearhead(s|ed|ing)?|chair(ed|s|ing)?)\b/gi,
+  /\b(led|leads?|leading|manag(e|ed|es|ing)|direct(ed|s|ing)|supervis(e|ed|es|ing)|oversaw|oversee(s|ing)?|headed|(run|ran|running) (a|an|the|our) (\w+ )?(team|crew|staff|department|shift)s?|spearhead(s|ed|ing)?|chair(ed|s|ing)?)\b/gi,
   /\b(co-?)?founded\b/gi,
   /\bmentor(ed|s|ing)?\b/gi,
   /\b(hired|recruited)\b/gi,

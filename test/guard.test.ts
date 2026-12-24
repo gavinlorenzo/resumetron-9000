@@ -140,3 +140,7 @@ test("a number joined to a word is checked as the number", () => {
   assert.match(checkBullet("Led a 400-member team to 12 tournament wins", SRC, CTX).join(), /400/);
   assert.deepEqual(checkProse("I led a 40-member team.", SRC, ""), []);
 });
+
+test("running a team is a claim to lead it", () => {
+  assert.match(checkBullet("Ran a team of 40 members", "Joined a team of 40 members", "").join(), /ran a team/i);
+});

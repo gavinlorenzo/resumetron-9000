@@ -498,3 +498,13 @@ test("a match whose posting has gone out of date leaves the queue, unless it was
   assert.match(ledger.get("job21")!.reason!, /posted 45 days ago/);
   assert.equal(ledger.get("job22")!.status, "matched");
 });
+
+test("a trial run shows a resume even when no good match has a form", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto" });
+  const listing = { id: "nf1", source: "himalayas", company: "Civic Trust", title: "Policy Analyst, Community", location: "Remote", url: "https://x.example/nf1", applyUrl: "https://x.example/nf1", description: "Research local government policy, write briefing memos and support community programs.", remote: true, autoApplicable: false } as Job;
+  ctx.sources = { ...ctx.sources!, sweep: async () => [listing] };
+  await run(ctx, { dryRun: true });
+  const row = ledger.get("nf1")!;
+  assert.equal(row.status, "matched");
+  assert.ok(existsSync(join(row.packet_dir!, `${safeFileName(ctx.pool.contact.name)}_Resume.pdf`)));
+});

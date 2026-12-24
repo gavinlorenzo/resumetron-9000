@@ -668,3 +668,13 @@ test("the latest job goes by its dates and is never a club, and an answer about 
   writeYaml(ws.pool, pool);
   assert.equal(loadAnswers(ws).answers.length, 0);
 });
+
+test("an age or time in school is not years of experience", () => {
+  for (const text of [
+    "Must be at least 18 years old with some customer service experience.",
+    "Must be 21 years of age and have prior bartending experience.",
+    "Must be 18 years or older with retail experience.",
+    "Requires 4 years of college or equivalent experience.",
+  ]) assert.equal(checkGates(posting(text), el({ yearsExperience: 0, degree: "bachelor" })).reject, null, text);
+  assert.equal(checkGates(posting("Must be 18 years old and have at least 6 years of experience."), el({ yearsExperience: 0 })).reject?.gate, "years");
+});

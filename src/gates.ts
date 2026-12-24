@@ -59,7 +59,8 @@ const OBTAIN = /\b(ability|able|eligib\w*|willing\w*)\b[^.]{0,80}\b(obtain|get|r
 /** "An active clearance or the ability to obtain one" is met by the second half. */
 const OR_OBTAIN = /\bor\b[^.]{0,40}\b(ability|able|eligib\w*|willing\w*)\b/i;
 const ACTIVE = /\b(active|current|existing|hold|holds|possess)\b/i;
-const YEARS = /\b(\d{1,2})\s*\+?\s*(?:-|to|–)?\s*(?:\d{1,2}\s*)?(?:\+\s*)?years?\b[^.]{0,50}\b(experience|exp\.)\b/i;
+/** Not an age ("18 years old") or time in school ("4 years of college"). */
+const YEARS = /\b(\d{1,2})\s*\+?\s*(?:-|to|–)?\s*(?:\d{1,2}\s*)?(?:\+\s*)?years?\b(?!\s*(?:old|or older|and older|of age|of (?:\w+ )?(?:college|university|school|education|study|coursework))\b)[^.]{0,50}\b(experience|exp\.)\b/i;
 const REQUIRED = /\b(require[ds]?|requirement|minimum|at least|must|need|needs|necessary|qualifications)\b/i;
 const DEGREE: [RegExp, number][] = [
   [/\b(ph\.?d|doctorate|doctoral degree)\b/i, 4],

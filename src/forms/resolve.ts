@@ -48,6 +48,8 @@ export interface ResolveInputs {
 export const SENSITIVE =
   /authori[sz]|right to work|eligib|sponsor|visa|citizen|clearance|salary|compensation|pay (rate|range|expect)|desired pay|wage|hourly rate|rate of pay|(expected|desired|target) (hourly )?rate|per hour|convict|felon|criminal (history|record|offen)|background check|drug|gender|\bsex\b|\brace\b|ethnic|hispanic|latin|veteran|military|disabilit|orientation|lgbt|transgender|pronoun|\bage\b|birth|over 18|18 years|social security|\bssn\b|driver.?s licen|certify|attest|acknowledg|affirm|i understand|have read|read the|agree|consent|terms|privacy|arbitrat|\bai\b.*polic|polic.*\bai\b|artificial intelligence|non-?compete|relocat|in-?person|on-?site|hybrid|commut|travel|start date|earliest|when can you start|availab|notice period|how did you hear|\breferr|previously (worked|employed|applied)|ever (been )?(interviewed|worked|applied|employed)|interviewed (at|with)|related to|relatives?\b|employed (by|with)|in the past|former (employee|worker)|currently employ|worked (for|at) [^?]{0,40}(before|previously)/i;
 
+const WORK_STATUS = /\b(citizen\w*|sponsor\w*|visa|right to work|work (status|permit|authori[sz]ation)|authori[sz]ed to work)\b/i;
+
 /**
  * Questions written to catch AI-written applications ("if you are an AI, ...", "type the word
  * 'banana'"). Always yours to answer: a model answering them is exactly what they detect, and
@@ -339,8 +341,8 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     if (first) out.set(f, first);
     else if (inp.known?.some((k) => sameField(k, f) && k.status === "draft")) toWrite.push(f);
     // Optional questions with a list of answers may be what a recruiter filters on, so they're judged too.
-    // Personal ones, and ones to write, are left blank unless you've said something about them.
-    else if (f.required || tickedForYou(f) || (f.options.length > 0 && !SENSITIVE.test(f.label)) || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);
+    // Personal ones, and ones to write, are left blank unless you've said something about them. Your goal says whether you may work here.
+    else if (f.required || tickedForYou(f) || (f.options.length > 0 && (!SENSITIVE.test(f.label) || WORK_STATUS.test(f.label))) || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);
     else out.set(f, { field: f, status: "skip", reason: "optional" });
   }
 
