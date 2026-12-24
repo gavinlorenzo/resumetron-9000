@@ -357,6 +357,8 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
   const found: string[] = [];
   const tally: Record<string, number> = {};
   let left = cfg.campaign.maxLookupsPerRun;
+  const waiting = fromJobs.filter((j) => !employerForm(j) && ledger.probe(lookupKey(j)) === undefined).length;
+  if (sources.lookup && waiting) log(`Looking for employers' own forms for ${Math.min(waiting, left)} good match(es)...`);
   for (const j of fromJobs) {
     const key = lookupKey(j);
     if (employerForm(j)) continue;

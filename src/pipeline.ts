@@ -255,7 +255,6 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
     // Each lookup is a web search, the dearest step there is: the best matches first, and only until this run has enough to send.
     const short = cfg.quota.maxPerRun - run.sendable().length;
     const formless = short <= 0 ? [] : ledger.screened(Math.min(70, run.minFit + 10)).sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg));
-    if (formless.length) log(`Looking for employers' own forms for ${formless.length} good match(es)...`);
     const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless, short);
     if (found.length) {
       log(`Found employers' own postings: ${found.join(", ")}`);
