@@ -193,3 +193,18 @@ test("an application goes only to the one address a sentence gives for it", () =
   assert.equal(applyByEmailAddress({ description: "Contact Jane at jane@vendor.com, or email your resume to jobs@acme.com." }), null);
   assert.equal(applyByEmailAddress({ description: "Resumes emailed to info@acme.com will be discarded." }), null);
 });
+
+test("an email proves an application arrived only when it says so, about that employer", async () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  ledger.addJobs([{ id: "g1", source: "t", company: "Gap", title: "Clerk", location: "", remote: false, url: "g1", applyUrl: "g1", description: "", autoApplicable: true } as Job], "q:1");
+  ledger.setStatus("g1", "unconfirmed", { force: true });
+  const mail = (uid: number, from: string, subject: string, text: string): InboundMessage => ({ uid, messageId: `<${uid}>`, inReplyTo: [], from, subject, date: "", text });
+  const read = (m: InboundMessage) => syncInbox(fakeMailbox([m]), ledger, { limit: 50, log: () => {} });
+  await read(mail(1, "no-reply@greenhouse.io", "Your application to Blue Harbor", "Unfortunately we are moving forward with other candidates. We work to close the opportunity gap."));
+  assert.deepEqual([ledger.get("g1")!.status, ledger.get("g1")!.outcome ?? "none"], ["unconfirmed", "none"]);
+  await read(mail(2, "no-reply@greenhouse.io", "Your application to Gap", "You started an application for Clerk at Gap but have not submitted it yet."));
+  assert.equal(ledger.get("g1")!.status, "unconfirmed");
+  await read(mail(3, "no-reply@greenhouse.io", "Your application to Gap", "Thank you for applying to Gap. We received your application."));
+  assert.equal(ledger.get("g1")!.status, "submitted");
+});

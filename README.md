@@ -50,10 +50,10 @@ When you're happy with what you see, set `submit: auto` in `~/.resumetron/config
 
 Code enforces these rules. They don't depend on the model following a prompt.
 
-- **Every fact comes from you.** The model picks from your CV pool and may reword a bullet. Code rejects new wording that adds a number, a name, a tool or a bigger role, and a second model compares every reworded line with yours. If either finds an added claim, your own wording is used.
+- **Every fact comes from you.** The model picks from your CV pool and may reword a bullet. Code rejects new wording that adds a number, a name, a tool or a leadership word, and a second model compares every reworded line with yours for anything code can't see. If either finds an added claim, your own wording is used.
 - **Personal questions are yours.** Work authorization, sponsorship, pay, demographics, criminal history, relocation, start dates and legal agreements are answered only from what you said. A model reads each question closely, because "without sponsorship" and "in Canada" change the answer, and names the statement of yours that settles it. The answer is used only if that statement exists. Your background counts as complete: asked about a license, a tool or an employer that isn't in it, the tool answers "No". Otherwise you get the question.
 - **You can see why.** `resumetron show <id>` lists every answer with the statement or the part of your background behind it.
-- **One answer is enough.** `resumetron answer` lists each open question once, and your answer releases every application that was waiting on it.
+- **One answer is enough.** `resumetron answer` lists each open question once, and your answer releases every application that was waiting on it. An answer about one posting, such as its schedule or pay, is used only there.
 - **Checks for human applicants are left to you.** That includes questions meant to catch AI, and sites that ask for a human check.
 - **`submitted` means the employer's site confirmed it**, or, for a job with no form, that the application was emailed to the employer's hiring address. Without a confirmation the application is marked `unconfirmed`, and it isn't sent again.
 - **Postings are untrusted text.** Hidden text is removed before a model reads them, and that model has no tools.

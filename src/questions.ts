@@ -1,4 +1,4 @@
-import { type Applicant, applicantKey, judge, sentStatement } from "./forms/judge.ts";
+import { type Applicant, applicantKey, judge, aboutThisJob, sentStatement } from "./forms/judge.ts";
 import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import type { JobRow, Ledger } from "./ledger.ts";
@@ -25,7 +25,7 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
   for (const row of ledger.byStatus("needs_human")) {
     for (const f of (row.packet_dir && readFields(row.packet_dir)?.fields) || []) {
       if (f.status !== "needs_human" || f.kind === "file" || AI_CHECK.test(f.label)) continue;
-      const key = questionOf(f, row.company);
+      const key = questionOf(f, row);
       const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, kind: f.kind, options: f.options ?? [], why: f.reason, jobs: [] };
       q.jobs.push({ id: row.id, company: row.company, title: row.title });
       out.set(key, q);
@@ -36,13 +36,13 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
 
 /**
  * Saves an answer: for every form that asks this (answers.yaml), or for one application only.
- * An answer about the employer itself ("Have you worked here before?") stays with that employer.
+ * An answer about the employer or the posting ("Have you worked here before?", "Does this schedule suit you?") stays there.
  */
 export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, answer: string, onlyJob?: string): void {
   if (settle({ rtId: "", label: q.label, kind: q.kind, required: true, options: q.options }, answer, "saved").status !== "fill") {
     throw new Error(`"${answer}" isn't one of the form's choices for "${q.label}": ${q.options.join(" / ")}`);
   }
-  if (!onlyJob && ABOUT_EMPLOYER.test(q.label)) {
+  if (!onlyJob && (ABOUT_EMPLOYER.test(q.label) || aboutThisJob(q.label))) {
     for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
     return;
   }
@@ -78,7 +78,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
   const judged = new Map<string, Resolved>(); // read against one employer's form and posting
   const at = (row: JobRow, f: Pick<FieldRecord, "label" | "options">) => `${row.id}|${keyOf(f)}`;
   for (const { file } of waiting) {
-    for (const f of file.fields.filter((f) => isOpen(f) && !ABOUT_EMPLOYER.test(f.label))) {
+    for (const f of file.fields.filter((f) => isOpen(f) && !ABOUT_EMPLOYER.test(f.label) && !aboutThisJob(f.label))) {
       const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
       const field = { rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [] };
       const r = own && settle(field, own.answer, "bank", "your answer to this question");
@@ -128,5 +128,5 @@ const isOpen = (f: FieldRecord) => f.status === "needs_human";
 const keyOf = (f: Pick<FieldRecord, "label" | "options">) => `${questionKey(f.label)}|${(f.options ?? []).join("|")}`;
 /** Questions whose honest answer depends on which employer is asking. */
 const ABOUT_EMPLOYER = /\b(work(ed|ing)?|employ(ed|ee|ment)|appl(y|ied)|interviewed|relatives?|related|family|friends?|know|referred|contractor|intern(ed)?)\b.*\b(us|here|(this|our|the) (company|employer|organi[sz]ation|firm|agency|team))\b|\b(our|this) (communit(y|ies)|products?|platform|app|customers?)\b/i;
-/** One entry in the queue: a question asked by several employers, or one that is about this employer. */
-const questionOf = (f: FieldRecord, company: string) => (ABOUT_EMPLOYER.test(f.label) ? `${company}|` : "") + keyOf(f);
+/** One entry in the queue: a question asked by several employers, or one that is about this employer or this job. */
+const questionOf = (f: FieldRecord, row: JobRow) => (aboutThisJob(f.label) ? `${row.id}|` : ABOUT_EMPLOYER.test(f.label) ? `${row.company}|` : "") + keyOf(f);

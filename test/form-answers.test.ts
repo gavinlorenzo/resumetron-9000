@@ -116,3 +116,15 @@ test("the top of a stated pay range fills the box for the most", async () => {
   const r = await resolveFields(fields, formInputs(examplePool(), fields.map((f) => ({ match: exactMatch(f.label), answer: f.options.length ? "Yearly" : "$48,000 to $55,000 a year" }))));
   assert.deepEqual(r.map((x) => x.status === "fill" && x.value), ["48000", "55000", "Yearly"]);
 });
+
+test("an answer about one posting is not a standing answer", async () => {
+  const { aboutThisJob } = await import("../src/forms/judge.ts");
+  for (const q of ["Can you work the schedule described above?", "Are you comfortable with the salary range listed in this posting?", "Are you able to commute to this office location?", "Do you meet the minimum qualifications for this position?", "Why are you interested in this role?"]) assert.equal(aboutThisJob(q), true, q);
+  for (const q of ["Will you require sponsorship for this position?", "Do you have a driver's license?", "Are you at least 18 years old?", "How did you hear about this job?", "Desired pay"]) assert.equal(aboutThisJob(q), false, q);
+  const { formInputs, examplePool } = await import("./helpers.ts");
+  const { resolveFields, exactMatch } = await import("../src/forms/resolve.ts");
+  const label = "Can you work the schedule described above?";
+  const llm = { complete: async () => ({ text: '{"questions": []}', usage: { input: 1, output: 1, cached: 0 } }) };
+  const [r] = await resolveFields([{ rtId: "a", kind: "radio", label, required: true, options: ["Yes", "No"] }], formInputs(examplePool(), [{ match: exactMatch(label), answer: "Yes" }], { llm }));
+  assert.equal(r.status, "needs_human", "read against this posting, not repeated");
+});

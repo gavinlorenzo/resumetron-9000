@@ -49,7 +49,7 @@ export type TitlePicker = (openings: Opening[]) => Promise<Opening[]>;
 const TITLES = 300;
 const READERS = 5;
 /** Reading stops at this many good titles for each opening wanted now; the rest are read when they are needed. */
-const ENOUGH = 2;
+const ENOUGH = 1;
 
 export class Directory {
   private cache?: Cache;
@@ -73,6 +73,7 @@ export class Directory {
     const enough = () => picked.length >= limit * ENOUGH;
     if (all.length && !enough()) {
       const unread = this.closestFirst(all).slice(0, this.left);
+      this.opts.log("  reading job titles, the closest to your goals first. This takes a few minutes the first time...");
       const lists = Array.from({ length: Math.ceil(unread.length / TITLES) }, (_, i) => unread.slice(i * TITLES, (i + 1) * TITLES));
       let failed: unknown;
       let found = 0;

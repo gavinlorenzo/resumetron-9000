@@ -328,6 +328,9 @@ export interface Sent {
 /** Said by a page that still has more to fill in. */
 const UNFINISHED = /\bstep \d+ (of|\/) \d+\b|\bcreate (an|your) (account|profile)\b|\b(sign|log) in\b|\bto (begin|start|continue|complete|finish|submit)\b[^.]{0,30}\bapplication\b|\bnext step\b[^.]{0,20}\bbutton\b/i;
 const CONFIRM = /thank(s| you)[^.]{0,40}\b(applying|application|submi\w+)|application submitted|you('ve| have) (successfully )?applied|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied)/i;
+/** A page that thanks them and still says it didn't go through, or that something is left to do. */
+const FAILED = /\bapplication\b[^.!\n]{0,30}\b(could not|couldn['’]t|cannot|can['’]t|was not|wasn['’]t|has not been|failed to) (be )?(submit|process|sen[dt]|receiv|complet|sav|accept)\w*|\b(unable|failed) to (submit|process|send|receive) (your|the) application\b/i;
+const NOT_DONE = /\balready applied\b|\bpreviously applied\b|\btry again\b|\b(confirm|verify|activate) your (e-?mail|address|account)\b|\b(or|until|unless|before)\b[^.!\n]{0,60}\bapplication\b[^.!\n]{0,20}\b(will not|won['’]t|can(not| be))\b|\bapplication (is|remains) (incomplete|not complete)/i;
 const CONFIRM_URL = /\/(thank-?you|thanks|confirmation|confirmed|success|submitted|application-submitted)\b/i;
 /** Greenhouse emails a code when it doubts a person is there. Like a CAPTCHA, it is yours to answer. */
 const EMAILED_CODE = /verification code was sent to|confirm you('re| are) (a )?human/i;
@@ -422,7 +425,7 @@ export async function sentByPerson(page: Page): Promise<boolean> {
 async function confirms(page: Page, before: PageState): Promise<boolean> {
   const now = await pageState(page);
   const news = [...now.lines].filter((l) => !before.lines.has(l)).join("\n");
-  if (UNFINISHED.test(news)) return false;
+  if (UNFINISHED.test(news) || FAILED.test(news) || NOT_DONE.test(news)) return false;
   // A page that still asks for things isn't the end of the form, whatever it thanks them for.
   if ((await page.locator("input:not([type=hidden]):not([type=search]):not([type=submit]), textarea, select").filter({ visible: true }).count().catch(() => 0)) > 1) return false;
   return CONFIRM.test(news) || (now.url !== before.url && CONFIRM_URL.test(new URL(now.url).pathname));
@@ -440,6 +443,9 @@ export async function readOutcome(page: Page, before: PageState): Promise<Sent> 
     // A posting may thank you for your interest before anything is sent: only words that are new count.
     const news = body.split("\n").filter((l) => !before.lines.has(l.trim())).join("\n");
     if (await challenged(page)) break;
+    const failed = news.split("\n").find((l) => FAILED.test(l));
+    if (failed) return { outcome: "failed", detail: `the site said: "${failed.trim().slice(0, 200)}"` };
+    if (NOT_DONE.test(news)) return { outcome: "unconfirmed", detail: `the site said: "${news.split("\n").find((l) => NOT_DONE.test(l))?.trim().slice(0, 200)}"` };
     if (CONFIRM.test(news) && !UNFINISHED.test(news)) return { outcome: "submitted", detail: "confirmation page recognized" };
     if (page.url() !== before.url && CONFIRM_URL.test(new URL(page.url()).pathname)) {
       return { outcome: "submitted", detail: `the site moved to a confirmation page (${page.url()})` };

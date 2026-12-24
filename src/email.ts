@@ -155,7 +155,7 @@ const APPLYING = /\b(resum[eé]s?|résumés?|cvs?|cover letters?|letters? of int
 const SEND = /\b(send|submit|e-?mail(ed|ing)?|forward|apply|sent|submitted)\b/i;
 /** Addresses given for another reason, or that ask people not to write. */
 const OTHER_REASON =
-  /\b(accommodat\w*|accessib\w*|disabilit\w*|assistance|not|don['’]t|never|no longer|cannot|can['’]t|unsolicited|discard\w*|ignored?|disregard\w*|deleted|rejected|agenc(y|ies)|recruiters?|vendors?|questions?|inquir\w*|enquir\w*|concerns?|issues?|problems?|trouble|difficult\w*|help|status|report\w*|fraud\w*|scams?|fake|phishing|suspicious|verify|legitima\w*|privacy|personal (data|information)|delete|unsubscribe|opt out)\b/i;
+  /\b(accommodat\w*|accessib\w*|disabilit\w*|assistance|not|don['’]t|never|no longer|cannot|can['’]t|unsolicited|discard\w*|ignored?|disregard\w*|deleted|rejected|agenc(y|ies)|recruiters?|vendors?|current (employees?|staff)|internal|portal|online|website|web ?site|cop(y|ied)|cc|questions?|inquir\w*|enquir\w*|concerns?|issues?|problems?|trouble|difficult\w*|help|status|report\w*|fraud\w*|scams?|fake|phishing|suspicious|verify|legitima\w*|privacy|personal (data|information)|delete|unsubscribe|opt out)\b/i;
 
 /**
  * The address a posting asks applications to be sent to, if it plainly asks for one. An application
@@ -287,6 +287,13 @@ const ONE_TIME_CODE = /\b(security|verification|confirmation|one.?time|access|si
 /** A subject that sounds like an invitation. Such mail is only pointed out when it can't be tied to an application, never opened. */
 const INVITING = /\b(interview|phone (screen|call)|screening call|your application|job offer|offer letter)\b/i;
 
+/** The company's name as a name: "an opportunity gap" is not the employer Gap. */
+const namedIn = (text: string, key: string) =>
+  [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${key.split(" ").map((w) => w.replace(/[^\p{L}\p{N}]/gu, "\\$&")).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "giu"))].some(([name]) => /^[\p{Lu}\p{N}]/u.test(name)) || text.split(/\s/).some((w) => w.includes("@") && normalize(w).split(" ").join(" ").includes(key));
+
+/** They started and never sent it. */
+const NOT_SENT_YET = /\b(haven['’]t|have not|hasn['’]t|has not|not yet|didn['’]t|did not|never)\b[^.!?\n]{0,30}\b(submit|finish|complet)\w*|\b(finish|complete|resume|continue) your application\b|\bincomplete application\b|\bapplication (is|remains) incomplete\b/i;
+
 /** Which application a message is about, if any: a reply to our email, or a named company plus a hiring context. */
 function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentApplication; by: string } | null {
   const byThread = apps.find((a) => a.threads.some((id) => m.inReplyTo.includes(id)));
@@ -296,7 +303,7 @@ function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentAppl
   if (!hiring) return null;
   const named = apps.filter((a) => {
     const key = companyKey(a.company);
-    return (key.length >= 3 && hay.includes(` ${key} `)) || sentFrom(m.from, a.company);
+    return (key.length >= 3 && hay.includes(` ${key} `) && namedIn(`${m.from} ${m.subject}\n${m.text.slice(0, 3000)}`, key)) || sentFrom(m.from, a.company);
   });
   if (!named.length) {
     // An assistant or an agency may write without naming the company, but the job's title is specific enough.
@@ -424,14 +431,15 @@ export async function syncInbox(
     const afterInterview = kind === "rejected" && ["interview", "offer"].includes(ledger.must(hit.app.id).outcome ?? "");
     if (afterInterview) outcomes.push(`${hit.app.company} | ${hit.app.title}: turned down after the interview`);
     if (kind !== "acknowledged" && (kind !== "rejected" || afterInterview)) replies.push({ jobId: hit.app.id, kind, from: m.from, subject: m.subject, text: m.text });
-    // Any answer from the employer proves the application arrived, whatever the site showed.
+    // A receipt or a decision proves the application arrived, whatever the site showed. A request to finish it proves the opposite.
+    const arrived = ["acknowledged", "rejected", "interview", "offer"].includes(kind) && !NOT_SENT_YET.test(`${m.subject}\n${m.text}`);
     // When they have several there and the email names none, it says nothing about any one of them.
     if (hit.by === "one of several") {
       if (kind !== "acknowledged") outcomes.push(`${hit.app.company}: ${kind}, for one of your applications there; the email doesn't say which`);
       if (kind === "rejected") replies.push({ jobId: hit.app.id, kind, from: m.from, subject: m.subject, text: m.text });
       if (kind === "rejected" || kind === "acknowledged") continue;
     }
-    if (ledger.must(hit.app.id).status === "unconfirmed" && hit.by !== "one of several") ledger.setStatus(hit.app.id, "submitted", { reason: "the employer's email confirms it arrived" });
+    if (arrived && ledger.must(hit.app.id).status === "unconfirmed" && hit.by !== "one of several") ledger.setStatus(hit.app.id, "submitted", { reason: "the employer's email confirms it arrived" });
     if (ledger.setOutcome(hit.app.id, kind === "action" || kind === "unclear" ? "acknowledged" : kind)) outcomes.push(`${hit.app.company} | ${hit.app.title}: ${kind}`);
   }
   if (headers.length) ledger.setMeta("imapUid", String(Math.max(after, ...headers.map((m) => m.uid))));

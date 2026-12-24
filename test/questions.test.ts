@@ -464,3 +464,20 @@ test("a tracker is known by its host, never by a word in the address", async () 
   assert.equal((await submitForm(page)).outcome, "unconfirmed");
   await page.close();
 });
+
+test("a thank-you that also says it failed is not a confirmation", async () => {
+  const { submitForm } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  const says = async (answer: string) => {
+    await page.route("**/*", (route) => (route.request().method() === "GET" ? route.fulfill({ contentType: "text/html", body: `<form onsubmit="event.preventDefault(); fetch('/send', { method: 'POST' }).then((r) => r.text()).then((t) => { document.body.innerHTML = '<p>' + t + '</p>'; })"><input type="email"><button type="submit">Submit application</button></form>` }) : route.fulfill({ body: answer })));
+    await page.goto("http://apply.test/");
+    const r = await submitForm(page);
+    await page.unroute("**/*");
+    return r.outcome;
+  };
+  assert.equal(await says("Your application could not be submitted. Thank you for applying; please try again later."), "failed");
+  assert.equal(await says("You have already applied. Your application was received on Dec 1."), "unconfirmed");
+  assert.equal(await says("Thank you for your application. Please confirm your address or your application will not be reviewed."), "unconfirmed");
+  assert.equal(await says("Thank you for applying. We are unable to reply to everyone, and we will contact you if we would like to go ahead."), "submitted");
+  await page.close();
+});

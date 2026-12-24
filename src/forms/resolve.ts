@@ -9,7 +9,7 @@ import { coverRequested } from "../posting.ts";
 import { STATES, fullState } from "../places.ts";
 import { escapeRegex, normalize } from "../util.ts";
 import type { FormField } from "./extract.ts";
-import { type Applicant, judge, mentions, sentStatement } from "./judge.ts";
+import { type Applicant, judge, mentions, aboutThisJob, sentStatement } from "./judge.ts";
 
 /** bank: something you said settles it. identity: your contact details, jobs and schools. llm: written or read from your background. saved: your answer to this one form. */
 export type AnswerSource = "file" | "bank" | "identity" | "cover" | "llm" | "saved";
@@ -259,7 +259,7 @@ function sameMeaning(answer: string, options: string[]): string | undefined {
   return same.length === 1 ? same[0] : undefined;
 }
 
-const QUALIFIED = /\b(in progress|not completed|incomplete|pursuing|enrolled|expected|with|and|but|except|unless)\b/;
+const QUALIFIED = /\b(in progress|not completed|incomplete|pursuing|enrolled|expected|to|with|and|but|except|unless)\b/;
 const NEGATIVE = /\b(no|not|non|never|none|neither|nor|without|cannot|(don|doesn|isn|aren|wasn|haven|can|won) t)\b/;
 
 function matchOne(answer: string, options: string[]): string | undefined {
@@ -488,7 +488,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   }
   // The record of what was sent beats an answer saved before it.
   if (inp.sentBefore?.length && APPLIED_BEFORE.test(label)) return DATED.test(label) || (f.options.length > 0 && !matchOption("Yes", f.options)) ? undefined : settle(f, "Yes", "identity", `applied before: ${inp.sentBefore.join("; ")}`);
-  if (own) return settle(f, own.answer, "bank", "your answer to this question");
+  if (own && !aboutThisJob(label)) return settle(f, own.answer, "bank", "your answer to this question");
   // "Start date year", "End date month": a date inside an education or work-history entry, not when you can start.
   if (HISTORY_DATE.test(label.trim())) {
     const date = f.section === "education" ? educationDate(label, education?.date) : undefined;
