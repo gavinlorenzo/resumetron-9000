@@ -116,7 +116,8 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
     const orDegree = /\bor\b/i.test(years.c) && DEGREE.some(([re]) => re.test(years.c)); // "a bachelor's degree or 4 years of experience"
     const have = el.yearsExperience;
     // Postings overstate years; two short is still worth a try, three short isn't.
-    const conflict = have === null || (need >= have + 3 && (orDegree || least < have + 3)) ? null : need >= have + 3;
+    const eitherOr = orDegree && !/\band\b/i.test(years.c); // a degree alone is enough, so the model weighs it
+    const conflict = have === null || eitherOr || (need >= have + 3 && (orDegree || least < have + 3)) ? null : need >= have + 3;
     if (need >= 2) hits.push({ hit: { gate: "years", quote: years.c.slice(0, 240), detail: `asks for ${need}+ years of experience` }, conflict });
   }
 

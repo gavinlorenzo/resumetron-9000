@@ -33,3 +33,29 @@ test("a gender answer matches the form's other common wording", async () => {
   assert.equal(matchOption("Female", ["Female", "Male"]), "Female");
   assert.equal(matchOption("Male", ["Woman", "Man"]), "Man");
 });
+
+test("a degree counts only once it is finished, and the highest one is given", async () => {
+  const { attained, inProgress } = await import("../src/forms/resolve.ts");
+  const march = new Date(2026, 2, 1);
+  assert.equal(inProgress("Aug 2022 - May 2026", march), true);
+  assert.equal(inProgress("Aug 2022 - May 2026", new Date(2026, 5, 2)), false);
+  assert.equal(inProgress("2022 - 2026", march), true, "a bare year isn't over yet");
+  assert.equal(inProgress("05/2025", march), false);
+  const pool = (...entries: [string, string][]) => ({ sections: [{ type: "education", entries: entries.map(([degree, date]) => ({ degree, date })) }] }) as unknown as Parameters<typeof attained>[0];
+  assert.equal(attained(pool(["Bachelor of Arts", "Aug 2022 - May 2026"]), march), "Some College");
+  assert.equal(attained(pool(["Associate of Science in Nursing", "2023"], ["Bachelor of Arts", "2012"]), march), "Bachelor's Degree");
+});
+
+test("an answer never picks the option that says the opposite", async () => {
+  const { matchOption } = await import("../src/forms/resolve.ts");
+  assert.equal(matchOption("veteran", ["I am a protected veteran", "I am not a protected veteran"]), "I am a protected veteran");
+  assert.equal(matchOption("veteran", ["I am not a protected veteran", "I don't wish to answer"]), undefined);
+  assert.equal(matchOption("disabled", ["Yes", "No, I am not disabled"]), undefined);
+  assert.equal(matchOption("authorized", ["Not authorized", "Other"]), undefined);
+});
+
+test("questions about using AI for the application are the person's, and questions about AI skills are not", async () => {
+  const { asksAboutAiUse } = await import("../src/forms/resolve.ts");
+  for (const q of ["Did you use AI to write any part of this application?", "Are you a real person?", "Was your cover letter generated with ChatGPT?"]) assert.equal(asksAboutAiUse(q), true, q);
+  for (const q of ["Do you have experience using AI tools?", "Describe a project where you used language models", "Email", "Cover letter"]) assert.equal(asksAboutAiUse(q), false, q);
+});

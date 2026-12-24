@@ -374,21 +374,24 @@ async function challenged(page: Page): Promise<boolean> {
   return false;
 }
 
+/** Visitor counters and error reporters, which every page talks to. */
+const TRACKERS = /google-analytics|googletagmanager|doubleclick|google\.com\/(ccm|pagead|recaptcha)|analytics|facebook|linkedin|licdn|segment\.|sentry|bugsnag|hotjar|clarity\.ms|datadog|browser-intake|newrelic|nr-data|fullstory|amplitude|mixpanel|heap|hcaptcha|challenges\.cloudflare|cdn-cgi|intercom|hubspot\.com\/(__ptq|collected)|tiktok|bing\.com|snowplow|cookie|onetrust/i;
+
 /** Clicks submit once and reports what the page did. Never retries, never works around a CAPTCHA. */
 export async function submitForm(page: Page): Promise<Sent> {
   const button = await submitButton(page);
   if (!button) return { outcome: "failed", detail: "no submit button found" };
   const before = await pageState(page);
-  const site = (url: string) => new URL(url).hostname.split(".").slice(-2).join(".");
   let sent = false;
   const watch = (r: Request) => {
-    if (r.method() === "POST" && ["document", "fetch", "xhr"].includes(r.resourceType()) && site(r.url()) === site(before.url)) sent = true;
+    // Some employers' forms post to another company's server, so anything that isn't a tracker may be the application.
+    if (["POST", "PUT"].includes(r.method()) && ["document", "fetch", "xhr"].includes(r.resourceType()) && !TRACKERS.test(r.url())) sent = true;
   };
   page.on("request", watch);
   try {
     await button.click();
     const result = await readOutcome(page, before);
-    // Still on the form and nothing went to the site: it was never sent, so trying again is safe.
+    // Still on the form and nothing went out: it was never sent, so trying again is safe.
     if (result.outcome === "unconfirmed" && !sent && page.url() === before.url) {
       // Cloudflare's check has no picture to solve: the form just waits for it, with its button saying "Submitting".
       if (await page.locator('script[src*="challenges.cloudflare.com/turnstile"]').count()) return { outcome: "blocked", detail: `${HUMAN_CHECK} before it would send`, stop: "human_check" };
@@ -438,7 +441,11 @@ export async function readOutcome(page: Page, before: PageState): Promise<Sent> 
   }
   if (EMAILED_CODE.test(body)) return { outcome: "blocked", detail: `${HUMAN_CHECK} with a code it emailed to you`, stop: "human_check" };
   if (await challenged(page)) return { outcome: "blocked", detail: `${HUMAN_CHECK} with a CAPTCHA`, stop: "human_check" };
-  const invalid = await page.locator('[aria-invalid="true"], .error:visible, .field-error:visible, [class*="error"]:visible').count();
+  // A message about an error is new text; "no-errors" on a wrapper is only a class name.
+  const invalid = await page.locator('[aria-invalid="true"], [class*="error" i]:visible').evaluateAll(
+    (els, old) => els.filter((el) => el.getAttribute("aria-invalid") === "true" || (!/\b(no|without|has-no)[-_]?errors?\b/i.test(el.getAttribute("class") ?? "") && (el.textContent ?? "").trim() !== "" && (el as HTMLElement).innerText.split("\n").some((l) => l.trim() && !old.includes(l.trim())))).length,
+    [...before.lines],
+  );
   if (invalid > 0 && page.url() === before.url) return { outcome: "failed", detail: `${invalid} field(s) flagged by the site after submit` };
   return { outcome: "unconfirmed", detail: `no confirmation text recognized (now at ${page.url()})` };
 }

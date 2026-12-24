@@ -162,3 +162,12 @@ test("an application never goes to an address given for another reason", () => {
     "Apply by email at jobs@acme.org",
   ]) assert.equal(to(yes), "jobs@acme.org", yes);
 });
+
+test("an email application that needs more than a resume waits for a person", async () => {
+  const { hasSendInstructions } = await import("../src/email.ts");
+  const asks = (description: string) => hasSendInstructions({ description });
+  assert.equal(asks("To apply, send your resume to jobs@civic.org."), false);
+  assert.equal(asks("To apply, email jobs@civic.org the following:\n- your resume\n- a writing sample\n- three references"), true);
+  assert.equal(asks("Send your resume to jobs@civic.org. Subject: Analyst 2027"), true);
+  assert.equal(asks("Send your resume and salary requirements to jobs@civic.org."), true);
+});

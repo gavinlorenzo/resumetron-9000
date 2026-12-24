@@ -17,7 +17,7 @@ import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packet
 import { addCoverLetter } from "./prepare.ts";
 import type { Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
-import { coverRequested } from "./posting.ts";
+import { asksForAWord, coverRequested } from "./posting.ts";
 import { isBambooUrl, isBreezyUrl } from "./sources.ts";
 import { errorMessage, sleep } from "./util.ts";
 
@@ -171,12 +171,14 @@ interface ApplyOptions {
 }
 
 /** Opens the application form, fills it, and submits only when told to. */
-export async function processForm(
-  ctx: Ctx,
-  job: Job,
-  packet: Packet,
-  opts: ApplyOptions,
-): Promise<FormResult> {
+export async function processForm(ctx: Ctx, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
+  const word = opts.insist || opts.handoff ? undefined : asksForAWord(job.description);
+  if (!word) return await complete(ctx, job, packet, opts);
+  const result = await complete(ctx, job, packet, { ...opts, submit: false });
+  return result.status === "ready" ? { status: "needs_human", detail: `the posting asks for something to show you read it: "${word.slice(0, 160)}". Add it, then send it yourself` } : result;
+}
+
+async function complete(ctx: Ctx, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
   const onWorkday = isWorkdayUrl(job.applyUrl);
   if (!onWorkday && !job.autoApplicable && !opts.handoff) {
     if (ctx.cfg.email?.send && applyByEmailAddress(job)) return emailApplication(ctx, job, packet, opts.submit);

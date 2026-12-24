@@ -58,6 +58,13 @@ const WORK_STATUS = /\b(citizen\w*|sponsor\w*|visa|right to work|work (status|pe
 export const AI_CHECK =
   /\b(are you (a )?(human|robot|bot)|if you('re| are) (an? )?(ai|llm|language model|bot|automated)|(ai|llm|chatgpt|language model|automated tool)s? (should|must|will)|ignore (all |any )?(previous|prior|above)|type the word|include the (word|phrase)|what is \d+\s*[+x*-]\s*\d+|prove you('re| are) (a )?human)\b/i;
 
+const AI = String.raw`\b(ai|a\.i\.|chat ?gpt|llms?|language models?|artificial intelligence)\b`;
+const APPLICATION = String.raw`\b(application|cover letter|resume|cv|answers?|responses?|essays?)\b`;
+const AI_USE = new RegExp(`${AI}.*${APPLICATION}|${APPLICATION}.*${AI}`, "i");
+/** "Did you use AI to write any part of this application?", and not "Do you have experience with AI tools?" */
+export const asksAboutAiUse = (label: string) =>
+  /\bare you an? (real|actual) (person|human)\b/i.test(label) || (AI_USE.test(label) && /\b(us(e|ed|ing)|writ(e|ten|ing)|wrote|generat\w*|creat\w*|complet\w*|prepar\w*|assist\w*|help\w*|without)\b/i.test(label));
+
 const placeOf = (p: Pool) => [p.contact.city, p.contact.state].filter(Boolean).join(", ") || undefined;
 const linkTo = (re: RegExp) => (p: Pool) => p.contact.links.find((l) => re.test(l));
 
@@ -145,18 +152,24 @@ export function educationDate(label: string, date?: string): string | undefined 
   return m && MONTHS.find((x) => x.toLowerCase().startsWith(m));
 }
 
-/** "2023 - Present", "Expected May 2027", or an end year still ahead: not finished yet. */
-const inProgress = (date: string) => {
+/** "2023 - Present", "Expected May 2027", or an end that isn't past yet: not finished. A bare year counts once it is over. */
+export const inProgress = (date: string, now = new Date()) => {
   if (/present|current|now|expected|anticipated|in progress/i.test(date)) return true;
-  const end = date.match(/(\d{4})\s*$/);
-  return end ? Number(end[1]) > new Date().getFullYear() : false;
+  const end = date.match(/(?:\b([a-z]{3})[a-z]*\.?,?\s+|\b(\d{1,2})\/)?(\d{4})\s*$/i);
+  if (!end) return false;
+  const named = MONTHS.findIndex((m) => m.toLowerCase().startsWith(end[1]?.toLowerCase() ?? "-"));
+  const month = named >= 0 ? named : end[2] ? Number(end[2]) - 1 : 11;
+  return new Date(Number(end[3]), month + 1, 1) > now;
 };
 
-/** The highest education finished: the first completed degree, or "Some College" while the only one is in progress. */
-function attained(p: Pool): string | undefined {
+const LEVELS = [/^associate/i, /^bachelor/i, /^master/i, /^(doctor|juris)/i];
+
+/** The highest degree finished, or "Some College" while the only one is in progress. */
+export function attained(p: Pool, now = new Date()): string | undefined {
   const entries = p.sections.flatMap((s) => (s.type === "education" ? s.entries : []));
-  const done = entries.find((e) => !inProgress(e.date));
-  if (done) return degreeLevel(done.degree);
+  const level = (degree: string) => LEVELS.findIndex((re) => re.test(degree));
+  const done = entries.filter((e) => !inProgress(e.date, now)).map((e) => degreeLevel(e.degree)!);
+  if (done.length) return done.reduce((best, d) => (level(d) > level(best) ? d : best));
   return entries.length ? "Some College" : undefined;
 }
 
@@ -228,6 +241,8 @@ function sameMeaning(answer: string, options: string[]): string | undefined {
   return same.length === 1 ? same[0] : undefined;
 }
 
+const NEGATIVE = /\b(no|not|non|never|none|neither|nor|without|cannot|(don|doesn|isn|aren|wasn|haven|can|won) t)\b/;
+
 function matchOne(answer: string, options: string[]): string | undefined {
   const a = normalize(answer);
   if (!a) return undefined;
@@ -248,7 +263,8 @@ function matchOne(answer: string, options: string[]): string | undefined {
   if (prefix.length === 1 || (prefix.length > 1 && prefix[0].length < prefix[1].length)) return saysMore(prefix[0]) ? undefined : prefix[0];
   // Whole words only, and not for very short answers: "GA" must never pick "Michigan".
   if (a.length < 3) return undefined;
-  const contains = options.filter((o) => ` ${normalize(o)} `.includes(` ${a} `));
+  // "Veteran" must never pick "I am not a protected veteran".
+  const contains = options.filter((o) => ` ${normalize(o)} `.includes(` ${a} `) && NEGATIVE.test(normalize(o)) === NEGATIVE.test(a));
   return contains.length === 1 ? contains[0] : undefined;
 }
 
@@ -415,20 +431,21 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     return isResume ? { field: f, status: "fill", value: inp.resumePath, source: "file" } : missing(f, "only you can provide this file");
   }
   if (AI_CHECK.test(label)) return { field: f, status: "needs_human", reason: "this looks like a check for AI-written applications; answer it yourself" };
-  // Your contact details come before any saved answer: only they belong in a box that names one.
+  const own = bank.answers.find((a) => a.match === exactMatch(label));
+  if (!own && asksAboutAiUse(label)) return { field: f, status: "needs_human", reason: "only you can say how AI was used in your application" };
+  const known = inp.known?.find((k) => sameField(k, f));
+  // Your contact details fill a box that names one, unless you answered that very question yourself.
   const detail = f.history ? undefined : fieldFor(label);
   const value = detail?.(pool);
-  if (value) {
+  if (value && !own && !(known?.status === "fill" && known.source === "bank")) {
     const settled = settle(f, value, "identity");
     if (settled.status === "fill") return settled;
   }
-  const known = inp.known?.find((k) => sameField(k, f));
   if (known?.status === "skip") return { field: f, status: "skip", reason: known.reason };
   if (known?.status === "fill") {
     const again = settle(f, known.value, known.source, known.because);
     if (again.status === "fill") return again;
   }
-  const own = bank.answers.find((a) => a.match === exactMatch(label));
   if (own) return settle(f, own.answer, "bank", "your answer to this question");
   // "Start date year", "End date month": a date inside an education or work-history entry, not when you can start.
   if (HISTORY_DATE.test(label.trim())) {

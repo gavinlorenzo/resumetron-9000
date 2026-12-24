@@ -403,3 +403,24 @@ test("a site that changes an address box when it is opened again doesn't change 
   assert.deepEqual((await overwritten(page, answers)).map((r) => r.field.label), ["Address", "City"], "and a change by the site is noticed");
   await page.close();
 });
+
+test("once anything but a visitor counter goes out, a form is never called safe to send again", async () => {
+  const { submitForm } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  const send = async (to: string) => {
+    await page.route("**/*", (route) => (route.request().method() === "GET" ? route.fulfill({ contentType: "text/html", body: `<div class="no-errors"><form onsubmit="event.preventDefault(); fetch('${to}', { method: 'POST', mode: 'no-cors', body: 'x' }).finally(() => { document.querySelector('#out').textContent = 'All set. Talk soon!'; })"><input type="email"><button type="submit">Submit application</button></form><p id="out"></p></div>` }) : route.fulfill({ body: "ok" })));
+    await page.goto("http://apply.test/");
+    const r = await submitForm(page);
+    await page.unroute("**/*");
+    return [r.outcome, r.stop];
+  };
+  assert.deepEqual(await send("http://forms.example/receive"), ["unconfirmed", undefined]);
+  assert.deepEqual(await send("http://www.google-analytics.com/g/collect"), ["failed", "never_sent"]);
+  await page.close();
+});
+
+test("a posting that asks for a word to show you read it is noticed", async () => {
+  const { asksForAWord } = await import("../src/posting.ts");
+  assert.ok(asksForAWord("We love detail. Please include the word marigold in your cover letter. Thanks."));
+  assert.equal(asksForAWord("You will write clear reports and use Word and Excel. Reset passwords for staff."), undefined);
+});

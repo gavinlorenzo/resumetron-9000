@@ -175,8 +175,15 @@ export function applyByEmailAddress(job: Pick<Job, "description">): string | nul
   return null;
 }
 
-/** Postings with their own subject-line or format rules get a human look before sending. */
-export const hasSendInstructions = (job: Pick<Job, "description">) => /subject line|in the subject|reference (number|code)|job (code|id|number)/i.test(job.description);
+const OWN_RULES = /\bsubject\b|reference (number|code)|job (code|id|number)/i;
+const MORE_TO_SEND = /\b(references|(writing|work|code|design) samples?|samples of|portfolio|transcripts?|salary|compensation|pay (requirements?|expectations?)|certificat\w*|licen[sc]es?|headshot|photo|video|availability|questionnaire|application form|answers? to|short (essay|paragraph|statement))\b/i;
+
+/** The posting wants its own subject line, or more than a resume and letter: a person sends that one. */
+export function hasSendInstructions(job: Pick<Job, "description">): boolean {
+  const lines = job.description.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  const at = lines.findIndex((l) => l.includes(applyByEmailAddress(job) ?? "\n"));
+  return OWN_RULES.test(job.description) || (at >= 0 && MORE_TO_SEND.test(lines.slice(Math.max(0, at - 6), at + 7).join("\n")));
+}
 
 export function applicationEmail(job: Job, name: string, coverText: string | undefined, resumePath: string, coverPath?: string): OutboundMessage {
   // A letter goes only to an employer who asked for one.
