@@ -124,7 +124,7 @@ async function readMail(ctx: Ctx, camp: CampaignCtx, dryRun: boolean): Promise<v
   const { cfg, ledger, log } = ctx;
   if (!ctx.mailbox || dryRun) return; // news of an interview is emailed on
   try {
-    const inbox = await syncInbox(ctx.mailbox, ledger, { llm: ctx.llm, limit: cfg.email?.maxPerSync ?? 200, log });
+    const inbox = await syncInbox(ctx.mailbox, ledger, { llm: ctx.llm, limit: cfg.email?.maxPerSync ?? 200, log, self: cfg.email?.address });
     if (inbox.alerts.length) log(`LinkedIn alerts: ${inbox.alerts.length} job(s) named, ${await addAlerts(camp, inbox.alerts)} new one(s) found on the employer's own board.`);
     if (inbox.outcomes.length) log(`Inbox: ${inbox.outcomes.join("; ")}`);
     for (const o of inbox.outcomes) ledger.note("outcome", o);

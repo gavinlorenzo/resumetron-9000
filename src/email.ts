@@ -266,6 +266,7 @@ function sentFrom(from: string, company: string): boolean {
   const initials = normalize(company).split(" ").filter((w) => !/^(of|and|the|for|in|a)$/.test(w)).map((w) => w[0]).join("");
   return domain === joined || (domain.length >= 4 && (joined.startsWith(domain) || (joined.length >= 4 && domain.startsWith(joined)))) || (words.length >= 3 && domain === initials);
 }
+const ONE_TIME_CODE = /\b(security|verification|confirmation|one.?time|access|sign.?in|login) (pass)?code\b|\bverify your (e-?mail|account|identity)\b/i;
 /** A subject line an employer would write to someone who applied. */
 const HIRING_SUBJECT = /\b(interview|phone (screen|call)|screening call|your application|application (for|to|status|update|received)|candidate|candidacy|job offer|offer letter|next steps?|assessment|availability|hiring)\b/i;
 
@@ -370,14 +371,16 @@ export interface Reply {
 export async function syncInbox(
   mailbox: Mailbox,
   ledger: Ledger,
-  opts: { llm?: Llm; limit: number; log: (s: string) => void },
+  opts: { llm?: Llm; limit: number; log: (s: string) => void; self?: string },
 ): Promise<{ read: number; matched: number; outcomes: string[]; replies: Reply[]; alerts: Alert[] }> {
   const after = Number(ledger.meta("imapUid") ?? 0);
   const apps = ledger.sentApplications();
   const earliest = apps.length ? new Date(apps[apps.length - 1].submitted_at) : new Date();
   const headers = await mailbox.fetchHeaders(after, earliest, opts.limit);
   const fromLinkedIn = headers.filter((m) => ALERT_SENDER.test(m.from) && /job|hiring/i.test(m.subject));
-  const candidates = headers.filter((m) => !ledger.hasEmail(m.messageId) && worthReading(m, apps));
+  // The tool's own notices land in this inbox too, and a one-time code is of no use by the time a run reads it.
+  const ours = (m: InboundMessage) => m.from.toLowerCase() === opts.self?.toLowerCase();
+  const candidates = headers.filter((m) => !ours(m) && !ONE_TIME_CODE.test(m.subject) && !ledger.hasEmail(m.messageId) && worthReading(m, apps));
   const texts = await mailbox.fetchText([...candidates, ...fromLinkedIn].map((m) => m.uid));
   const messages = candidates.map((m) => ({ ...m, text: texts.get(m.uid) ?? "" }));
   const outcomes: string[] = [];

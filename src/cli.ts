@@ -538,7 +538,7 @@ mail
     if (!email) throw new Error("no email section in config.yaml");
     return withLedger(async (ledger) => {
       const mailbox = liveMailbox(email, w.root);
-      const r = await syncInbox(mailbox, ledger, { llm: llmFor(w, ledger), limit: email.maxPerSync, log });
+      const r = await syncInbox(mailbox, ledger, { llm: llmFor(w, ledger), limit: email.maxPerSync, log, self: email.address });
       await passOn({ cfg, ledger, mailbox }, r.replies);
       log(`Read ${r.read} new message(s); ${r.matched} about your applications.${r.outcomes.length ? `\n${r.outcomes.join("\n")}` : ""}`);
       for (const e of ledger.recentEmails(10)) log(`  ${e.at.slice(0, 10)} ${e.kind.padEnd(12)} ${e.from_domain.padEnd(24)} ${e.subject.slice(0, 60)}`);
