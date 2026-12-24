@@ -111,11 +111,17 @@ async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: bool
 /** The site didn't show the form this time. That says nothing about the job, so it's tried again later. */
 export class TurnedAway extends Error {
   readonly host: string;
-  constructor(url: string, why: string) {
+  /** refused: the site may be turning this computer away. no_form: only this page came up without one. */
+  readonly kind: "refused" | "no_form";
+  constructor(url: string, why: string, kind: "refused" | "no_form" = "refused") {
     super(`${new URL(url).host} didn't open (${why})`);
     this.host = new URL(url).host;
+    this.kind = kind;
   }
 }
+
+/** The job's own page no longer exists. */
+export class Gone extends Error {}
 
 /** Opens a hosted form and reads its fields; null when the page has no application form. A page can come up empty once, so it gets a second try. */
 const openForm = async (ctx: Ctx, page: Page, job: Job, resumePath?: string) => (await readForm(ctx, page, job, resumePath)) ?? (await readForm(ctx, page, job, resumePath));
@@ -124,6 +130,7 @@ async function readForm(ctx: Ctx, page: Page, job: Job, resumePath?: string) {
   const res = await page.goto(job.applyUrl, { waitUntil: "domcontentloaded", timeout: ctx.cfg.browser.navigationTimeoutMs }).catch((e) => {
     throw new TurnedAway(job.applyUrl, /timeout/i.test(errorMessage(e)) ? "no answer in time" : "it refused this computer or couldn't be reached");
   });
+  if (res && [404, 410].includes(res.status())) throw new Gone(`closed: its page is gone (${job.applyUrl})`);
   if (res && ([403, 429].includes(res.status()) || res.status() >= 500)) throw new TurnedAway(job.applyUrl, `HTTP ${res.status()}`);
   await page.waitForSelector("input, textarea, select", { timeout: 20_000 }).catch(() => {});
   await page.waitForTimeout(1000);
@@ -150,7 +157,7 @@ export async function checkForm(ctx: Ctx, job: Job, dir: string, mode: Config["m
     // Workday shows its questions only after signing in, so this only makes sure the posting opens.
     if (isWorkdayUrl(job.applyUrl)) return workdayClosed(await openAdvert(page, job.applyUrl, ctx.cfg.browser.navigationTimeoutMs));
     const fields = await openForm(ctx, page, job);
-    if (!fields) return { status: "needs_human", detail: `no application form recognized at ${job.applyUrl}` };
+    if (!fields) throw new TurnedAway(job.applyUrl, "it showed no application form", "no_form");
     const pitch = notAJob(`${await page.locator("body").innerText().catch(() => "")}\n${fields.map((f) => f.label).join("\n")}`);
     if (pitch) return { status: "rejected", detail: `the form shows this isn't a job: ${pitch}` };
     mkdirSync(dir, { recursive: true });

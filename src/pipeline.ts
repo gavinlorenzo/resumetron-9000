@@ -1,6 +1,6 @@
 import { availability } from "./forms/judge.ts";
 import { join } from "node:path";
-import { TurnedAway, applicant, checkForm, processForm } from "./apply.ts";
+import { Gone, TurnedAway, applicant, checkForm, processForm } from "./apply.ts";
 import { addAlerts, type CampaignCtx, FROM_INDEX, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
 import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
@@ -365,9 +365,15 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
         log(`Token budget reached: ${e.message}. Stopping this run.`);
         break;
       }
+      if (e instanceof Gone) {
+        log(`  ${e.message}`);
+        ledger.setStatus(p.job.id, "rejected", { reason: e.message });
+        bump("rejected");
+        continue;
+      }
       if (e instanceof TurnedAway) {
         // Asking a site that refuses only makes it worse: its other jobs wait for the next run too.
-        refusing.set(e.host, 0);
+        if (e.kind === "refused") refusing.set(e.host, 0);
         const known = screenOf(ledger.must(p.job.id));
         const times = (known.turnedAway ?? 0) + 1;
         ledger.setScreen(p.job.id, { ...known, turnedAway: times });

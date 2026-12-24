@@ -108,6 +108,7 @@ export async function fakeBoard(): Promise<FakeBoard> {
       });
       return;
     }
+    if (req.url?.startsWith("/gone")) return void res.writeHead(404, { "Content-Type": "text/html" }).end("<h1>Not found</h1>");
     res.writeHead(200, { "Content-Type": "text/html" }).end(form);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

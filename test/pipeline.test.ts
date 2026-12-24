@@ -592,3 +592,13 @@ test("an email that never left is not counted as an application, and is never fo
   assert.equal(dueFollowups(ledger, { afterDays: 7, everyDays: 7, max: 2 }, Date.now() + 9 * 86_400_000).length, 0);
   ledger.close();
 });
+
+test("a job whose application page is gone counts as closed and is not left for you", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "review" });
+  ctx.sources!.sweep = async () => [job(1, "Policy Analyst", { applyUrl: `${board.url}/gone/1` })];
+  await run(ctx);
+  assert.deepEqual(ledger.byStatus("needs_human").map((r) => r.id), []);
+  assert.match(ledger.get("job1")!.reason!, /closed: its page is gone/);
+  assert.equal(ledger.get("job1")!.status, "rejected");
+  ledger.close();
+});
