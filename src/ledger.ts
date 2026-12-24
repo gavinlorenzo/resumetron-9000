@@ -126,6 +126,7 @@ export interface TrackRow {
 }
 
 export interface SentApplication {
+  status: "submitted" | "unconfirmed";
   id: string;
   company: string;
   title: string;
@@ -603,7 +604,7 @@ export class Ledger {
     const notes = this.db.prepare("SELECT message_id FROM outreach WHERE job_id = ? AND message_id IS NOT NULL");
     const rows = this.db
       .prepare(
-        `SELECT id, company, title, track_id, outcome, submitted_at, email_msg_id, url FROM jobs
+        `SELECT id, company, title, status, track_id, outcome, submitted_at, email_msg_id, url FROM jobs
          WHERE status IN ('submitted','unconfirmed') AND submitted_at >= ? ORDER BY submitted_at DESC`,
       )
       .all(daysAgo(sinceDays)) as any[];

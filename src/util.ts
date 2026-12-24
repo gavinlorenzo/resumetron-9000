@@ -6,8 +6,11 @@ export const shortHash = (s: string) => createHash("sha1").update(s).digest("hex
 
 export const collapse = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** "José" as "Jose". Letters of other scripts stay as they are. */
+const plainLetters = (s: string) => (/[^\x00-\x7f]/.test(s) ? s.normalize("NFD").replace(/\p{M}/gu, "") : s);
+
 export const normalize = (s: string) =>
-  collapse(s.toLowerCase().replace(/[^a-z0-9+#]+/g, " "));
+  collapse(plainLetters(s).toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, " "));
 
 const ENTITIES: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "'", lsquo: "'",
@@ -44,7 +47,7 @@ export function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export const safeFileName = (s: string) => s.trim().replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
+export const safeFileName = (s: string) => plainLetters(s).trim().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "");
 
 export class HttpError extends Error {
   readonly status: number;

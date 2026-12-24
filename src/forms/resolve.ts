@@ -287,7 +287,7 @@ function matchOne(answer: string, options: string[]): string | undefined {
   const starts = (long: string, short: string) => short !== "" && `${long} `.startsWith(`${short} `);
   const rest = (o: string) => (starts(normalize(o), a) ? normalize(o).slice(a.length) : "");
   // An option that adds a condition or a detail they never gave: "in progress", "with a disability".
-  const saysMore = (o: string) => QUALIFIED.test(rest(o)) || (/\b(hispanic|latin\w*)\b/i.test(rest(o)) && !/\b(not|non)\b/i.test(rest(o))) || (/^(yes|no)$/.test(a) && /\b(with|but|if|only|except|unless|limited|sponsor\w*|require\w*)\b/i.test(o)) || (a === "asian" && /^asian indian/i.test(o));
+  const saysMore = (o: string) => QUALIFIED.test(rest(o)) || (/\b(hispanic|latin\w*)\b/i.test(rest(o)) && !/\b(not|non)\b/i.test(rest(o))) || (/^(yes|no)$/.test(a) && /\b(with|but|if|only|except|unless|limited|sponsor\w*|require\w*|visa|h-?1b|f-?1|opt|cpt|ead|green card|permanent|citizen\w*|status|currently|without)\b/i.test(o)) || (a === "asian" && /^asian indian/i.test(o));
   const prefix = options
     .filter((o) => starts(normalize(o), a) || starts(a, normalize(o)))
     .sort((x, y) => x.length - y.length);

@@ -15,6 +15,8 @@ import type { Goal } from "./schema.ts";
 const log = (s: string) => console.log(s);
 
 const minFit = (cfg: Config, breadth: Goal["breadth"]) => (breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit);
+/** Applications the site refused, while the job may still be open. */
+const notAccepted = (ledger: Ledger) => ledger.byStatus("failed").filter((r) => !r.reason?.startsWith("closed:"));
 const droppedByAnswers = (ledger: Ledger) => ledger.byStatus("skipped").filter((r) => r.stop === "ruled_out");
 
 /** The queue for an assistant to read: every question in full. */
@@ -27,6 +29,7 @@ export function queueData(ledger: Ledger, cfg: Config, breadth: Goal["breadth"])
     ready: ledger.byStatus("ready").map(brief),
     waitingForHumanCheck: person.map(brief),
     stopped: ledger.byStatus("needs_human").filter((r) => r.stop !== "human_check").map(brief),
+    notAccepted: notAccepted(ledger).map(brief),
     droppedByAnswers: droppedByAnswers(ledger).map(brief),
     turnedDown: ledger.turnedDown(minFit(cfg, breadth)).map(brief),
     ruledOut: ledger.ruledOut().map(brief),
@@ -59,6 +62,10 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
     ledger.byStatus("needs_human").filter((r) => !listed.has(r.id)).map((r) => `${line(r)}\n            ${(r.reason ?? "").slice(0, 160)}`),
   );
   section(
+    "The site didn't take these (resumetron apply <id> --handoff opens one, filled in, for you to send)",
+    notAccepted(ledger).map((r) => `${line(r)}\n            ${(r.reason ?? "").slice(0, 200)}`),
+  );
+  section(
     "Dropped because of your answers (resumetron apply <id> applies anyway)",
     droppedByAnswers(ledger).map((r) => `${line(r)}\n            ${r.reason!.slice(0, 200)}`),
   );
@@ -72,7 +79,7 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
     ledger.ruledOut().map((r) => `${line(r)}\n            ${(r.reason ?? "").replace(/^gate: /, "").slice(0, 200)}`),
     5,
   );
-  section("Sent, latest first", ledger.sentApplications().map((a) => `  ${a.id.slice(0, 8)}  ${a.submitted_at.slice(0, 10)}  ${a.company} | ${a.title}${a.outcome && a.outcome !== "none" ? `  (${a.outcome})` : ""}`));
+  section("Sent, latest first", ledger.sentApplications().map((a) => `  ${a.id.slice(0, 8)}  ${a.submitted_at.slice(0, 10)}  ${a.company} | ${a.title}${a.status === "unconfirmed" ? "  (may not have arrived: the site never confirmed it)" : ""}${a.outcome && a.outcome !== "none" ? `  (${a.outcome})` : ""}`));
   section(`${cfg.submit === "auto" ? "Next to go out" : "Next to be prepared for you"} (${queued.length})`, queued.map(line), 5);
   if (held) log(`  ${held} more wait: the limit is ${cfg.quota.maxPerCompanyPer30Days} applications per employer in 30 days`);
   section("Good matches to finish yourself (open the link, or resumetron apply <id> --handoff)", yours.map((r) => `${line(r)}\n            ${screenOf(r).employerUrl ?? r.url}${/myworkdayjobs\.com/.test(`${r.url} ${r.apply_url ?? ""}`) && !cfg.workday.createAccounts ? "  (Workday: Resumetron can send these once you allow accounts, see the README)" : ""}`));

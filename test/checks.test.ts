@@ -321,6 +321,9 @@ test("option lists name things in full", async () => {
   const { matchOption } = await import("../src/forms/resolve.ts");
   assert.equal(matchOption("No", ["Yes", "Not sure"]), undefined);
   assert.equal(matchOption("Yes", ["Yes, with sponsorship", "No"]), undefined);
+  assert.equal(matchOption("Yes", ["Yes, currently on H1B", "No"]), undefined);
+  assert.equal(matchOption("No", ["Yes", "No, I am not authorized without a visa"]), undefined);
+  assert.equal(matchOption("Yes", ["Yes, I am 18 or older", "No"]), "Yes, I am 18 or older");
   assert.equal(matchOption("Asian", ["Asian Indian", "White"]), undefined);
   assert.equal(matchOption("Asian", ["Asian (Not Hispanic or Latino)", "White (Not Hispanic or Latino)"]), "Asian (Not Hispanic or Latino)");
   assert.equal(matchOption("The University of Springfield", ["University of Springfield", "University of Springfield at Shelbyville"]), "University of Springfield");
@@ -682,4 +685,13 @@ test("an age or time in school is not years of experience", () => {
     "Requires 4 years of college or equivalent experience.",
   ]) assert.equal(checkGates(posting(text), el({ yearsExperience: 0, degree: "bachelor" })).reject, null, text);
   assert.equal(checkGates(posting("Must be 18 years old and have at least 6 years of experience."), el({ yearsExperience: 0 })).reject?.gate, "years");
+});
+
+test("names keep their letters in file names and company keys", async () => {
+  const { safeFileName } = await import("../src/util.ts");
+  const { companyKey } = await import("../src/ledger.ts");
+  assert.equal(safeFileName("José Núñez"), "Jose_Nunez");
+  assert.equal(safeFileName("王小明"), "王小明");
+  assert.equal(companyKey("Café Acme, Inc."), companyKey("Cafe Acme"));
+  assert.notEqual(companyKey("株式会社アクメ"), companyKey("ООО Ромашка"));
 });

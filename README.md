@@ -44,7 +44,7 @@ The skill is also on skills.sh, where Snyk's automated audit rates it a critical
 Sending, email, accounts and the schedule are off until you turn them on, and the source is here to read.
 </details>
 
-When you're happy with what you see, set `submit: auto` in `~/.resumetron/config.yaml` and run `resumetron schedule install --every 6`. Until then, every application waits for `resumetron apply <id>`.
+When you're happy with what you see, run `resumetron skip <id>` on any application you don't want sent, set `submit: auto` in `~/.resumetron/config.yaml` and run `resumetron schedule install --every 6`. Until then, every application waits for `resumetron apply <id>`.
 
 ## It does not lie for you
 
