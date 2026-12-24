@@ -54,27 +54,37 @@ export class HttpError extends Error {
   }
 }
 
-/** Workday limits how fast one connection may ask, across all its employers, then blocks it for hours. */
-const PACED = /\.myworkdayjobs\.com$/;
+/** Sites that limit how fast one connection may ask, across all their employers. Going past the limit gets it blocked, by Workday for hours. */
+const PACED = /\.myworkdayjobs\.com$|^apply\.workable\.com$/;
 const GAP_MS = 1500;
-let turn: Promise<unknown> = Promise.resolve();
-const takeTurn = () => (turn = turn.then(() => sleep(GAP_MS)));
+const turns = new Map<string, Promise<unknown>>();
+const takeTurn = (site: string) => {
+  const turn = (turns.get(site) ?? Promise.resolve()).then(() => sleep(GAP_MS));
+  turns.set(site, turn);
+  return turn;
+};
+/** Sites that kept refusing: they aren't asked again while this process runs. */
+const refusing = new Set<string>();
 
-/** Reads JSON. A server that asks for a pause (429, 503) gets one, twice, before this gives up. */
-export async function fetchJson(url: string, init: RequestInit = {}): Promise<any> {
+/** Fetches a page, or throws. A server that asks for a pause (429, 503) gets one, twice, before this gives up on it. */
+export async function politeFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const { host, hostname } = new URL(url);
+  const site = hostname.split(".").slice(-2).join(".");
   for (let tries = 1; ; tries++) {
-    if (PACED.test(new URL(url).hostname)) await takeTurn();
-    const res = await fetch(url, {
-      ...init,
-      headers: { "User-Agent": "resumetron-9000", Accept: "application/json", ...init.headers },
-      signal: AbortSignal.timeout(30_000),
-    });
-    if (res.ok) return res.json();
-    if ((res.status !== 429 && res.status !== 503) || tries === 3) throw new HttpError(res.status, new URL(url).host);
+    if (PACED.test(hostname)) await takeTurn(site);
+    if (refusing.has(host)) throw new HttpError(429, host);
+    const res = await fetch(url, { ...init, headers: { "User-Agent": "resumetron-9000", ...init.headers }, signal: AbortSignal.timeout(30_000) });
+    if (res.ok) return res;
+    if ((res.status !== 429 && res.status !== 503) || tries === 3) {
+      if (res.status === 429) refusing.add(host);
+      throw new HttpError(res.status, host);
+    }
     const asked = Number(res.headers.get("retry-after"));
     await sleep(Math.min(asked > 0 ? asked * 1000 : tries * 5000, 30_000));
   }
 }
+
+export const fetchJson = async (url: string, init: RequestInit = {}): Promise<any> => (await politeFetch(url, { ...init, headers: { Accept: "application/json", ...init.headers } })).json();
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

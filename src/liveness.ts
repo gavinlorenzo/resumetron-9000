@@ -1,5 +1,5 @@
 import type { Job } from "./schema.ts";
-import { errorMessage } from "./util.ts";
+import { errorMessage, sleep } from "./util.ts";
 
 // Is a posting still open? Checked before tokens are spent screening it, before a packet is
 // built, and before submitting. The ATS's own API answers when there is one; otherwise the
@@ -64,6 +64,7 @@ async function viaApi(job: Job): Promise<Liveness | null> {
     }
     const workable = u.hostname === "apply.workable.com" && u.pathname.match(/^\/([\w-]+)\/j\/(\w+)/);
     if (workable && workable[1] !== "api") {
+      await sleep(500); // it limits bursts
       const res = await get(`https://apply.workable.com/api/v1/accounts/${workable[1]}/jobs/${workable[2]}`);
       if (res.status === 404 || res.status === 410) return { state: "closed", detail: "Workable no longer lists this job" };
       if (!res.ok) return { state: "unknown", detail: `Workable answered HTTP ${res.status}` };

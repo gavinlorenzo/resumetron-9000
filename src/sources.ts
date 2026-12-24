@@ -8,7 +8,7 @@ import { cleanPosting } from "./posting.ts";
 import { sameJob } from "./ledger.ts";
 import type { Meter } from "./llm/index.ts";
 import { createLookup } from "./lookup.ts";
-import { errorMessage, HttpError, canonicalUrl, decodeEntities, fetchJson, htmlToText, shortHash } from "./util.ts";
+import { errorMessage, HttpError, canonicalUrl, decodeEntities, fetchJson, htmlToText, politeFetch, shortHash } from "./util.ts";
 
 // Job sources are official public APIs only. LinkedIn and Indeed are deliberately absent:
 // their terms forbid automated applying and accounts that do it get banned.
@@ -212,7 +212,7 @@ const workableUrl = (account: string, code: string) => `https://apply.workable.c
 async function workablePosting(url: string, company: string): Promise<Job | null> {
   const code = url.match(/\/j\/([A-Z0-9]+)/i)?.[1];
   if (!code) return null;
-  const account = boardFromUrl(url)?.token ?? boardFromUrl((await fetch(url, { signal: AbortSignal.timeout(20_000) })).url)?.token;
+  const account = boardFromUrl(url)?.token ?? boardFromUrl((await politeFetch(url)).url)?.token;
   if (!account) return null;
   const j = await fetchJson(`https://apply.workable.com/api/v1/accounts/${encodeURIComponent(account)}/jobs/${code}`);
   if (j.state !== "published") return null;
