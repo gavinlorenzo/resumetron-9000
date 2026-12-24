@@ -14,7 +14,7 @@ import type { FormField } from "./extract.ts";
 export interface Applicant {
   pool: Pool;
   bank: AnswerBank;
-  goal?: Pick<Goal, "eligibility" | "minSalary">;
+  goal?: Pick<Goal, "eligibility" | "minSalary" | "locations" | "remoteOk" | "remoteOnly">;
 }
 
 export type Verdict =
@@ -48,6 +48,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
   const c = pool.contact;
   const orgs = pool.sections.flatMap((s) => (s.type === "experience" ? s.entries.map((x) => `${x.org} (${x.roles.map((r) => r.dates).join("; ")})`) : []));
   const schools = pool.sections.flatMap((s) => (s.type === "education" ? s.entries.map((x) => `${x.degree}, ${x.school}, ${x.date}`) : []));
+  const where = goal ? [...(goal.remoteOk || goal.remoteOnly ? ["remotely, from home"] : []), ...(goal.remoteOnly ? [] : goal.locations)] : [];
   return [
     ...bank.answers.map((a) => {
       const { about, never } = topic(a.match);
@@ -62,6 +63,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
     ...(goal?.minSalary ? [`The least they would accept is $${goal.minSalary.toLocaleString("en-US")} a year for full-time work, which is $${(goal.minSalary / 2080).toFixed(2)} an hour. Pay that reaches this is acceptable to them.`] : []),
     `Their own contact details: full legal name ${c.name}${[["email", c.email], ["phone", c.phone], ["street address", c.address], ["city", c.city], ["state", c.state], ["ZIP code", c.zip], ["country", c.country], ["links", c.links.join(" ")]].map(([k, v]) => (v ? `; ${k} ${v}` : "")).join("")}.`,
     `They live in ${[c.city, c.state, c.country].filter(Boolean).join(", ") || "a place they haven't given"}.`,
+    ...(where.length ? [`Where they would like to work: ${where.join("; ")}. This says nothing about relocating, commuting or travel.`] : []),
     `Employers on their resume: ${orgs.join("; ") || "none given"}.`,
     ...(schools.length ? [`Their education: ${schools.join("; ")}. "Present" or a year still ahead means they are studying there now.`] : []),
     ...pool.facts,
@@ -88,7 +90,7 @@ const SYSTEM = `You help someone apply for jobs. You are given the questions on 
 "write": a text question that asks for something in their own words, such as why they want the job, what they did, or an example, and their background holds real material for it. Someone else will write it.
 "ask": everything else. This includes promises, preferences and opinions they haven't given, personal facts they haven't mentioned, relatives, legal history, and anything you are unsure about.
 
-Their background is complete about jobs, licenses, certifications, and the products and tools they have worked with. When a question asks whether they have a named one ("Do you hold a life insurance license?", "Have you worked with Salesforce?", "Have you worked at a startup?") and nothing they said or listed comes close, the answer is "No", with the statement that says so as the basis. This covers only what a resume would list. How they worked, such as remotely, is not on a resume: "ask".
+Their background is complete about jobs, licenses, certifications, and the products and tools they have worked with. When a question asks whether they have a named one ("Do you hold a life insurance license?", "Have you worked with Salesforce?", "Have you worked at a startup?") and nothing they said or listed comes close, the answer is "No", with the statement that says so as the basis. This covers only what a resume would list. How they worked, such as remotely, is not on a resume: "ask". Their total years of work experience are the years their jobs in the background cover, with overlapping years counted once; copy the dates of the earliest job as the basis.
 
 Applying already says they are willing to do the job's everyday work. "Are you comfortable talking with customers by phone most of the day?", "Can you work at a fast pace?" and "Are you willing to learn new software?" get "Yes" from that statement, unless something they said goes against it. It covers nothing else: hours, dates, training schedules, travel, pay, equipment, internet, workspace, health, lifting, driving, tests, checks and contracts each need their own statement.
 

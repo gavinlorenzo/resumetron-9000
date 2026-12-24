@@ -329,7 +329,10 @@ export async function submitForm(page: Page): Promise<Sent> {
     await button.click();
     const result = await readOutcome(page, before);
     // Still on the form and nothing went to the site: it was never sent, so trying again is safe.
-    if (result.outcome === "unconfirmed" && !sent && page.url() === before.url && (await submitButton(page))) {
+    if (result.outcome === "unconfirmed" && !sent && page.url() === before.url) {
+      // Cloudflare's check has no picture to solve: the form just waits for it, with its button saying "Submitting".
+      if (await page.locator('script[src*="challenges.cloudflare.com/turnstile"]').count()) return { outcome: "blocked", detail: `${HUMAN_CHECK} before it would send`, stop: "human_check" };
+      if (!(await submitButton(page))) return result;
       return { outcome: "failed", detail: `the form never sent anything after Submit was pressed; it is safe to try again`, stop: "never_sent" };
     }
     return result;

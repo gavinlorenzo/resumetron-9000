@@ -385,7 +385,8 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     return value ? { field: f, status: "fill", value, source: f.kind === "file" ? "file" : "cover" } : missing(f, "no cover letter prepared");
   }
   if (f.kind === "file") {
-    const isResume = /resume|\bcv\b|curriculum/i.test(label) || (f.required && /attach|upload|^$/i.test(label));
+    const another = /reference|transcript|portfolio|writing sample|certificat|licen[sc]e|photo|diploma/i.test(label);
+    const isResume = /resume|\bcv\b|curriculum/i.test(label) || (f.required && !another && /attach|upload|^$/i.test(label));
     return isResume ? { field: f, status: "fill", value: inp.resumePath, source: "file" } : missing(f, "only you can provide this file");
   }
   if (AI_CHECK.test(label)) return { field: f, status: "needs_human", reason: "this looks like a check for AI-written applications; answer it yourself" };
