@@ -87,7 +87,10 @@ export function findProvider(): FoundProvider | undefined {
   const onPath = (cmd: string) => spawnSync(process.platform === "win32" ? "where" : "which", [cmd], { stdio: "ignore", windowsHide: true }).status === 0;
   if (onPath("claude"))
     return {
-      name: "your Claude subscription, through Claude Code",
+      // With a key set, Claude Code uses it in place of the subscription.
+      name: process.env.ANTHROPIC_API_KEY
+        ? "Claude Code. ANTHROPIC_API_KEY is set, so Claude Code bills that key for each request and not your subscription. To use the subscription, unset the key"
+        : "your Claude subscription, through Claude Code",
       yaml: `  type: command\n  # Uses your Claude Code default model for resumes and form questions. Add --model to choose one.\n  command: ${CLAUDE} --tools ""\n  fastCommand: ${CLAUDE} --tools "" --model sonnet   # screens postings`,
       lookup: `${CLAUDE} --model sonnet --tools "WebSearch" --allowedTools "WebSearch"`,
     };

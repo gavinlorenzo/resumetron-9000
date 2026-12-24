@@ -197,7 +197,7 @@ export async function prepPack(
   stories: z.infer<typeof Story>[],
   stage: string,
   gaps: string[],
-): Promise<{ path: string; removed: string[] }> {
+): Promise<string> {
   const g = groundsFor(pool, row);
   const storyText = stories.map((s) => `${s.id}: ${s.title}\n${s.situation} ${s.task} ${s.action} ${s.result} ${s.reflection ?? ""}`).join("\n\n");
   const r = await completeJson(
@@ -218,15 +218,8 @@ export async function prepPack(
     `{"questions": [{"question": "", "why": "", "story": "<story id or null>", "notes": ""}], "gaps": [{"gap": "", "honest_answer": ""}], "ask_them": [], "themes": []}`,
   );
   const own = `${g.own}\n${storyText}`;
-  const removed: string[] = [];
-  const keep = (s: string) => {
-    let out = s;
-    for (const bad of checkProse(s, own, job.description)) {
-      removed.push(`${bad.sentence} [${bad.problem}]`);
-      out = out.replace(bad.sentence, "").trim();
-    }
-    return out;
-  };
+  // Advice is left as written. What they would say aloud is checked against what they've told us, and doubts are listed.
+  const doubts = r.gaps.flatMap((x) => checkProse(x.honest_answer, own, job.description).map((bad) => `${bad.sentence} [${bad.problem}]`));
   const byId = new Map(stories.map((s) => [s.id, s]));
   const md = [
     `# Interview prep: ${job.title} at ${job.company}`,
@@ -235,16 +228,16 @@ export async function prepPack(
     `## Likely questions\n${r.questions
       .map((q, i) => {
         const st = q.story ? byId.get(q.story) : undefined;
-        return `### ${i + 1}. ${q.question}\n*Why likely:* ${q.why}\n${st ? `*Your story:* **${st.title}** (${st.id}): ${st.result}\n` : "*Your story:* none fits yet: worth building one.\n"}${keep(q.notes)}`;
+        return `### ${i + 1}. ${q.question}\n*Why likely:* ${q.why}\n${st ? `*Your story:* **${st.title}** (${st.id}): ${st.result}\n` : "*Your story:* none fits yet: worth building one.\n"}${q.notes}`;
       })
       .join("\n\n")}`,
-    `## Gaps they may probe\n${r.gaps.map((x) => `- **${x.gap}**: ${keep(x.honest_answer)}`).join("\n")}`,
+    `## Gaps they may probe\n${r.gaps.map((x) => `- **${x.gap}**: ${x.honest_answer}`).join("\n")}`,
     `## Questions to ask them\n${r.ask_them.map((q) => `- ${q}`).join("\n")}`,
-    removed.length ? `## Removed for citing unverified facts\n${removed.map((x) => `- ${x}`).join("\n")}` : "",
+    doubts.length ? `## Check these before you say them\nThey go past what your background says.\n${doubts.map((x) => `- ${x}`).join("\n")}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
   const path = join(row.packet_dir!, `prep-${stage.replace(/[^\w]+/g, "-").toLowerCase()}.md`);
   writeFileSync(path, `${md}\n`);
-  return { path, removed };
+  return path;
 }

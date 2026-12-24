@@ -683,6 +683,7 @@ program
       await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
       const questions = openQuestions(ledger);
       if (!questions.length) return log("No questions are waiting.");
+      const waiting = ledger.byStatus("needs_human");
       if (id) {
         const q = questions.find((x) => x.id === id);
         if (!q) throw new Error(`no waiting question ${id}; see resumetron queue`);
@@ -706,8 +707,10 @@ program
           rl.close();
         }
       }
-      const n = await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
-      log(n ? `Saved. ${n} application(s) can go out on the next run.` : "Saved.");
+      await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
+      const released = waiting.filter((r) => ledger.must(r.id).status === "matched");
+      log(released.length ? "Saved. Nothing is left to ask for these. They go ahead on the next run, or `resumetron repack <id>` fills one in now for you to look at:" : "Saved.");
+      for (const r of released) log(`  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}`);
     }, w);
   });
 
@@ -722,7 +725,7 @@ program
         : ctx.ledger.byStatus("ready", "needs_human");
       if (!rows.length) return log("Nothing waiting to rebuild.");
       for (const row of rows) {
-        if (!["ready", "needs_human", "failed", "skipped"].includes(row.status)) {
+        if (!["matched", "ready", "needs_human", "failed", "skipped"].includes(row.status)) {
           log(`${row.id.slice(0, 8)} is ${row.status}; only unsent applications are rebuilt`);
           continue;
         }
@@ -850,8 +853,8 @@ program
     withCtx(async (ctx) => {
       const row = ctx.ledger.get(id);
       if (!row?.packet_dir) throw new Error(`no application ${id}`);
-      const { path, removed } = await prepPack(ctx.llm, ctx.pool, row, ctx.ledger.job(row), loadStories(ctx.ws).stories, o.stage, screenOf(row).gaps ?? []);
-      log(`Wrote ${path}${removed.length ? ` (${removed.length} unverifiable sentence(s) removed)` : ""}`);
+      const path = await prepPack(ctx.llm, ctx.pool, row, ctx.ledger.job(row), loadStories(ctx.ws).stories, o.stage, screenOf(row).gaps ?? []);
+      log(`Wrote ${path}`);
     }, { needGoal: false }),
   );
 
@@ -953,7 +956,7 @@ program
       await createLlm(cfg.provider).complete({ purpose: "probe", system: "Reply with the word OK.", messages: [{ role: "user", content: "OK?" }], maxTokens: 2000, fast: true });
       check(true, `provider ${cfg.provider.type}`);
     } catch (e) {
-      check(false, `provider ${cfg.provider.type}: ${errorMessage(e).slice(0, 200)}`);
+      check(false, `provider ${cfg.provider.type}: ${errorMessage(e).slice(0, 600)}`);
     }
     for (const [path, what] of [[w.pool, "pool"], [w.goal, "goal"], [w.answers, "answers"]] as const) {
       try {

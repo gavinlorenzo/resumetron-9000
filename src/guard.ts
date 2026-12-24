@@ -128,8 +128,8 @@ function namesIn(text: string): Set<string> {
       const w = clean(raw);
       if (!w) return;
       const lower = w.toLowerCase();
-      // "12K" or "2019" is a number, checked as one; "3D" or "K12" style tokens are names.
-      if (/^\d[\d,.]*[kmb]?\+?$/i.test(w) || /^\d+(st|nd|rd|th|s)$/i.test(w)) return;
+      // "12K", "2019", "40-member" or "60-90" is a number, checked as one; "3D" or "K12" style tokens are names.
+      if (/^\d[\d,.]*[kmb]?\+?$/i.test(w) || /^\d+(st|nd|rd|th|s)$/i.test(w) || /^\d[\d,.]*([-–]\d[\d,.]*)?([-–][a-z]{2,})*$/.test(w)) return;
       const techy = /[+#]|\w\.\w/.test(w) || /\d/.test(w);
       const shaped = /^[A-Z]{2,}s?$/.test(w) || /[a-z][A-Z]/.test(w);
       const tool = TOOLS.has(lower) || TOOLS.has(lower.replace(/\.$/, ""));

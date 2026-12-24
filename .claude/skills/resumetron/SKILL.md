@@ -109,7 +109,7 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - Most forms make you accept a privacy notice, certify that your answers are true, and agree to texts about the application. Should I accept those for you, or show you each one?
 - If you are a student: when did you start, when do you graduate, and what year are you in? For summer jobs, where will you be and between which dates?
 
-Add what they say to `answers.yaml`. When the run finishes, `resumetron queue` uses the new answers.
+Add what they say to `answers.yaml`. When the run finishes, `resumetron queue` uses the new answers. If the best match stopped on a question they have since answered, `resumetron repack <id>` fills in its form in about a minute without sending it.
 
 Ask about anything else only when a form does. `resumetron queue --json` lists those questions, and each one now has a real job behind it: "The records job at the county wants to know if you have a driver's license." Background checks, lifting, a non-compete, relocation, a quiet place to work and the address of a past job come up this way.
 

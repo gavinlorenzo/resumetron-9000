@@ -134,3 +134,9 @@ test("ordinary counts, weekdays and months in a letter aren't taken for claims",
   for (const s of ["I have two reasons for applying.", "Could we talk on Monday or Tuesday?", "I would welcome twenty minutes to talk."]) assert.deepEqual(checkProse(s, "Clerk"), [], s);
   assert.equal(checkProse("I led two teams.", "Clerk").length, 1);
 });
+
+test("a number joined to a word is checked as the number", () => {
+  assert.deepEqual(checkBullet("Led a 40-member team to 12 tournament wins", SRC, CTX), []);
+  assert.match(checkBullet("Led a 400-member team to 12 tournament wins", SRC, CTX).join(), /400/);
+  assert.deepEqual(checkProse("I led a 40-member team.", SRC, ""), []);
+});
