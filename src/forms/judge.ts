@@ -61,7 +61,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
     ...(e?.degree ? [`Highest degree they have finished: ${e.degree === "none" ? "none" : `${e.degree}'s`.replace("doctorate's", "doctorate")}.`] : []),
     ...(e?.languages.length ? [`Languages they work in: ${e.languages.join(", ")}.`] : []),
     ...(goal?.minSalary ? [`The least they would accept is $${goal.minSalary.toLocaleString("en-US")} a year for full-time work, which is $${(goal.minSalary / 2080).toFixed(2)} an hour. Pay that reaches this is acceptable to them.`] : []),
-    `Their own contact details: full legal name ${c.name}${[["email", c.email], ["phone", c.phone], ["street address", c.address], ["city", c.city], ["state", c.state], ["ZIP code", c.zip], ["country", c.country], ["links", c.links.join(" ")]].map(([k, v]) => (v ? `; ${k} ${v}` : "")).join("")}.`,
+    `Their own contact details: full legal name ${c.name}${[["email", c.email], ["mobile phone", c.phone], ["street address", c.address], ["city", c.city], ["state", c.state], ["ZIP code", c.zip], ["country", c.country], ["links", c.links.join(" ")]].map(([k, v]) => (v ? `; ${k} ${v}` : "")).join("")}.`,
     `They live in ${[c.city, c.state, c.country].filter(Boolean).join(", ") || "a place they haven't given"}.`,
     ...(where.length ? [`Where they would like to work: ${where.join("; ")}. This says nothing about relocating, commuting or travel.`] : []),
     `Employers on their resume: ${orgs.join("; ") || "none given"}.`,

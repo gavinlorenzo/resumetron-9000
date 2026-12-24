@@ -344,6 +344,9 @@ export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fr
   return found;
 }
 
+/** Web searches running side by side. Each takes about half a minute. */
+const LOOKUPS_AT_ONCE = 3;
+
 /**
  * Good matches an aggregator found but can't take an application for: the job index is checked
  * first, which is free. Then a web search proposes the employer's posting, and it counts only when
@@ -359,27 +362,27 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
   let left = cfg.campaign.maxLookupsPerRun;
   const waiting = fromJobs.filter((j) => !employerForm(j) && ledger.probe(lookupKey(j)) === undefined).length;
   if (sources.lookup && waiting) log(`Looking for employers' own forms for ${Math.min(waiting, left)} good match(es)...`);
-  for (const j of fromJobs) {
+  const lookUp = async (j: (typeof fromJobs)[number]): Promise<void> => {
     const key = lookupKey(j);
-    if (employerForm(j)) continue;
+    if (employerForm(j)) return;
     const listed = await sources.employerPosting?.(j.company, j.title);
     if (listed) {
       ledger.addJobs([listed], `b:${listed.source}`);
       found.push(`${j.company} (${listed.source} posting)`);
-      continue;
+      return;
     }
-    if (ledger.probe(key) !== undefined) continue;
+    if (ledger.probe(key) !== undefined) return;
     // An employer whose Workday site is known needs no web search for its next job.
     const site = ledger.probe(workdayKey(j.company));
     if (site) {
       const outcome = await linkForm(ctx, j, [site], found).catch(() => undefined);
-      if (!outcome) continue; // busy: the next run asks again
+      if (!outcome) return; // busy: the next run asks again
       if (outcome.startsWith("form:")) {
         ledger.setProbe(key, outcome);
-        continue;
+        return;
       }
     }
-    if (!sources.lookup || left <= 0 || (tally.linked ?? 0) >= need) continue;
+    if (!sources.lookup || left <= 0 || (tally.linked ?? 0) >= need) return;
     left--;
     let outcome: string;
     try {
@@ -389,7 +392,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       if (row) ledger.setScreen(row.id, { ...screenOf(row), employerUrl: urls.find((u) => ownSite(u, j.company)) ?? urls[0] });
     } catch (e) {
       log(`  lookup for ${j.company} / ${j.title} failed: ${errorMessage(e)}`);
-      continue;
+      return;
     }
     ledger.setProbe(key, outcome);
     const kind = outcome.startsWith("form:") ? "linked" : outcome;
@@ -399,7 +402,12 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       const row = ledger.get(j.id);
       if (row?.status === "matched") ledger.setStatus(j.id, "skipped", { reason: "no employer posting or careers page found online; likely an aggregator-only listing" });
     }
-  }
+  };
+  const queue = [...fromJobs];
+  const worker = async () => {
+    for (let j = queue.shift(); j; j = queue.shift()) await lookUp(j);
+  };
+  await Promise.all(Array.from({ length: LOOKUPS_AT_ONCE }, worker));
   if (Object.keys(tally).length) {
     ledger.note("lookup", `employer form lookups: ${Object.entries(tally).map(([k, n]) => `${n} ${k === "none" ? "nothing found (skipped)" : k.replace(/^miss:/, "on ")}`).join(", ")}`);
   }
