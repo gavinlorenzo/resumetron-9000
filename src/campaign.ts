@@ -6,7 +6,7 @@ import type { TitlePicker } from "./directory.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import type { Goal, Job, Pool } from "./schema.ts";
-import { fillableUrls, hiringSystem, pageLinks } from "./lookup.ts";
+import { CANT_FILL, fillableUrls, hiringSystem, pageLinks } from "./lookup.ts";
 import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, isSinglePostingUrl, searchSources, searchesByPlace } from "./sources.ts";
 import { errorMessage, escapeRegex, normalize, sleep } from "./util.ts";
 
@@ -384,6 +384,8 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
         return;
       }
     }
+    const system = ledger.probe(systemKey(j.company));
+    if (system) return ledger.setProbe(key, system);
     if (!sources.lookup || left <= 0 || (tally.linked ?? 0) >= need) return;
     left--;
     let outcome: string;
@@ -397,6 +399,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       return;
     }
     ledger.setProbe(key, outcome);
+    if (CANT_FILL.test(outcome)) ledger.setProbe(systemKey(j.company), outcome);
     const kind = outcome.startsWith("form:") ? "linked" : outcome;
     tally[kind] = (tally[kind] ?? 0) + 1;
     if (outcome === "none") {
@@ -418,6 +421,8 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
 
 /** Where an employer's Workday site is remembered. */
 const workdayKey = (company: string) => `workday ${company}`;
+/** Where an employer's hiring system is remembered when Resumetron can't fill it in. */
+const systemKey = (company: string) => `system ${company}`;
 const lookupKey = (j: Pick<Job, "company" | "title">) => `form ${j.company} ${j.title}`;
 
 /** Whether a page is on the employer's own domain: "acmerobotics.com" for "Acme Robotics, Inc.". */

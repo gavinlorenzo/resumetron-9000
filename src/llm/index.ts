@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import type { ProviderConfig } from "../config.ts";
 import { sleep } from "../util.ts";
@@ -121,20 +124,27 @@ function stopTree(pid: number | undefined): void {
   else process.kill(-pid);
 }
 
+/** Claude Code reuses its system prompt between calls, at a tenth of the price, once it is about 1,000 tokens long. Text sent on stdin is paid for in full every time. */
+const CACHES = /^claude\b.*\s(-p|--print)\b/;
+const CACHED_FROM = 4000;
+
 function createCommand(cfg: Extract<ProviderConfig, { type: "command" }>): Llm {
   return {
     complete(req) {
+      const command = (req.fast && cfg.fastCommand) || cfg.command;
+      const repeated = [req.system, req.stable].filter(Boolean).join("\n\n");
+      const dir = CACHES.test(command) && repeated.length >= CACHED_FROM ? mkdtempSync(join(tmpdir(), "resumetron-")) : undefined;
+      if (dir) writeFileSync(join(dir, "prompt.txt"), repeated, { mode: 0o600 });
       const prompt = [
-        req.system,
-        req.stable,
+        dir ? "" : repeated,
         ...req.messages.map((m) => `${m.role === "user" ? "USER" : "ASSISTANT"}:\n${m.content}`),
       ]
         .filter(Boolean)
         .join("\n\n");
-      return new Promise((resolve, reject) => {
+      return new Promise<LlmResponse>((resolve, reject) => {
         // The command string comes from the user's own config. The prompt, which
         // contains untrusted job text, only ever travels over stdin.
-        const child = spawn((req.fast && cfg.fastCommand) || cfg.command, { shell: true, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+        const child = spawn(dir ? `${command} --append-system-prompt-file "${join(dir, "prompt.txt")}"` : command, { shell: true, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
         child.stdout.setEncoding("utf8");
         child.stderr.setEncoding("utf8");
         let out = "";
@@ -156,7 +166,7 @@ function createCommand(cfg: Extract<ProviderConfig, { type: "command" }>): Llm {
         });
         child.stdin.on("error", () => {}); // a CLI that exits early surfaces through 'close'
         child.stdin.end(prompt);
-      });
+      }).finally(() => dir && rmSync(dir, { recursive: true, force: true }));
     },
   };
 }

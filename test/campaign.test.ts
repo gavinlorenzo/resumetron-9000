@@ -291,3 +291,16 @@ test("retention keeps the workspace bounded", () => {
   assert.ok(!existsSync(join(ws.applications, "preview-old")));
   assert.ok(!existsSync(join(root, "logs", "run-2020-01-01.log")));
 });
+
+test("an employer found on a system Resumetron can't fill in is searched only once", async () => {
+  const { ledger, ctx, sources } = setup();
+  let asked = 0;
+  sources.lookup = async () => (asked++, ["https://careers-acme.icims.com/jobs/1/clerk/job"]);
+  for (const n of [1, 2]) {
+    ledger.addJobs([mk(n, { company: "Acme", title: n === 1 ? "Records Clerk" : "Intake Agent" })], "q:1");
+    ledger.setStatus(`j${n}`, "matched", { fit: 80, reason: "screened: good fit", screened: true });
+    await discoverBoards(ctx, [], formless(ledger));
+  }
+  assert.equal(asked, 1);
+  assert.equal(ledger.lookupOutcomes()[0].n, 2, "both count toward the systems worth supporting");
+});
