@@ -337,7 +337,7 @@ export interface Sent {
 }
 
 /** Said by a page that still has more to fill in. */
-const UNFINISHED = /\bstep \w+ (of|\/) \w+\b|\bstep (\d+|two|three|four|five) ?:|\bcreate (an|your) (account|profile)\b|\b(sign|log) in\b|\bto (begin|start|continue|complete|finish|submit)\b[^.]{0,30}\bapplication\b|\bnext step\b[^.]{0,20}\bbutton\b/i;
+const UNFINISHED = /\bstep \w+ (of|\/) \w+\b|\bstep (\d+|two|three|four|five) ?:|\bcreate (an|your) (account|profile)\b|\b(sign|log) in\b(?! to (keep|track|view|check|see|follow)\b)|\bto (begin|start|continue|complete|finish|submit)\b[^.]{0,30}\bapplication\b|\bnext step\b[^.]{0,20}\bbutton\b/i;
 const CONFIRM = /thank(s| you)[^.]{0,40}\b(applying|application|submi\w+)|application submitted|you('ve| have) (successfully )?applied|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully (submitted|applied)/i;
 /** A page that thanks them and still says it didn't go through, or that something is left to do. */
 const FAILED = /\bapplication\b[^.!\n]{0,30}\b(could not|couldn['’]t|cannot|can['’]t|was not|wasn['’]t|has not been|failed to) (be )?(submit|process|sen[dt]|receiv|complet|sav|accept)\w*|\b(unable|failed) to (submit|process|send|receive) (your|the) application\b|\b(could not|couldn['’]t|(was|were) unable to) (accept|submit|process|receive|save|send|upload) (it|this|your|the)\b|\bflagged as\b/i;

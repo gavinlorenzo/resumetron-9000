@@ -605,7 +605,7 @@ test("an emailed code is read from Greenhouse's own new email only, and entered 
     document.forms[0].onsubmit = (e) => { e.preventDefault();
       const boxes = [...document.querySelectorAll("fieldset input")];
       if (!boxes.length) document.querySelector("fieldset").innerHTML = "<legend>A verification code was sent to a@b.c. Enter the 8-character code to confirm you're a human.</legend>" + Array.from({ length: 8 }, (_, i) => '<input maxlength="1" id="security-input-' + i + '">').join("");
-      else if (boxes.map((b) => b.value).join("") === "37aB1812") document.body.innerHTML = "Thank you for applying."; };</script>` }));
+      else if (boxes.map((b) => b.value).join("") === "37aB1812") document.body.innerHTML = "<p>Thank you for applying! Your application has been received.</p><p>Sign in to keep tabs on your application.</p>"; };</script>` }));
   await page.goto("http://apply.test/");
   assert.equal(await asksForCode(page), false);
   assert.equal((await submitForm(page)).stop, "human_check");
