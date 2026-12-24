@@ -22,7 +22,7 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
   const out = new Map<string, OpenQuestion>();
   for (const row of ledger.byStatus("needs_human")) {
     for (const f of (row.packet_dir && readFields(row.packet_dir)?.fields) || []) {
-      if (f.status !== "needs_human" || AI_CHECK.test(f.label)) continue;
+      if (f.status !== "needs_human" || f.kind === "file" || AI_CHECK.test(f.label)) continue;
       const key = questionOf(f, row.company);
       const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, options: f.options ?? [], why: f.reason, jobs: [] };
       q.jobs.push({ id: row.id, company: row.company, title: row.title });

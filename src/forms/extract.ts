@@ -50,7 +50,7 @@ export async function extractFields(page: Page): Promise<FormField[]> {
     const container = (el: Element) =>
       el.closest("[data-automation-id^='formField-'],.application-question,.field,.form-group,.form-field,[class*='question'],[class*='Field'],[class*='field'],fieldset,li");
     // Ashby, Lever and Breezy wrap each question in an entry whose title is not tied to the control.
-    const entryOf = (el: Element) => el.closest(".ashby-application-form-field-entry,fieldset[class*='ashby-application-form'],.application-question,li.question");
+    const entryOf = (el: Element) => el.closest(".ashby-application-form-field-entry,fieldset[class*='ashby-application-form'],.application-question,li.question,.desired-salary");
     const entryTitle = (el: Element) => entryOf(el)?.querySelector(".ashby-application-form-question-title,.application-label .text,.application-label,h3") ?? null;
     /** Text of the nearest wrapper that says something and holds no other question. */
     const nearbyText = (el: Element): string => {
@@ -212,7 +212,8 @@ export async function extractFields(page: Page): Promise<FormField[]> {
         continue;
       }
       if (!visible(el)) continue; // hidden text inputs are honeypots or framework internals
-      const raw = questionLabel(el);
+      const payPeriod = el.tagName === "SELECT" && Boolean(el.closest(".desired-salary")); // Breezy: "Hourly / Weekly / Monthly / Yearly" beside the amount
+      const raw = `${questionLabel(el)}${payPeriod ? " (pay period)" : ""}`;
       const isPrompt = el.getAttribute("data-uxi-widget-type") === "selectinput" || Boolean(el.closest('[data-automation-id="multiselectInputContainer"]'));
       const isCombo = el.getAttribute("role") === "combobox" || el.tagName === "BUTTON";
       const kind =

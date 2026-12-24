@@ -43,7 +43,8 @@ If they already have a job in mind, show them something at once: `resumetron pre
 Then ask, in one more message, for what almost every form asks:
 
 - Are you authorized to work here, will you ever need sponsorship, and are you over 18 and over 21?
-- When can you start, and what should I say about pay?
+- When can you start, and what pay should I ask for? Some forms take only a number, so save one with its period ("$18 an hour").
+- If you are a student: which month and year did you start, when do you expect to graduate, and what year are you in? For summer internships, where will you be living, and between which dates can you work full time?
 - Which hours can you work? Evenings, weekends, holidays, on call?
 - What is your LinkedIn address? It's fine if you don't have one.
 - Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?

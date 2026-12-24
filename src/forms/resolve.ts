@@ -339,10 +339,35 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   }
   if (inp.write === "now") for (const r of await writeAnswers(inp.llm, toWrite, inp)) out.set(r.field, r);
   else for (const f of toWrite) out.set(f, inp.write === "later" ? { field: f, status: "draft", reason: "to be written" } : missing(f, "needs a written answer (written answers are off in this mode)"));
+  payAmounts(fields, out);
   return fields.map((f) => {
     const r = out.get(f)!; // page order
     return r.status === "fill" && malformed(f, r.value) ? missing(f, "your answers don't hold this contact detail") : r;
   });
+}
+
+const PAY_PERIOD = / \(pay period\)$/;
+
+/** A pay box that takes only a number, with its period in a list beside it: "$15 an hour" fills in 15 and Hourly. */
+function payAmounts(fields: FormField[], out: Map<FormField, Resolution>): void {
+  for (const period of fields.filter((f) => PAY_PERIOD.test(f.label))) {
+    const amount = fields.find((f) => f !== period && f.label === period.label.replace(PAY_PERIOD, ""));
+    const said = amount && out.get(amount);
+    if (!amount || said?.status !== "fill") continue;
+    const text = String(said.value);
+    const n = text.match(/\d[\d,]*(\.\d+)?\s*k?\b/i)?.[0].replace(/,/g, "");
+    const pay = n ? Number.parseFloat(n) * (/k$/i.test(n) ? 1000 : 1) : 0;
+    const chosen = out.get(period);
+    const per =
+      /hour|\/\s?hr/i.test(text) ? "Hourly" : /week/i.test(text) ? "Weekly" : /month/i.test(text) ? "Monthly" : /year|annual|salary/i.test(text) ? "Yearly" :
+      pay > 0 && pay < 300 ? "Hourly" : pay >= 10_000 ? "Yearly" : chosen?.status === "fill" ? String(chosen.value) : undefined;
+    if (pay && per) {
+      out.set(amount, { ...said, value: String(pay) });
+      out.set(period, settle(period, per, said.source, said.because));
+    } else {
+      out.set(amount, { field: amount, status: "needs_human", reason: pay ? `it needs the pay period too, and your answer is "${text}"` : `it only takes a number, and your answer is "${text}"` });
+    }
+  }
 }
 
 /** What needs no judgment: files, contact details, and questions you have answered word for word. */

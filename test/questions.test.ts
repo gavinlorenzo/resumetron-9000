@@ -202,3 +202,20 @@ test("a digits-only pay box gets one figure, dates stay in their own block, and 
   assert.equal(await page.locator("input[value=a]").isChecked(), false);
   await page.close();
 });
+
+test("a pay box with a period beside it gets the number and the period that goes with it", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><div class="desired-salary"><h3>Desired Salary<span class="required">*</span></h3><span>US Dollar ($)</span>
+    <input name="cSalary" required oninput="this.value = this.value.replace(/\\D/g, '')">
+    <select required><option>Hourly</option><option>Weekly</option><option>Monthly</option><option selected>Yearly</option></select></div></form>`);
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.map((f) => f.label), ["Desired Salary", "Desired Salary (pay period)"]);
+  const answered = async (answer: string) => resolveFields(fields, formInputs(pool, [{ match: "desired salary", answer }]));
+  const hourly = await answered("$18 an hour");
+  assert.deepEqual(hourly.map((r) => r.status === "fill" && r.value), ["18", "Hourly"]);
+  assert.deepEqual(await fillForm(page, hourly), []);
+  assert.equal(await page.locator("select").inputValue(), "Hourly");
+  assert.deepEqual((await answered("$60k")).map((r) => r.status === "fill" && r.value), ["60000", "Yearly"]);
+  assert.equal((await answered("Open"))[0].status, "needs_human");
+  await page.close();
+});
