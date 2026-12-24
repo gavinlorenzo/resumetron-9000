@@ -88,3 +88,12 @@ test("what was sent to an employer beats a saved answer that says nothing was", 
   assert.deepEqual(await value(), ["No"]);
   assert.deepEqual(await value(["Analyst, on 2026-12-01"]), ["Yes"]);
 });
+
+test("a job they have left is their most recent one, never their current one", async () => {
+  const { formInputs, examplePool } = await import("./helpers.ts");
+  const { resolveFields } = await import("../src/forms/resolve.ts");
+  const ask = async (label: string) => (await resolveFields([{ rtId: "a", kind: "text", label, required: true, options: [] }], formInputs(examplePool()))).map((r) => (r.status === "fill" ? r.value : r.status))[0];
+  assert.equal(await ask("Current title"), "needs_human");
+  assert.equal(await ask("Current company"), "needs_human");
+  assert.equal(await ask("Most recent job title"), "Policy Intern");
+});

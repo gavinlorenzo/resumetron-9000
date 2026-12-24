@@ -96,7 +96,8 @@ const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["(link to |url (of|to|for) )?github( profile)?( url| link| address| page)?", linkTo(/github/i)],
   ["(online )?portfolio( or website| website)?( url| link)?|(personal )?(website|site)( or portfolio)?( url| link)?|other (website|link)s?( url)?", (p) => p.contact.links.find((l) => !/linkedin/i.test(l))],
   // The most recent role (pools list newest first) and school.
-  ["(current|most recent)( or (previous|most recent|last))? (job )?title|(current|current or previous) job title", (p) => latestJob(p)?.title],
+  ["(current or (previous|most recent|last)|most recent|previous|last) (job )?title", (p) => latestJob(p)?.title],
+  ["current (job )?title", (p) => latestJob(p, true)?.title],
   ["(current or (previous|most recent|last)|most recent|previous) (employer|company)( name)?", (p) => latestJob(p)?.org],
   ["(who is )?(your )?current or previous employer", (p) => latestJob(p)?.org],
   ["current (employer|company)( name)?", (p) => latestJob(p, true)?.org],
