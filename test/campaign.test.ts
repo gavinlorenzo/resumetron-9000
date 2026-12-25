@@ -206,6 +206,7 @@ test("a hiring site that won't answer is tried again, and an employer's Workday 
 
 test("lookups follow a careers page to its form, name the system they miss, and skip what has no employer at all", async () => {
   const { ledger, ctx, sources } = setup();
+  ctx.cfg.campaign.maxLookupsPerRun = 6;
   const titles = ["Cyber Intern", "Records Clerk", "Data Entry Clerk"];
   ledger.addJobs(["Acme", "Beta", "Gamma"].map((company, i) => mk(i + 1, { company, title: titles[i] })), "q:1");
   for (const id of ["j1", "j2", "j3"]) {

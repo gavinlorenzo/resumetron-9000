@@ -82,8 +82,8 @@ export const Config = z.object({
       maxNewQueriesPerRun: z.number().default(6),
       discoverBoards: z.boolean().default(true),
       maxProbesPerRun: z.number().default(6),
-      /** Web lookups per run for good aggregator matches whose employer form is unknown (needs sources.lookup). */
-      maxLookupsPerRun: z.number().default(6),
+      /** Web lookups per run for good aggregator matches whose employer form is unknown (needs sources.lookup). Each costs about 40,000 tokens, and since the job index and Himalayas are asked first, few find a form. */
+      maxLookupsPerRun: z.number().default(2),
     })
     .prefault({}),
   retention: z

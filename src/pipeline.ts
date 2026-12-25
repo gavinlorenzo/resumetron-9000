@@ -287,11 +287,14 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
   return picks;
 }
 
+/** Employers' own websites opened per run, at about 20 seconds each. */
+const SITES_PER_RUN = 10;
+
 /** Good matches whose employer takes applications on its own website: each site is searched once for the job's form. */
 async function searchEmployerSites(ctx: Ctx, camp: CampaignCtx, minFit: number, need: number): Promise<void> {
   const { cfg, ledger, log } = ctx;
   let found = 0;
-  let left = cfg.campaign.maxLookupsPerRun;
+  let left = SITES_PER_RUN;
   for (const row of ledger.screened(minFit)) {
     if (found >= need || left <= 0) break;
     const known = screenOf(row);
