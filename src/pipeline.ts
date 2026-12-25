@@ -266,11 +266,13 @@ async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
     const down = await screen(ctx, run.minFit, () => run.enough - run.sendable().length, run.rejectIfClosed, run.bump);
     if (down) throw new Outage(down);
     // A good match from an aggregator can go out once the employer's own form is found.
-    // Each lookup is a web search, the dearest step there is: the best matches first, and only until this run has enough to send.
+    // Asking the job index and Himalayas is free. A web search is the dearest step there is: only for the better
+    // matches, best first, and only until this run has enough to send.
     const short = cfg.quota.maxPerDay - run.sendable().length;
     // With enough to send already, only the very best still get a search.
-    const formless = ledger.screened(short <= 0 ? 75 : Math.min(70, run.minFit + 10)).sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg)).slice(0, short <= 0 ? 3 : undefined);
-    const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless, Math.max(short, 3));
+    const searchFrom = short <= 0 ? 75 : Math.min(70, run.minFit + 10);
+    const formless = ledger.screened(run.minFit).sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)).map((r) => ledger.job(r)).filter((j) => !canSend(j, cfg));
+    const found = await discoverBoards(run.camp, formless.map((j) => j.company), formless, Math.max(short, 3), searchFrom);
     if (found.length) {
       log(`Found employers' own postings: ${found.join(", ")}`);
       const more = await sweepNewBoards(run.camp);

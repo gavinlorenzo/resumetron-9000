@@ -313,8 +313,11 @@ export function applyPlan(ctx: CampaignCtx, plan: Plan): string[] {
   return done;
 }
 
-/** Looks up job boards for companies that produced a match, plus ones the planner named. */
-export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[] = [], need = Infinity): Promise<string[]> {
+/**
+ * Looks up job boards for companies that produced a match, plus ones the planner named, and the forms of the
+ * matches themselves. Only matches with a fit of `searchFrom` or more are worth a web search; the rest is free.
+ */
+export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[] = [], need = Infinity, searchFrom = 0): Promise<string[]> {
   const { ledger, sources, cfg } = ctx;
   if (!cfg.campaign.discoverBoards) return [];
   const found: string[] = [];
@@ -341,7 +344,7 @@ export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fr
     } catch {}
   }
   ledger.setMeta("pendingCompanies", JSON.stringify(pending.filter((p) => !tried.includes(p))));
-  found.push(...(await lookUpForms(ctx, fromJobs, need)));
+  found.push(...(await lookUpForms(ctx, fromJobs, need, searchFrom)));
   if (found.length) ledger.note("boards", `found job boards for ${found.join(", ")}; they'll be read in full`);
   return found;
 }
@@ -357,14 +360,15 @@ const LOOKUPS_AT_ONCE = 3;
  * What each lookup found is kept as a probe (`form:`, `miss:<system>`, `none`), so `resumetron
  * boards` can show which hiring systems are worth supporting next.
  */
-async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[], need: number): Promise<string[]> {
+async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company" | "url" | "applyUrl" | "title" | "autoApplicable">[], need: number, searchFrom: number): Promise<string[]> {
   const { ledger, sources, cfg, log } = ctx;
   const found: string[] = [];
   const tally: Record<string, number> = {};
   let left = cfg.campaign.maxLookupsPerRun;
   /** Its employer is known to use Workday, which is paused, so looking again finds nothing new. */
   const onPause = (j: Pick<Job, "company">) => resting(ledger, ledger.probe(workdayKey(j.company)) ?? "");
-  const waiting = fromJobs.filter((j) => !employerForm(j) && ledger.probe(lookupKey(j)) === undefined && !onPause(j)).length;
+  const worthSearch = (j: Pick<Job, "id">) => (ledger.get(j.id)?.fit ?? 0) >= searchFrom;
+  const waiting = fromJobs.filter((j) => worthSearch(j) && !employerForm(j) && ledger.probe(lookupKey(j)) === undefined && !onPause(j)).length;
   if (sources.lookup && waiting) log(`Looking for employers' own forms for ${Math.min(waiting, left)} good match(es)...`);
   let himalayas = sources.applyLink;
   /** Himalayas knows the employer's own link, so it's asked before any web search. True when that settles the job for now. */
@@ -439,7 +443,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
     }
     const system = ledger.probe(systemKey(j.company));
     if (system) return ledger.setProbe(key, system);
-    if (!sources.lookup || left <= 0 || (tally.linked ?? 0) >= need) return;
+    if (!sources.lookup || !worthSearch(j) || left <= 0 || (tally.linked ?? 0) >= need) return;
     left--;
     let outcome: string;
     try {

@@ -357,6 +357,14 @@ test("Himalayas is asked for the employer's link before any web search, once per
   await discoverBoards(ctx, [], formless(ledger));
   assert.deepEqual(asked.filter((u) => u !== page(5)).length, 4, "nobody is asked about twice");
   assert.equal(asked.filter((u) => u === page(5)).length, 2, "except where the limit got in the way");
+
+  // A web search costs a lot, so a weaker match gets only the free question.
+  ledger.addJobs([mk(7, { url: page(7), applyUrl: page(7) })], "q:1");
+  ledger.setStatus("j7", "matched", { screened: true, fit: 55 });
+  searched.length = 0;
+  await discoverBoards(ctx, [], [ledger.job(ledger.must("j7"))], 3, 60);
+  assert.equal(asked.at(-1), page(7));
+  assert.deepEqual(searched, []);
 });
 
 test("Himalayas's reply is read for its link, and anything unknown stops the asking", () => {
