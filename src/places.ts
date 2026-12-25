@@ -80,6 +80,8 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
     if (abroad && !states.length && !HERE.test(loc)) return `remote only from ${abroad}`;
     return null;
   }
+  // A posting that names only the country is usually open to people anywhere in it. The judge reads which it is.
+  if (goal.remoteOk && home.country && (normalize(loc) === normalize(home.country) || (us && /^(the )?(united states( of america)?|u\.?s\.?(a\.?)?)$/i.test(loc.trim())))) return null;
   if (goal.remoteOnly) return "not remote";
   if (!goal.locations.length) return null;
   const text = normalize(loc);

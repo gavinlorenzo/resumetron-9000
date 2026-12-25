@@ -15,6 +15,13 @@ test("a town is matched in its own state", () => {
   assert.ok(why("Chicago, IL"));
 });
 
+test("a posting that names only the country is left for the judge, unless remote work is out", () => {
+  assert.equal(why("United States"), null);
+  assert.equal(why("USA"), null);
+  assert.ok(why("Austin, United States"));
+  assert.ok(placeProblem({ location: "United States", title: "Clerk", remote: false }, { ...goal, remoteOk: false }, home));
+});
+
 test("a remote job is out only when its listing limits it to somewhere else", () => {
   const remote = (location: string, extra = {}) => why(location, { remote: true, ...extra });
   assert.equal(remote("Remote - United States"), null);
