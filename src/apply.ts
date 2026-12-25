@@ -374,6 +374,7 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
   });
   const say = (s: string) => (password ? redact(s, password) : s);
   if (entry.reached === "closed") return { status: "failed", detail: `closed: ${entry.detail}` };
+  if (entry.reached === "human_check") return workdayClosed("busy")!;
   if (entry.reached === "gate" && !access.signIn && password) return { status: "ready", detail: "the resume is ready; a dry run doesn't sign in to Workday, so the form is read when you apply" };
   if (entry.reached !== "form") {
     await page.screenshot({ path: join(packet.dir, "workday-entry.png") }).catch(() => {});

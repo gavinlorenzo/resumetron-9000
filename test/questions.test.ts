@@ -639,3 +639,11 @@ test("a posting that asks applicants not to write is respected", async () => {
   for (const s of ["We kindly ask that you refrain from reaching out to current employees regarding the role", "Our team is busy, please do not call or email them about your application", "No phone calls, please"]) assert.ok(asksNoContact(`Good job. ${s}.`), s);
   for (const s of ["No outbound calls or selling", "You will call customers about their orders", "Email your resume to jobs@acme.example"]) assert.equal(asksNoContact(s), undefined, s);
 });
+
+test("Workday's human check after pressing Apply is not taken for a closed posting", async () => {
+  const { enterWorkday } = await import("../src/forms/workday.ts");
+  const page = await browser.newPage();
+  await page.setContent(`<div data-automation-id="jobPostingDescription">${"Help our members by phone. ".repeat(12)}</div><a role="button" data-automation-id="adventureButton" onclick="document.body.innerHTML='<h1>Security Check</h1><p>Verify you are human</p>'">Apply</a>`);
+  assert.equal((await enterWorkday(page, { allowCreate: false })).reached, "human_check");
+  await page.close();
+});

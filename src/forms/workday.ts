@@ -162,7 +162,7 @@ interface EntryOptions {
 }
 
 interface EntryResult {
-  reached: "form" | "gate" | "closed" | "blocked";
+  reached: "form" | "gate" | "closed" | "blocked" | "human_check";
   detail: string;
 }
 
@@ -181,6 +181,7 @@ export async function enterWorkday(page: Page, o: EntryOptions): Promise<EntryRe
 
   // Some tenants take applications without an account (a guest flow); give it time to render.
   for (let i = 0; i < 8; i++) {
+    if (SECURITY_CHECK.test(await bodyText(page))) return { reached: "human_check", detail: "Workday asked whether you are human" };
     if (await atForm(page)) return { reached: "form", detail: "this employer takes applications without an account" };
     if (await atGate(page)) break;
     await page.waitForTimeout(1500);
