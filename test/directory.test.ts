@@ -44,6 +44,11 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
     return openings.filter((o) => /analyst|cook/i.test(o[1]));
   };
 
+  const blocked = new Directory({ dir: join(dir, "blocked"), goal: Goal.parse({ locations: ["Springfield"] }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, log: () => {} });
+  await blocked.finish([["acme", "Policy Analyst", "Remote - US", "https://jobs.lever.co/acme/1", today]]);
+  assert.ok((await blocked.next(1, async (o) => o, (url) => url.endsWith("/1"))).length, "an opening that has to wait doesn't stop new titles from being read");
+  downloads = 0;
+
   const d = open();
   assert.deepEqual(ids(await d.next(1, analysts, (url) => url.endsWith("/1"))), [2], "one that has to wait stays picked");
   assert.deepEqual(shown, [1, 2, 7, 8], "only openings the seeker could apply to are shown");

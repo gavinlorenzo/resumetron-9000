@@ -71,7 +71,8 @@ export class Directory {
     const read = new Set(cache.read);
     const all = this.left > 0 ? cache.openings.filter((o) => !read.has(shortHash(o[3]))) : [];
     let picked = cache.wanted ?? [];
-    const enough = () => picked.length >= limit; // the rest are read when they are needed
+    // The rest are read when they are needed. Openings that have to wait, such as Workday's during its pause, fill no places.
+    const enough = () => picked.filter((o) => !skip(o[3])).length >= limit;
     if (all.length && !enough()) {
       const unread = this.closestFirst(all).slice(0, this.left);
       this.opts.log("  reading job titles, the closest to your goals first. This takes a few minutes the first time...");
