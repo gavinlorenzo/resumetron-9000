@@ -111,7 +111,7 @@ Add what they say to `answers.yaml`. When they have seen a finished application 
 
 - Have you applied to any employers yourself in the past year? Are there any you'd love to work for, or that I should avoid, such as your current one?
 - (Only when a job on the resume has years without months:) Which months did you start and finish there? Forms ask for years of experience, and "2021 - 2023" could be one year or three. Put the months in `pool.yaml`.
-- For your last job or two: what is the street address with its ZIP code, why did you leave, and may we contact them? Some forms won't go on without these.
+- For your last job or two: what is the street address with its ZIP code, why did you leave, and may we contact them? If we may, what are your supervisor's name, title, phone and email? Some forms won't go on without these.
 - Which everyday software have you used that isn't on your resume, such as Word, Excel, Outlook or Google Docs? Do you hold any certificates or licenses, such as CPR or food handling?
 - When a form asks about other software, certificates or experience your resume doesn't mention, should I answer No, or stop and ask you each time? Answering No keeps applications moving; asking gives you the chance to say Yes.
 - Is any job missing from your resume, even a short or old one? Forms ask "Have you ever worked for us?", and I'll answer from your list.

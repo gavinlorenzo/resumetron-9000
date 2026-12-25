@@ -64,7 +64,7 @@ const PAY_TRANSPARENCY = [
   ["district of columbia", "dc"], ["jersey city", ""], ["cleveland", ""], ["columbus", ""], ["toledo", ""],
 ];
 
-const PAY = /[$€£]\s?\d|\b\d{2,3},?\d{3}\s?(-|–|to)\s?\$?\d|\b(salary|pay|compensation|wage)( range)?:?\s*(\$|usd)|\b\d+(\.\d+)?\s?\/\s?(hr|hour)\b/i;
+const PAY = /[$€£]\s?\d|\b\d{2,3},?\d{3}\s?(-|–|to)\s?\$?\d|\b(salary|pay|compensation|wage)( range| rate)?:?\s*(\$|usd|\d{2,3},\d{3})|\b\d+(\.\d+)?\s?\/\s?(hr|hour)\b/i;
 
 /** Whether the job's location is somewhere that requires posting a pay range. */
 export function payTransparencyPlace(location: string): string | null {

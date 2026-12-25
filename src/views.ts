@@ -36,6 +36,9 @@ export function queueData(ledger: Ledger, cfg: Config, breadth: Goal["breadth"])
   };
 }
 
+
+/** A site's front page is no use for finding one job. */
+const posting = (url?: string) => (url && new URL(url).pathname.length > 1 ? url : undefined);
 export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]): void {
   const line = (r: { id: string; company: string; title: string; fit: number | null }) => `  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}${r.fit != null ? `  (fit ${r.fit})` : ""}`;
   const section = (title: string, lines: string[], max = 10) => {
@@ -86,7 +89,7 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
   section("Sent, latest first", ledger.sentApplications().map((a) => `  ${a.id.slice(0, 8)}  ${a.submitted_at.slice(0, 10)}  ${a.company} | ${a.title}${a.status === "unconfirmed" ? "  (may not have arrived: the site never confirmed it)" : ""}${a.outcome && a.outcome !== "none" ? `  (${a.outcome})` : ""}`));
   section(`${cfg.submit === "auto" ? "Next to go out" : "Next to be prepared for you"} (${queued.length})`, queued.map(line), 5);
   if (held) log(`  ${held} more wait: the limit is ${cfg.quota.maxPerCompanyPer30Days} applications per employer in 30 days`);
-  section("Good matches to finish yourself (open the link, or resumetron apply <id> --handoff)", yours.map((r) => `${line(r)}\n            ${screenOf(r).employerUrl ?? r.url}${/myworkdayjobs\.com/.test(`${r.url} ${r.apply_url ?? ""}`) && !cfg.workday.createAccounts ? "  (Workday: Resumetron can send these once you allow accounts, see the README)" : ""}`));
+  section("Good matches to finish yourself (open the link, or resumetron apply <id> --handoff)", yours.map((r) => `${line(r)}\n            ${posting(screenOf(r).employerUrl) ?? r.url}${/myworkdayjobs\.com/.test(`${r.url} ${r.apply_url ?? ""}`) && !cfg.workday.createAccounts ? "  (Workday: Resumetron can send these once you allow accounts, see the README)" : ""}`));
 }
 
 export function printApplication(ledger: Ledger, id: string): void {

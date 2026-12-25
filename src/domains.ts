@@ -30,3 +30,9 @@ export function sentFrom(from: string, company: string, whole = false): boolean 
   const alone = !COMMON_WORD.test(domain);
   return domain === joined || (domain.length >= 4 && (words.some((_, i) => (i > 0 || (alone && !whole)) && words.slice(0, i + 1).join("") === domain) || (domain.startsWith(joined) && /^(hq|inc|careers?|jobs|corp|group|co|usa?|llc|health|team|labs|app|online)$/.test(domain.slice(joined.length))))) || (words.length >= 3 && domain === initials);
 }
+
+/** Whether a page is on the employer's own domain: "acmerobotics.com" for "Acme Robotics, Inc.", but not "acme.com", which could be anyone's. */
+export const ownSite = (url: string, company: string): boolean => {
+  const host = new URL(url).hostname;
+  return sentFrom(`@${host}`, company, true) && !lookalike(host, company);
+};

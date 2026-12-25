@@ -139,7 +139,10 @@ export function cleanPosting(input: string, opts: { html?: boolean } = {}): Clea
 
 /** "Include the word marigold in your cover letter": a check that a person read the posting, which a person should pass. */
 export const asksForAWord = (description: string): string | undefined =>
-  description.match(/[^.!?\n]*\b(include|mention|use|write|add|put|type|start|begin|quote)\b[^.!?\n]{0,40}\b(the (word|phrase)(?! process)|code ?word|secret word|password(?=[^.!?\n]{0,60}\b(cover letter|application|subject|e-?mail|resume)\b))\b[^.!?\n]*/i)?.[0].trim();
+  description
+    .split(/[.!?\n]/)
+    .find((s) => /\b(include|mention|use|write|add|put|type|start|begin|quote)\b.{0,40}\b(the (word|phrase)(?! process)|code ?word|secret word|password)\b/i.test(s) && (/\b(code ?word|secret word)\b/i.test(s) || /\b(cover letter|application|appl(y|ying)|subject|e-?mail|resume|message|response|reply|answer)\b/i.test(s)))
+    ?.trim();
 
 /** "Please do not call or email our team about your application": nobody there is written to. */
 export const asksNoContact = (description: string): string | undefined =>

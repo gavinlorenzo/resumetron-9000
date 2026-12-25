@@ -1,4 +1,4 @@
-import { lookalike } from "./domains.ts";
+import { ownSite } from "./domains.ts";
 import type { Alert } from "./inbox.ts";
 import { resting } from "./sendable.ts";
 import { z } from "zod";
@@ -483,13 +483,6 @@ const workdayKey = (company: string) => `workday ${company}`;
 /** Where an employer's hiring system is remembered when Resumetron can't fill it in. */
 const systemKey = (company: string) => `system ${company}`;
 const lookupKey = (j: Pick<Job, "company" | "title">) => `form ${j.company} ${j.title}`;
-
-/** Whether a page is on the employer's own domain: "acmerobotics.com" for "Acme Robotics, Inc.". */
-export function ownSite(url: string, company: string): boolean {
-  const domain = new URL(url).hostname.split(".").slice(-2)[0].replace(/[^a-z0-9]/g, "");
-  const key = companyKey(company).replace(/[^a-z0-9]/g, "");
-  return domain.length >= 4 && key.length >= 4 && !lookalike(new URL(url).hostname, company) && (key.startsWith(domain) || domain.startsWith(key));
-}
 
 /** Links a job to the first proposed URL that leads to its posting on a fillable board; otherwise names the system it's on. */
 export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, urls: string[], found: string[]): Promise<string> {

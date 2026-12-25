@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import type { BrowserHost } from "./browser.ts";
-import { ownSite } from "./campaign.ts";
+import { ownSite } from "./domains.ts";
 import { extractFields } from "./forms/extract.ts";
 import { declineCookies } from "./forms/fill.ts";
 import { sameJob } from "./ledger.ts";

@@ -238,6 +238,13 @@ test("a receipt belongs to the job it names in full, not one with a shorter titl
   assert.equal(ledger.get("two")!.outcome, "acknowledged");
 });
 
+test("an employer's own site is on its whole name, not its first word", async () => {
+  const { ownSite } = await import("../src/domains.ts");
+  assert.ok(ownSite("https://careers.acmerobotics.com/jobs", "Acme Robotics, Inc."));
+  assert.ok(ownSite("https://www.acme.com/jobs", "Acme, Inc."));
+  for (const [url, company] of [["https://delta.com/careers", "Delta Dental"], ["https://first.com", "First Student"], ["https://acmecareers.com", "Acme"]]) assert.ok(!ownSite(url, company), company);
+});
+
 test("an application is emailed only to an address on the employer's own domain", async () => {
   const { ownAddress } = await import("../src/email.ts");
   const to = (address: string) => ownAddress({ company: "Civic Labs", description: `To apply, send your resume to ${address}.` });

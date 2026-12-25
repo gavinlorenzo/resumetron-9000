@@ -20,7 +20,7 @@ export async function inventedIn(llm: Llm, texts: Map<string, string>, theirs: s
       maxTokens: 6000,
       system:
         "You check what was written in a person's name for an employer. You are given everything the person has said about themselves, and the texts. An interviewer will ask them about any of it. " +
-        "List each text that states something about their life or work that they didn't say or plainly mean: an event, duty, skill, tool, number, result, length of time, a favorite, a belief or value, a personal reason, or an opinion about their past work, or a detail such as the gender of a customer. " +
+        "List each text that states something about their life or work that they didn't say or plainly mean: an event, duty, skill, tool, number, result, length of time, a favorite, a belief or value, a personal reason, or an opinion about their past work, how they went about a task (\"I compared them side by side\", \"I checked each one by hand\"), or a detail such as the gender of a customer. " +
         "These are fine: other words for the same thing, leaving things out, saying plainly that they want this job, saying how their experience would help, and what the text says about the employer. " +
         "Why they want it is a fact about them: \"what draws me most\", \"it appeals to me because\" or \"I have always cared about\" is made up unless they said so themselves. " +
         "Give one entry for each such sentence. In \"sentence\", copy the whole sentence exactly. In \"claim\", quote the words and say in a few words what is made up.",

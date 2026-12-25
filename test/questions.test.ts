@@ -439,6 +439,7 @@ test("once anything but a visitor counter goes out, a form is never called safe 
 test("a posting that asks for a word to show you read it is noticed", async () => {
   const { asksForAWord } = await import("../src/posting.ts");
   assert.ok(asksForAWord("We love detail. Please include the word marigold in your cover letter. Thanks."));
+  assert.equal(asksForAWord("We use the word family a lot here."), undefined);
   assert.equal(asksForAWord("You will use the word processor daily. Write and maintain password reset documentation."), undefined);
   assert.equal(asksForAWord("You will write clear reports and use Word and Excel. Reset passwords for staff."), undefined);
 });
