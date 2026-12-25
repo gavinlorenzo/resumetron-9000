@@ -540,6 +540,18 @@ test("a date box that has its slashes in place already still gets its date", asy
   await page.close();
 });
 
+test("a box that takes one item at a time gets each skill on its own", async () => {
+  const { fillForm } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  await page.setContent(`<form><label>Skills *</label><div class="react-tagsinput"><span><span>Excel</span><input id="s" type="text" class="react-tagsinput-input"></span></div></form><script>
+    const s = document.getElementById("s");
+    s.onkeydown = (e) => { if (e.key !== "Enter") return; e.preventDefault(); const t = document.createElement("span"); t.textContent = s.value; s.before(t); s.value = ""; };</script>`);
+  const [field] = await extractFields(page);
+  assert.deepEqual(await fillForm(page, [{ field, status: "fill", value: "Excel, Data entry; Customer service", source: "bank" }]), []);
+  assert.deepEqual(await page.locator(".react-tagsinput span span").allTextContents(), ["Excel", "Data entry", "Customer service"]);
+  await page.close();
+});
+
 test("a line of the resume backs a No only when it is about the thing asked", async () => {
   const { judge } = await import("../src/forms/judge.ts");
   const pool = examplePool();

@@ -142,6 +142,10 @@ export async function overwritten(page: Page, resolutions: Resolution[]): Promis
   return out;
 }
 
+/** A box that takes one item at a time, each followed by Enter, such as Paylocity's Skills. */
+const tagBox = (input: Locator) => input.locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' react-tagsinput ')]");
+const listItems = (value: string) => value.split(/[,;\n]/).map((i) => i.trim()).filter(Boolean);
+
 /** Writes resolved values into the form. Returns labels that could not be filled. */
 export async function fillForm(page: Page, resolutions: Resolution[]): Promise<string[]> {
   const failed: string[] = [];
@@ -216,6 +220,12 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
               await loc.pressSequentially(String(r.value).replace(/\D/g, ""), { delay: 30 });
               await loc.press("Tab");
             }
+          } else if (await tagBox(loc).count()) {
+            const added = (await tagBox(loc).textContent()) ?? "";
+            for (const item of listItems(String(r.value)).filter((i) => !added.includes(i))) {
+              await loc.fill(item);
+              await loc.press("Enter");
+            }
           } else await loc.fill(String(r.value));
       }
     } catch {
@@ -240,8 +250,13 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
   for (const r of typed) {
     if (r.status !== "fill") continue;
     const loc = el(page, r.field.rtId);
-    const shown = () => loc.inputValue().catch(() => undefined);
     const want = String(r.value);
+    if (await tagBox(loc).count()) {
+      const added = (await tagBox(loc).textContent()) ?? "";
+      if (!listItems(want).every((i) => added.includes(i))) refused(r);
+      continue;
+    }
+    const shown = () => loc.inputValue().catch(() => undefined);
     let now = await shown();
     if (now === undefined) continue; // not a box whose text can be read
     if (!now.trim() && (await pickSuggestion(page, loc, want).catch(() => false))) now = (await shown()) ?? "";
