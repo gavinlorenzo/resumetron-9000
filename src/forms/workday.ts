@@ -42,6 +42,7 @@ export const SEL = {
   step: '[data-automation-id="progressBarActiveStep"]',
   next: ['[data-automation-id="pageFooterNextButton"]', '[data-automation-id="bottom-navigation-next-button"]'],
   resumeInput: 'input[type="file"]',
+  deleteFile: '[data-automation-id="delete-file"]',
 } as const;
 
 const visible = (page: Page, sel: string) => page.locator(sel).first().isVisible().catch(() => false);
@@ -383,10 +384,17 @@ export function requiredErrors(text: string): string[] {
   return [...found];
 }
 
-/** Attaches the resume once. Workday keeps files on your profile, so it's never uploaded twice. */
+/**
+ * Attaches this application's resume. Workday keeps files on your profile, and every resume has the
+ * same name, so one that is already there was written for another job and is taken off first.
+ */
 export async function attachResume(page: Page, path: string): Promise<boolean> {
   const name = path.split(/[\\/]/).pop()!;
-  if ((await bodyText(page)).includes(name)) return true;
+  for (let i = 0; i < 5 && (await visible(page, SEL.deleteFile)); i++) {
+    await clickIfPresent(page, SEL.deleteFile);
+    await page.waitForTimeout(500);
+  }
+  if ((await bodyText(page)).includes(name)) return false;
   const input = page.locator(SEL.resumeInput).first();
   if (!(await input.count())) return false;
   for (let i = 0; i < 3; i++) {

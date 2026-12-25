@@ -151,6 +151,8 @@ export function degreeLevel(degree?: string): string | undefined {
 /** "Bachelor of Science in Cybersecurity" -> "Cybersecurity". */
 export const fieldOfStudy = (degree?: string) =>
   (degree?.match(/\bin ([^,(]+)/i) ?? degree?.match(/\bof (?!(?:arts|science|fine arts|applied science)\b)([^,(]+)/i) ??
+    // "Bachelor of Arts, Public Policy", "Bachelor of Science (Biology)"
+    degree?.match(/\bof (?:fine |applied )?(?:arts|science)s?\s*[,:(–-]\s*([^,()]+)/i) ??
     // "B.A. Communication"
     degree?.match(/^(?:[BM]\.?\s?[AS]c?\.?|BBA|MBA|BFA|MFA|Ph\.?D\.?|(?:Bachelor|Master|Associate)(?:'s|s)?(?: degree)?),?\s+(?!of\b|in\b|degree\b)([^,(]+)/i))?.[1].trim();
 

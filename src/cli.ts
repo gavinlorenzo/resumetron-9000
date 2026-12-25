@@ -595,7 +595,11 @@ program
     const w = ws();
     const cfg = loadConfig(w);
     return withLedger(async (ledger) => {
-      if (existsSync(w.pool)) await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
+      if (existsSync(w.pool)) {
+        // Reads the open questions against what was said since. Without a model, only exact answers count.
+        const said = { pool: loadPool(w), bank: loadAnswers(w) };
+        await releaseAnswered(ledger, said, llmFor(w, ledger)).catch(() => releaseAnswered(ledger, said));
+      }
       if (!o.json) warnOfFailure(ledger);
       const { breadth } = existsSync(w.goal) ? loadGoal(w) : Goal.parse({});
       if (o.json) return log(JSON.stringify(queueData(ledger, cfg, breadth), null, 2));

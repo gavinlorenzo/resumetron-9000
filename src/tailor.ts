@@ -105,7 +105,7 @@ const COVER_SYSTEM = `You write the cover letter a strong candidate writes when 
 First, mine the posting for hooks: the specific things this company and team say about themselves and this role. That means the mission in their own words, the team's name and what it is building or changing, named responsibilities, programs, audiences or problems, and the qualities they say they want. Record 3-5 hooks, each as a short phrase copied exactly from the posting.
 
 Then write the letter around them:
-- Opening: the role by name, and one specific reason this team's work matters to the candidate, tied to a hook.
+- Opening: the role by name, and where something the candidate has done or studied meets this team's work, tied to a hook. Give a personal reason for wanting it only when they have said one.
 - Middle (two short paragraphs): each pairs something the posting asks for, named in the posting's own terms, with a concrete accomplishment from the resume that shows the candidate can do it.
 - Close: one or two sentences connecting back to what the team is trying to accomplish, and a plain request to talk.
 
@@ -268,7 +268,8 @@ export async function writeCoverLetter(
     })
     .filter(Boolean);
   // What was cut may have been the sentence that names the job.
-  if (removed.length && paragraphs.length > 1 && !normalize(paragraphs.join(" ")).includes(normalize(job.title))) {
+  const opens = /\bI(['’]m| am| would like| want|['’]d like) (applying|writing|to apply)\b/i.test(paragraphs.join(" "));
+  if (removed.length && paragraphs.length > 1 && !opens && !normalize(paragraphs.join(" ")).includes(normalize(job.title))) {
     paragraphs[1] = `I'm applying for the ${job.title} position. ${paragraphs[1]}`;
   }
   return { paragraphs, removed, hooks: check.used.map((h) => h.quote), problems: check.problems, invented: check.invented.filter((c) => !cut.has(c)) };

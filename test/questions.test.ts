@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -646,4 +646,26 @@ test("Workday's human check after pressing Apply is not taken for a closed posti
   await page.setContent(`<div data-automation-id="jobPostingDescription">${"Help our members by phone. ".repeat(12)}</div><a role="button" data-automation-id="adventureButton" onclick="document.body.innerHTML='<h1>Security Check</h1><p>Verify you are human</p>'">Apply</a>`);
   assert.equal((await enterWorkday(page, { allowCreate: false })).reached, "human_check");
   await page.close();
+});
+
+test("a resume left on the Workday profile by another application is replaced, never taken for this one", async () => {
+  const { attachResume } = await import("../src/forms/workday.ts");
+  const dir = mkdtempSync(join(tmpdir(), "rt-attach-"));
+  const path = join(dir, "Jordan_Rivera_Resume.pdf");
+  writeFileSync(path, "%PDF-1.4 this job");
+  const page = await browser.newPage();
+  const form = (button: string) => `<div id="old">Jordan_Rivera_Resume.pdf ${button}</div><input type="file" onchange="document.body.append('uploaded ' + this.files[0].name)">`;
+  await page.setContent(form(`<button data-automation-id="delete-file" onclick="this.parentElement.remove()">Delete</button>`));
+  assert.equal(await attachResume(page, path), true);
+  assert.match(await page.locator("body").innerText(), /uploaded Jordan_Rivera/);
+  await page.setContent(form(""));
+  assert.equal(await attachResume(page, path), false, "an old file that can't be removed goes to the person");
+  await page.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("the field of study is read from every usual way of writing a degree", async () => {
+  const { fieldOfStudy } = await import("../src/forms/resolve.ts");
+  for (const d of ["Bachelor of Arts, Public Policy", "Bachelor of Arts (Public Policy)", "Bachelor of Arts in Public Policy", "B.A. Public Policy"]) assert.equal(fieldOfStudy(d), "Public Policy", d);
+  assert.equal(fieldOfStudy("Bachelor of Science"), undefined);
 });
