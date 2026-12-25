@@ -456,6 +456,8 @@ async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClos
 const STOCK_DAYS = 3;
 /** Model calls screening makes at once. */
 const SCREENERS = 3;
+/** The same posting can score this many points higher or lower on another reading, so a score this close to the bar is the average of two. */
+const CLOSE_CALL = 5;
 
 /**
  * Screens waiting postings until `short()` says the stock is full or the run's limit is reached.
@@ -477,19 +479,27 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
   const candidate = docToText(ctx.pool);
   const tracks = ledger.tracks("proposed", "active", "cemented");
   if (queue.length && short() > 0) log(`Judging up to ${queue.length} posting(s) against your background, ${SCREEN_BATCH * SCREENERS} at a time...`);
+  const judge = (jobs: typeof waiting) => {
+    const items = jobs.map(({ row, job }) => {
+      const known = screenOf(row);
+      return { job, notes: [...(known.gates ?? []).map((g) => `hard requirement the seeker hasn't said whether they meet: ${g}`), ...(known.warnings ?? []).map((w) => `warning sign: ${w}`)] };
+    });
+    return screenJobs(ctx.llm, items, goal, candidate, tracks, cfg.matching.weights, availability(ctx.bank));
+  };
   while (queue.length && short() > 0) {
     const round = queue.splice(0, SCREEN_BATCH * SCREENERS);
     const open = (await Promise.all(round.map(async (w) => ((await rejectIfClosed(w.job)) ? null : w)))).filter((w) => w !== null);
     const batches = Array.from({ length: Math.ceil(open.length / SCREEN_BATCH) }, (_, i) => open.slice(i * SCREEN_BATCH, (i + 1) * SCREEN_BATCH));
-    const results = await Promise.allSettled(
-      batches.map((b) => {
-        const items = b.map(({ row, job }) => {
-          const known = screenOf(row);
-          return { job, notes: [...(known.gates ?? []).map((g) => `hard requirement the seeker hasn't said whether they meet: ${g}`), ...(known.warnings ?? []).map((w) => `warning sign: ${w}`)] };
-        });
-        return screenJobs(ctx.llm, items, goal, candidate, tracks, cfg.matching.weights, availability(ctx.bank));
-      }),
-    );
+    const results = await Promise.allSettled(batches.map(judge));
+    const close = results.flatMap((r, i) => (r.status === "fulfilled" ? r.value.flatMap((s, k) => (s && !s.dealbreaker && Math.abs(s.fit - minFit) <= CLOSE_CALL ? [{ verdicts: r.value, k, first: s, posting: batches[i][k] }] : [])) : []));
+    for (let i = 0; i < close.length; i += SCREEN_BATCH) {
+      const some = close.slice(i, i + SCREEN_BATCH);
+      const again = await judge(some.map((c) => c.posting)).catch(() => []); // the first reading stands
+      for (const [n, { verdicts, k, first }] of some.entries()) {
+        const second = again[n];
+        if (second) verdicts[k] = { ...second, fit: Math.round((first.fit + second.fit) / 2) };
+      }
+    }
     for (const [i, r] of results.entries()) {
       if (r.status === "rejected") continue;
       for (const [k, s] of r.value.entries()) {

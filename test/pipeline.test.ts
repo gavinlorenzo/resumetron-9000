@@ -104,6 +104,25 @@ function makeCtx(over: { submit: "review" | "auto"; maxPerRun?: number; answers?
   return { ctx, llm, ledger };
 }
 
+test("a score close to the bar is the average of two readings", async () => {
+  const { ctx, llm, ledger } = makeCtx({ submit: "auto" });
+  const answer = llm.complete;
+  let reading = 0;
+  llm.complete = async (req) => {
+    if (req.purpose !== "screen") return answer(req);
+    reading++;
+    const postings = [...req.messages[0].content.matchAll(/<posting n="(\d+)">\nCompany: (.+)/g)].map(([, n, company]) => {
+      const rate = reading === 1 ? 0.67 : company === "Civic Org 1" ? 0.75 : 0.69;
+      return { n: Number(n), factors: { requirements: rate, experience: rate, education: rate, domain: rate, goals: rate }, reason: "a stretch", gaps: [], strengths: [] };
+    });
+    return { text: JSON.stringify({ postings }), usage: { input: 1, output: 1, cached: 0 } };
+  };
+  await run(ctx, { dryRun: true });
+  assert.equal(reading, 2, "both close calls share one more call");
+  assert.deepEqual([ledger.must("job1").fit, ledger.must("job1").status], [71, "ready"]);
+  assert.deepEqual([ledger.must("job2").fit, ledger.must("job2").status], [68, "rejected"]);
+});
+
 test("auto mode: filters, tailors, fills, submits, and records the result", async () => {
   const before = board.submissions.length;
   const { ctx, llm, ledger } = makeCtx({ submit: "auto" });
