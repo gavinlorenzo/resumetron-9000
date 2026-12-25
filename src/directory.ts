@@ -46,8 +46,8 @@ interface Cache {
 /** Says which of these openings are worth reading in full, going by their titles. */
 export type TitlePicker = (openings: Opening[]) => Promise<Opening[]>;
 
-/** Titles read together, and how many such lists at once. */
-const TITLES = 300;
+/** Titles read together, and how many such lists at once. In lists of 300 the model passed over good ones. */
+const TITLES = 150;
 const READERS = 5;
 
 export class Directory {
