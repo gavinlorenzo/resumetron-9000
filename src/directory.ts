@@ -75,7 +75,7 @@ export class Directory {
     const enough = () => picked.filter((o) => !skip(o[3])).length >= limit;
     if (all.length && !enough()) {
       const unread = this.closestFirst(all).slice(0, this.left);
-      this.opts.log("  reading job titles, the closest to your goals first. This takes a few minutes the first time...");
+      if (this.left === this.opts.titles) this.opts.log("  reading job titles, the closest to your goals first. This takes a few minutes the first time...");
       const lists = Array.from({ length: Math.ceil(unread.length / TITLES) }, (_, i) => unread.slice(i * TITLES, (i + 1) * TITLES));
       let failed: unknown;
       let found = 0;
@@ -102,8 +102,6 @@ export class Directory {
     const taken = new Set(page);
     cache.wanted = picked.filter((o) => !taken.has(o));
     this.taken.push(...page);
-    const held = cache.wanted.filter((o) => skip(o[3])).length;
-    if (held) this.opts.log(`  ${held.toLocaleString("en-US")} more opening(s) worth a closer look wait: their sites asked us to slow down`);
     this.save(cache);
     return page;
   }
@@ -119,6 +117,7 @@ export class Directory {
     const cache = await this.load();
     this.taken = [];
     cache.wanted = [...unanswered, ...(cache.wanted ?? [])];
+    if (cache.wanted.length) this.opts.log(`  ${cache.wanted.length.toLocaleString("en-US")} more opening(s) worth a closer look wait for a later run, some because their sites asked us to slow down`);
     this.save(cache);
   }
 
