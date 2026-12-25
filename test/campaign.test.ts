@@ -333,6 +333,8 @@ test("Himalayas is asked for the employer's link before any web search, once per
   await discoverBoards(ctx, [], formless(ledger));
   assert.equal(ledger.job(ledger.must("j1")).applyUrl, "https://jobs.lever.co/org1/abc/apply", "the job goes out on the employer's own form");
   assert.equal(ledger.must("j1").status, "matched");
+  const own = "https://jobs.lever.co/org1/abc/apply";
+  assert.equal(ledger.addJobs([mk(91, { source: "lever", company: "org-one-llc", title: "Analyst One", url: `${own}?src=index`, applyUrl: own, autoApplicable: true })], "index").fresh, 0, "the same form under another company name is the same job");
   assert.equal(ledger.must("j2").status, "skipped");
   assert.equal(screenOf(ledger.must("j3")).employerUrl, "https://org3.example.test/apply/7", "a form it can't fill in is one click away for the person");
   assert.equal(ledger.must("j4").status, "skipped", "the employer took it down");

@@ -267,6 +267,7 @@ export class Ledger {
       );
       CREATE INDEX IF NOT EXISTS contacts_company ON contacts(company_key);
     `);
+    this.db.exec("CREATE INDEX IF NOT EXISTS jobs_apply ON jobs(apply_url)");
     this.upgrade();
   }
 
@@ -357,7 +358,7 @@ export class Ledger {
    */
   addJobs(jobs: Job[], origin: string): { fresh: number; seen: number } {
     const find = this.db.prepare(
-      "SELECT id, status, job_json, discovered_at, aliases, reason FROM jobs WHERE id = ?1 OR fingerprint = ?2 OR canon = ?3 OR canon = ?4 ORDER BY id = ?1 DESC, status = 'rejected' LIMIT 1",
+      "SELECT id, status, job_json, discovered_at, aliases, reason FROM jobs WHERE id = ?1 OR fingerprint = ?2 OR canon = ?3 OR canon = ?4 OR apply_url = ?5 ORDER BY id = ?1 DESC, status = 'rejected' LIMIT 1",
     );
     const insert = this.db.prepare(
       `INSERT INTO jobs (id, source, company, title, location, url, apply_url, fingerprint, canon, status, job_json, origin, discovered_at, updated_at)
@@ -379,7 +380,7 @@ export class Ledger {
     this.batch(() => {
       for (const j of jobs) {
         const existing =
-          (find.get(j.id, fingerprint(j), canonicalUrl(j.url), canonicalUrl(j.applyUrl)) as Known | undefined) ??
+          (find.get(j.id, fingerprint(j), canonicalUrl(j.url), canonicalUrl(j.applyUrl), employerForm(j) ? j.applyUrl : null) as Known | undefined) ??
           (employerForm(j) ? formless.get(companyKey(j.company))?.find((r) => sameJob(r.title, j.title)) : undefined);
         // The same title in another town is another job when the first one was turned down only for its place.
         const elsewhere = existing && existing.id !== j.id && existing.status === "rejected" && WRONG_PLACE.test(existing.reason ?? "") && normalize(this.job(existing).location) !== normalize(j.location) && canonicalUrl(this.job(existing).url) !== canonicalUrl(j.url);
