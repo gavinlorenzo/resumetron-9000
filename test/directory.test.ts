@@ -47,10 +47,12 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
   const d = open();
   assert.deepEqual(ids(await d.next(1, analysts, (url) => url.endsWith("/1"))), [2], "one that has to wait stays picked");
   assert.deepEqual(shown, [1, 2, 7, 8], "only openings the seeker could apply to are shown");
+  assert.deepEqual(ids(await open().next(10, analysts)), [1, 2, 7], "a run that died before reading an opening loses none");
+  await d.finish([]);
   assert.deepEqual(ids(await open().next(10, analysts)), [1, 7], "picks are remembered across runs");
   assert.deepEqual(ids(await d.next(10, analysts)), [1, 7]);
   assert.equal(shown.length, 4, "and each title is read once");
-  await d.putBack([["acme", "Policy Analyst", "Remote - US", "https://jobs.lever.co/acme/1", today]]);
+  await d.finish([["acme", "Policy Analyst", "Remote - US", "https://jobs.lever.co/acme/1", today]]);
   assert.deepEqual(ids(await d.next(10, analysts)), [1], "a board that didn't answer is asked again");
 
   assert.equal((await d.find("Acme, Inc.", "Policy Analyst (Remote)"))?.[3], "https://jobs.lever.co/acme/1");

@@ -52,6 +52,8 @@ const READERS = 5;
 
 export class Directory {
   private cache?: Cache;
+  /** Openings handed out and not read in full yet. On disk they are still wanted, so a run that dies loses none. */
+  private taken: Opening[] = [];
   /** Titles that may still be read in this run. */
   private left: number;
   private readonly path: string;
@@ -98,6 +100,7 @@ export class Directory {
     const page = picked.filter((o) => !skip(o[3])).slice(0, limit);
     const taken = new Set(page);
     cache.wanted = picked.filter((o) => !taken.has(o));
+    this.taken.push(...page);
     const held = cache.wanted.filter((o) => skip(o[3])).length;
     if (held) this.opts.log(`  ${held.toLocaleString("en-US")} more opening(s) worth a closer look wait: their sites asked us to slow down`);
     this.save(cache);
@@ -110,10 +113,11 @@ export class Directory {
     return [...openings].sort((a, b) => near.get(b)! - near.get(a)! || Number(wantsPerson(a[3])) - Number(wantsPerson(b[3])) || b[4].localeCompare(a[4]));
   }
 
-  /** Openings whose boards didn't answer: they come up again on the next run. */
-  async putBack(openings: Opening[]): Promise<void> {
+  /** Call when every opening handed out has been read. The ones whose boards didn't answer come up again on the next run. */
+  async finish(unanswered: Opening[]): Promise<void> {
     const cache = await this.load();
-    cache.wanted = [...openings, ...(cache.wanted ?? [])];
+    this.taken = [];
+    cache.wanted = [...unanswered, ...(cache.wanted ?? [])];
     this.save(cache);
   }
 
@@ -214,7 +218,7 @@ export class Directory {
 
   private save(cache: Cache): void {
     mkdirSync(this.opts.dir, { recursive: true });
-    writeFileSync(`${this.path}.tmp`, gzipSync(JSON.stringify(cache)));
+    writeFileSync(`${this.path}.tmp`, gzipSync(JSON.stringify({ ...cache, wanted: [...this.taken, ...(cache.wanted ?? [])] })));
     renameSync(`${this.path}.tmp`, this.path);
   }
 }

@@ -669,7 +669,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: s
         }
         if (jobs.length || unanswered.length === before) break;
       }
-      if (unanswered.length) await directory.putBack(unanswered);
+      await directory.finish(unanswered);
       return jobs;
     }),
     leftOut: async () => (await directory?.leftOut()) ?? { onWorkday: 0, elsewhere: 0 },
