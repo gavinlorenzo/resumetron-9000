@@ -115,9 +115,10 @@ export class Directory {
   /** Call when every opening handed out has been read. The ones whose boards didn't answer come up again on the next run. */
   async finish(unanswered: Opening[]): Promise<void> {
     const cache = await this.load();
+    const last = !this.taken.length; // nothing was left to hand out, so this is the end of the run's reading
     this.taken = [];
     cache.wanted = [...unanswered, ...(cache.wanted ?? [])];
-    if (cache.wanted.length) this.opts.log(`  ${cache.wanted.length.toLocaleString("en-US")} more opening(s) worth a closer look wait for a later run, some because their sites asked us to slow down`);
+    if (last && cache.wanted.length) this.opts.log(`  ${cache.wanted.length.toLocaleString("en-US")} more opening(s) worth a closer look wait for a later run, some because their sites asked us to slow down`);
     this.save(cache);
   }
 

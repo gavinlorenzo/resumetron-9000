@@ -7,7 +7,7 @@ import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
 import type { Job, Pool } from "../schema.ts";
 import { coverRequested } from "../posting.ts";
-import { STATES, fullState } from "../places.ts";
+import { STATES, fullState, statesIn } from "../places.ts";
 import { escapeRegex, normalize } from "../util.ts";
 import type { FormField } from "./extract.ts";
 import { type Applicant, judge, mentions, aboutThisJob, sentStatement } from "./judge.ts";
@@ -68,6 +68,7 @@ const AI_USE = new RegExp(`${AI}.*${APPLICATION}|${APPLICATION}.*${AI}`, "i");
 export const asksAboutAiUse = (label: string) =>
   /\bare you an? (real|actual) (person|human)\b/i.test(label) || (AI_USE.test(label) && /\b(us(e|ed|ing)|writ(e|ten|ing)|wrote|generat\w*|creat\w*|complet\w*|prepar\w*|assist\w*|help\w*|without)\b/i.test(label));
 
+const CITY = (p: Pool) => p.contact.city;
 const placeOf = (p: Pool) => [p.contact.city, p.contact.state].filter(Boolean).join(", ") || undefined;
 const PARTICLE = /^(de|del|de la|da|di|du|la|le|van|von|der|den|ter|bin|ibn|al|el|st\.?|san|mac|o)$/i;
 /** First and last name without titles and credentials. How three plain words split ("Mary Ann Smith") is theirs to say. */
@@ -87,7 +88,11 @@ const linkTo = (re: RegExp) => (p: Pool) => p.contact.links.find((l) => re.test(
  */
 const EMAIL = (p: Pool) => p.contact.email;
 const PHONE = (p: Pool) => p.contact.phone;
-const studied = (p: Pool) => fieldOfStudy(school(p)?.degree);
+/** From the degree, or from a line such as "Major: Public Policy". */
+const studied = (p: Pool) => {
+  const s = school(p);
+  return fieldOfStudy(s?.degree) ?? s?.left?.map((l) => l.match(/^\s*(?:major(?:ed)? in\s|(?:major|field of study)\s*:)\s*([^,;()]+)/i)?.[1].trim()).find(Boolean);
+};
 const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["(full |legal |full legal |first and last |first last |candidate |applicant )?name|name first and last|first (and )?last", (p) => p.contact.name],
   ["(legal |preferred )?(first|given) name( legal| preferred)?|preferred name", (p) => nameParts(p.contact).first],
@@ -112,7 +117,7 @@ const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["discipline|major|(field|area) of study", studied],
   ["(highest )?((level of )?education|education level|level of education)( completed| attained| achieved| obtained)?|highest (degree|education)( level)?( completed| earned| obtained| attained)?|(what )?degree (have you |you have )?(earned|obtained|completed)", attained],
   ["city and state|city state|(current )?location( city)?|where are you (currently )?(located|based)", placeOf],
-  ["(current |home )?city", (p) => p.contact.city],
+  ["(current |home )?city", CITY],
   // Split address forms: line 1 is the street; line 2 (apartment, suite) only if your address has one.
   ["address line 2|apartment|apt|suite|unit|apt suite( unit)?( etc)?", (p) => streetParts(p.contact.address)[1]],
   ["address line 1|street( address)?( line 1)?", (p) => streetParts(p.contact.address)[0]],
@@ -276,6 +281,8 @@ function sameMeaning(answer: string, options: string[]): string | undefined {
 }
 
 const QUALIFIED = /\b(in progress|not completed|incomplete|pursuing|enrolled|expected|to|with|and|but|except|unless)\b/;
+/** "University of North Georgia (UNG)": only the school's initials are added. */
+const ABBREVIATED = /^[^()]+\(\s*[A-Z][A-Z&. -]{1,8}\)\s*$/;
 const NEGATIVE = /\b(no|not|non|never|none|neither|nor|without|cannot|(don|doesn|isn|aren|wasn|haven|can|won) t)\b/;
 
 function matchOne(answer: string, options: string[]): string | undefined {
@@ -289,17 +296,22 @@ function matchOne(answer: string, options: string[]): string | undefined {
   const state = STATES[answer.trim().toUpperCase()];
   if (state) return options.find((o) => normalize(o) === normalize(state));
   // "United States" -> "United States +1", not "United States Minor Outlying Islands +1".
+  const coded = options.filter((o) => normalize(o).replace(/ \+?\d+$/, "") === a);
+  if (coded.length === 1) return coded[0];
   const starts = (long: string, short: string) => short !== "" && `${long} `.startsWith(`${short} `);
   const rest = (o: string) => (starts(normalize(o), a) ? normalize(o).slice(a.length) : "");
-  // An option that adds a condition or a detail they never gave: "in progress", "with a disability".
-  const saysMore = (o: string) => QUALIFIED.test(rest(o)) || (/\b(hispanic|latin\w*)\b/i.test(rest(o)) && !/\b(not|non)\b/i.test(rest(o))) || (/^(yes|no)$/.test(a) && /\b(with|but|if|only|except|unless|limited|sponsor\w*|require\w*|visa|h-?1b|f-?1|opt|cpt|ead|green card|permanent|citizen\w*|status|currently|without)\b/i.test(o)) || (a === "asian" && /^asian indian/i.test(o));
+  const school = /\b(university|institute|college)\b/.test(a) && !/\b(some|degree|diploma|graduate)\b/.test(a);
+  // An option that adds a condition or a detail they never gave: "in progress", "with a disability", a campus, a state.
+  const saysMore = (o: string) => (school && rest(o) !== "" && !/^ ([a-z]+ )?(main|campus)( campus)?$/.test(rest(o)) && !ABBREVIATED.test(o)) || (rest(o) !== "" && statesIn(o).length > statesIn(answer).length) || QUALIFIED.test(rest(o)) || (/\b(hispanic|latin\w*)\b/i.test(rest(o)) && !/\b(not|non)\b/i.test(rest(o))) || (/^(yes|no)$/.test(a) && /\b(with|but|if|only|except|unless|limited|sponsor\w*|require\w*|visa|h-?1b|f-?1|opt|cpt|ead|green card|permanent|citizen\w*|status|currently|without)\b/i.test(o)) || (a === "asian" && /^asian indian/i.test(o));
   const prefix = options
     .filter((o) => starts(normalize(o), a) || starts(a, normalize(o)))
     .sort((x, y) => x.length - y.length);
   // "Yes, I am a citizen" and "Yes, with a visa" both start with yes; which one is yours to say.
   if (prefix.length > 1 && /^(yes|no)$/.test(a)) return undefined;
   const plain = prefix.filter((o) => !saysMore(o));
-  if (plain.length === 1 || (plain.length > 1 && plain[0].length < plain[1].length)) return plain[0];
+  if (plain.length === 1) return plain[0];
+  // Of several that say less than the answer, the fullest. Of several that say more, none: "Flint" is no better a guess than "Ann Arbor".
+  if (plain.length > 1 && plain.every((o) => starts(a, normalize(o)))) return plain.at(-1);
   if (prefix.length) return undefined;
   // Whole words only, and not for very short answers: "GA" must never pick "Michigan".
   if (a.length < 3) return undefined;
@@ -503,7 +515,8 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   // What they said about their highest degree comes before what their resume seems to say.
   const degree = statedDegree(inp.applicant);
   const stated = detail === attained && degree ? { none: attained(pool) === "Some College" ? "Some College" : undefined, associate: "Associate's Degree", bachelor: "Bachelor's Degree", master: "Master's Degree", doctorate: "Doctor of Philosophy (Ph.D.)" }[degree] : detail?.(pool);
-  const value = stated;
+  // A list of cities has a Springfield in many states.
+  const value = detail === CITY && ["select", "combobox"].includes(f.kind) ? placeOf(pool) : stated;
   const s = school(pool);
   if (!own && value && /^degree\b/i.test(label.trim()) && detail !== attained && s && inProgress(s.date) && !inp.datesDegree) return missing(f, `your ${value} isn't finished, and this form has nowhere to say so`);
   const currency = / \(currency\)\*?$/.test(label) && /^(united states|usa?)\b/i.test(pool.contact.country ?? "") ? matchOption("US Dollar", f.options) : undefined;

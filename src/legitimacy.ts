@@ -49,7 +49,7 @@ const WARN: [RegExp, string][] = [
   [/\b(our client(?![\s/]*(candidate|journey|success|base|services?|experience|support|teams?|relations))|on behalf of (our|a|an) (client|partner)|staffing (agency|firm)|recruiting (agency|firm)|third[- ]party recruiter)\b/i, "posted by a staffing agency for an unnamed employer"],
   [/\b(bank (account|routing) (number|details|information)|social security number|\bssn\b|copy of (your )?(driver'?s license|passport))\b(?![^.]{0,60}\b(after|upon|once)\b[^.]{0,30}\b(offer|hire))/i, "asks for bank or identity details up front"],
   [/[\w.+-]+@(gmail|yahoo|hotmail|outlook|aol|icloud|proton(mail)?)\.(com|me)\b/i, "applications go to a personal email address"],
-  [/\b(no (experience|interview) (necessary|needed|required)|hired on the spot|start (today|immediately) (and|with) (earn|make))\b/i, "promises hiring without the usual steps"],
+  [/\b(no interview (necessary|needed|required)|hired on the spot|start (today|immediately) (and|with) (earn|make))\b/i, "promises hiring without the usual steps"],
 ];
 
 /** What an application form says when it's a sales pitch and not a job, quoted; null for a real job. */
@@ -78,10 +78,14 @@ export function payTransparencyPlace(location: string): string | null {
   return null;
 }
 
+/** Nobody should send a home address and phone number to an employer that won't give its name. */
+const UNNAMED = /^(company |employer )?(confidential|anonymous|undisclosed|name withheld)( (company|employer|client|listing|posting|search))?$/i;
+
 /** Reads a posting for warning signs. `reposts` is how many times the same job reappeared under a new listing. */
 export function postingSignals(job: Job, reposts = 0): Signals {
   const text = `${job.title}\n${job.description}`;
   const severe: string[] = [];
+  if (UNNAMED.test(job.company.trim())) severe.push(`the employer doesn't give its name: "${job.company}"`);
   // Only a copy on a job site: a posting on the employer's own board is theirs, whatever its title.
   if (!job.autoApplicable) {
     if (AD_TITLE.test(job.title)) severe.push(`its title advertises jobs in general, as fake remote listings do: "${job.title}"`);

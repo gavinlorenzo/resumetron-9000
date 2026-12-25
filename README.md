@@ -141,7 +141,7 @@ Your data lives in `~/.resumetron` (or `--home`, or `$RESUMETRON_HOME`): `pool.y
 | `submit` | `review` | `auto` sends without asking |
 | `quota.maxPerDay`, `maxPerRun` | 15, 5 | applications |
 | `quota.maxPerCompanyPer30Days` | 2 | |
-| `quota.maxTokensPerRun` | 400,000 | 1,000,000 when it runs through Claude Code, where web searches count too |
+| `quota.maxTokensPerRun` | 700,000 | 1,000,000 when it runs through Claude Code, where web searches count too |
 | `resume.design` | `classic` | `classic`, `modern` or `clean`. `resumetron render --design modern` shows how one looks |
 | `matching.minFit`, `minFitBroad` | 70, 50 | lowest fit score worth applying to |
 | `outreach.enabled`, `minFit`, `maxPerDay` | true, 70, 10 | emails to people hiring |

@@ -540,15 +540,22 @@ test("a date box that has its slashes in place already still gets its date", asy
   await page.close();
 });
 
+test("a major given on its own line answers a box that asks for it", async () => {
+  const [major] = await resolveFields([{ rtId: "a", kind: "text", label: "Major", required: true, options: [] }], formInputs(examplePool()));
+  assert.equal(major.status === "fill" && major.value, "Public Policy");
+});
+
 test("a box that takes one item at a time gets each skill on its own", async () => {
-  const { fillForm } = await import("../src/forms/fill.ts");
+  const { fillForm, overwritten } = await import("../src/forms/fill.ts");
   const page = await browser.newPage();
   await page.setContent(`<form><label>Skills *</label><div class="react-tagsinput"><span><span>Excel</span><input id="s" type="text" class="react-tagsinput-input"></span></div></form><script>
     const s = document.getElementById("s");
     s.onkeydown = (e) => { if (e.key !== "Enter") return; e.preventDefault(); const t = document.createElement("span"); t.textContent = s.value; s.before(t); s.value = ""; };</script>`);
   const [field] = await extractFields(page);
-  assert.deepEqual(await fillForm(page, [{ field, status: "fill", value: "Excel, Data entry; Customer service", source: "bank" }]), []);
-  assert.deepEqual(await page.locator(".react-tagsinput span span").allTextContents(), ["Excel", "Data entry", "Customer service"]);
+  const answer = { field, status: "fill" as const, value: "Excel, Data entry (forms, records); Customer service", source: "bank" as const };
+  assert.deepEqual(await fillForm(page, [answer]), []);
+  assert.deepEqual(await overwritten(page, [answer]), []);
+  assert.deepEqual(await page.locator(".react-tagsinput span span").allTextContents(), ["Excel", "Data entry (forms, records)", "Customer service"]);
   await page.close();
 });
 

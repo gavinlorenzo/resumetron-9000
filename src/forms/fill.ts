@@ -121,6 +121,14 @@ export async function noticeOver(page: Page): Promise<{ text: string; agree: Loc
   return { text, agree };
 }
 
+/** Whether a one-at-a-time box holds every item. Undefined for any other box. */
+async function holdsItems(input: Locator, value: string): Promise<boolean | undefined> {
+  const box = tagBox(input);
+  if (!(await box.count())) return undefined;
+  const added = (await box.textContent()) ?? "";
+  return listItems(value).every((i) => added.includes(i));
+}
+
 /** The answers the page no longer shows as given: a site can overwrite a box after it was filled in. */
 export async function overwritten(page: Page, resolutions: Resolution[]): Promise<Filled[]> {
   const out: Filled[] = [];
@@ -136,6 +144,11 @@ export async function overwritten(page: Page, resolutions: Resolution[]): Promis
       continue;
     }
     if (!TYPED.includes(r.field.kind)) continue;
+    const items = await holdsItems(loc, String(r.value));
+    if (items !== undefined) {
+      if (!items) out.push(r);
+      continue;
+    }
     const now = await loc.inputValue({ timeout: 2000 }).catch(() => undefined);
     if (now !== undefined && !holds(now, String(r.value))) out.push(r);
   }
@@ -144,7 +157,7 @@ export async function overwritten(page: Page, resolutions: Resolution[]): Promis
 
 /** A box that takes one item at a time, each followed by Enter, such as Paylocity's Skills. */
 const tagBox = (input: Locator) => input.locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' react-tagsinput ')]");
-const listItems = (value: string) => value.split(/[,;\n]/).map((i) => i.trim()).filter(Boolean);
+const listItems = (value: string) => value.split(/[,;\n](?![^()]*\))/).map((i) => i.trim()).filter(Boolean);
 
 /** Writes resolved values into the form. Returns labels that could not be filled. */
 export async function fillForm(page: Page, resolutions: Resolution[]): Promise<string[]> {
@@ -181,7 +194,7 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           await page.waitForTimeout(300);
           const listed = matchOption(value, (await comboOptions(page, f.rtId).allInnerTexts()).map((t) => t.trim()).filter(Boolean));
           if (listed && (await comboOptions(page, f.rtId).pick(listed).catch(() => false)) && (await shows(loc, listed))) {
-            r.shown = listed;
+            r.value = r.shown = listed; // the record says what the form shows
             break;
           }
           // Typing filters the menu; a few characters keep option text intact for matching. It starts from an empty box.
@@ -199,8 +212,8 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
             await loc.press("Tab");
             await page.waitForTimeout(500);
             if (!holds(await loc.inputValue(), value)) throw new Error("no matching option");
-            r.shown = await loc.inputValue();
-          } else if (await shows(loc, pick)) r.shown = pick;
+            r.value = r.shown = await loc.inputValue();
+          } else if (await shows(loc, pick)) r.value = r.shown = pick;
           break;
         }
         case "prompt":
@@ -251,9 +264,9 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
     if (r.status !== "fill") continue;
     const loc = el(page, r.field.rtId);
     const want = String(r.value);
-    if (await tagBox(loc).count()) {
-      const added = (await tagBox(loc).textContent()) ?? "";
-      if (!listItems(want).every((i) => added.includes(i))) refused(r);
+    const items = await holdsItems(loc, want);
+    if (items !== undefined) {
+      if (!items) refused(r);
       continue;
     }
     const shown = () => loc.inputValue().catch(() => undefined);

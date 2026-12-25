@@ -41,7 +41,7 @@ export const Config = z.object({
       maxPerRun: z.number().default(5),
       maxPerCompanyPer30Days: z.number().default(2),
       minDelaySeconds: z.number().default(90),
-      maxTokensPerRun: z.number().default(400_000),
+      maxTokensPerRun: z.number().default(700_000),
     })
     .prefault({}),
   matching: z
@@ -51,7 +51,7 @@ export const Config = z.object({
       minFit: z.number().default(70),
       /** Bar when goal.breadth is "broad": roles you're roughly half-qualified for. */
       minFitBroad: z.number().default(50),
-      maxScreenPerRun: z.number().default(60),
+      maxScreenPerRun: z.number().default(150),
       /** How screening's five factor ratings combine into the fit score. Normalized, so they needn't sum to 1. */
       weights: z
         .object({
