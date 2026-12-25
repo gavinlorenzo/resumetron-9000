@@ -505,6 +505,7 @@ program
     if (!["submitted", "acknowledged", "rejected", "interview", "offer"].includes(outcome)) throw new Error("outcome is submitted, acknowledged, rejected, interview, or offer");
     return withLedger((ledger) => {
       const row = ledger.must(id);
+      if (!SENT.has(row.status) && outcome !== "submitted") throw new Error(`${row.company} | ${row.title} was never sent, as far as this tool knows. If it was, record that first: resumetron outcome ${row.id.slice(0, 8)} submitted`);
       if (!SENT.has(row.status)) ledger.setStatus(row.id, "submitted", { reason: "submitted (recorded by you)", force: true });
       if (outcome === "submitted") return log(`Recorded: ${row.company} | ${row.title}: submitted`);
       ledger.setOutcome(row.id, outcome as Outcome, true);

@@ -228,7 +228,7 @@ export async function screenJobs(
     const said = conflict && theirs && parts.some((p) => p.split(" ").some((w) => w.length > 2 && !EMPTY_WORDS.test(w))) && parts.every((p) => posting.includes(p));
     // One it can't find in the posting, or in what they said, isn't grounds to reject the job, but you should see it.
     const gaps = conflict && !said ? [`may break your limit (${conflict.limit})`, ...v.gaps] : v.gaps;
-    return { ...v, gaps, fit: fitFrom(v.factors, weights), dealbreaker: Boolean(v.wrongPlace), ...(said ? { dealbreaker: true, reason: `it breaks your limit (${conflict.limit}): "${conflict.quote}"` } : {}) };
+    return { ...v, gaps, fit: fitFrom(v.factors, weights), dealbreaker: Boolean(v.wrongPlace), ...(said ? { dealbreaker: true, reason: `${conflict.said ? "it breaks your limit" : "it asks for something you don't have"} (${conflict.limit}): "${conflict.quote}"` } : {}) };
   });
 }
 

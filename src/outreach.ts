@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { z } from "zod";
 import { draftFollowup, dueFollowups, emailTarget, followupsFor, markSent } from "./aftercare.ts";
 import type { Config } from "./config.ts";
-import { ownSite } from "./campaign.ts";
 import { type Mailbox, type Reply, lookalike, neverLeft, sendToEmployer, sentFrom } from "./email.ts";
 import { checkProse, unfinished } from "./guard.ts";
 import { type JobRow, type Ledger, SENT, companyKey, employerForm } from "./ledger.ts";
@@ -90,6 +89,8 @@ export async function verified(found: z.infer<typeof Found>, job: Job, read: (ur
     return pages.get(url)!;
   };
   const digits = (s: string) => s.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  // Its first word alone isn't enough: delta.com isn't Delta Dental.
+  const ownDomain = (host: string) => sentFrom(`@${host}`, job.company, true) && !lookalike(host, job.company);
   const contacts: Contact[] = [];
   for (const c of found.contacts.slice(0, 6)) {
     const source = c.source && URL.canParse(c.source) && !DATA_BROKER.test(new URL(c.source).hostname) ? await page(c.source) : "";
@@ -97,7 +98,7 @@ export async function verified(found: z.infer<typeof Found>, job: Job, read: (ur
     const aboutThem = Boolean(source) && ` ${normalize(source)} `.includes(` ${companyKey(job.company)} `);
     const email = c.email?.trim().toLowerCase();
     // A directory lists many employers' addresses, so it has to be on the employer's domain or their own site.
-    const theirs = Boolean(email) && ((sentFrom(email!, job.company) && !lookalike(email!.split("@")[1], job.company)) || (Boolean(source) && ownSite(c.source!, job.company)));
+    const theirs = Boolean(email) && (ownDomain(email!.split("@")[1] ?? "") || (Boolean(source) && ownDomain(new URL(c.source!).hostname)));
     const linkedin = c.linkedin?.match(/^https:\/\/([a-z]+\.)?linkedin\.com\/in\/[\w%-]+/)?.[0];
     const contact: Contact = {
       name: c.name.trim(),

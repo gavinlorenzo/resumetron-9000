@@ -209,6 +209,18 @@ test("an email proves an application arrived only when it says so, about that em
   assert.equal(ledger.get("g1")!.status, "submitted");
 });
 
+test("mail from a company that shares only a first word with the employer changes nothing", async () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  ledger.addJobs([{ id: "d1", source: "t", company: "Delta Dental", title: "Claims Clerk", location: "", remote: false, url: "d1", applyUrl: "d1", description: "", autoApplicable: true } as Job], "q:1");
+  ledger.setStatus("d1", "unconfirmed", { force: true });
+  const logs: string[] = [];
+  const mail = { uid: 1, messageId: "<1>", inReplyTo: [], from: "careers@delta.com", subject: "Your application", date: "", text: "Thank you for applying to be a gate agent. We received your application." };
+  await syncInbox(fakeMailbox([mail]), ledger, { limit: 50, log: (l) => void logs.push(l) });
+  assert.equal(ledger.must("d1").status, "unconfirmed");
+  assert.match(logs.join("\n"), /check your inbox: "Your application" from careers@delta\.com/);
+});
+
 test("a receipt belongs to the job it names in full, not one with a shorter title", async () => {
   const root = mkdtempSync(join(tmpdir(), "rt-mail-"));
   dirs.push(root);

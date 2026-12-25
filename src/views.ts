@@ -45,11 +45,15 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
     if (lines.length > max) log(`  ...and ${lines.length - max} more`);
   };
   const questions = openQuestions(ledger);
+  const whose = (jobs: { company: string }[]) => {
+    const names = [...new Set(jobs.map((j) => j.company))];
+    return `${names.slice(0, 2).join(", ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}`;
+  };
   const asked = new Set(questions.flatMap((q) => q.jobs.map((j) => j.id)));
   const { queued, person, held, yours } = matchesWaiting(ledger, cfg, breadth);
   section(
     `Questions only you can answer (resumetron answer)`,
-    questions.map((q) => `  ${q.id}  ${q.label.slice(0, 110)}${q.options.length ? `  [${q.options.slice(0, 6).map((o) => o.slice(0, 80)).join(" / ")}]` : ""}  (${q.jobs.length} application${q.jobs.length > 1 ? "s" : ""}${q.finishes ? `, and the last question for ${q.finishes === q.jobs.length ? (q.finishes === 1 ? "it" : "all of them") : q.finishes}` : ""})`),
+    questions.map((q) => `  ${q.id}  ${q.label.slice(0, 110)}${q.options.length ? `  [${q.options.slice(0, 6).map((o) => o.slice(0, 80)).join(" / ")}]` : ""}  (${whose(q.jobs)}${q.finishes ? `, and the last question for ${q.finishes === q.jobs.length ? (q.finishes === 1 ? "it" : "all of them") : q.finishes}` : ""})`),
   );
   const ready = ledger.byStatus("ready");
   const started = ready.filter((r) => r.reason?.includes(FIRST_STEP));
