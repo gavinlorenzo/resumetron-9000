@@ -4,7 +4,8 @@ import { addAlerts, type CampaignCtx, FROM_INDEX, applyPlan, discoverBoards, gat
 import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
-import { canSend, resting, syncInbox, wantsPerson } from "./email.ts";
+import { syncInbox } from "./inbox.ts";
+import { canSend, resting, wantsPerson } from "./sendable.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { checkGates } from "./gates.ts";

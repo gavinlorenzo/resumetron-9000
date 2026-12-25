@@ -602,7 +602,7 @@ test("a block about someone else titled in bold isn't filled in with the applica
 });
 
 test("an emailed code is read from Greenhouse's own new email only, and entered once", async () => {
-  const { awaitEmail, codeIn, isCodeEmail } = await import("../src/email.ts");
+  const { awaitEmail, codeIn, isCodeEmail } = await import("../src/mailbox.ts");
   const { asksForCode, enterCode, submitForm } = await import("../src/forms/fill.ts");
   const since = new Date("2026-05-01T12:00:00.400Z");
   const text = (code: string) => `Copy and paste this code into the security code field on your application:\n ${code}\n After you enter the code, resubmit your application.`;

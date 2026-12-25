@@ -1,6 +1,6 @@
 import type { BrowserHost } from "./browser.ts";
 import type { Config } from "./config.ts";
-import type { Mailbox } from "./email.ts";
+import type { Mailbox } from "./mailbox.ts";
 import type { Ledger } from "./ledger.ts";
 import type { Llm, Meter } from "./llm/index.ts";
 import type { Researcher } from "./outreach.ts";

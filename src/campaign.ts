@@ -1,4 +1,6 @@
-import { type Alert, lookalike, resting } from "./email.ts";
+import { lookalike } from "./domains.ts";
+import type { Alert } from "./inbox.ts";
+import { resting } from "./sendable.ts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, NO_ROOM, companyKey, employerForm, sameJob, screenOf } from "./ledger.ts";

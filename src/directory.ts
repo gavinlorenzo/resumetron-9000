@@ -2,7 +2,7 @@ import { excludedWord, relevance, tooSenior } from "./match.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { wantsPerson } from "./email.ts";
+import { wantsPerson } from "./sendable.ts";
 import { companyKey, sameJob } from "./ledger.ts";
 import { fullState, type Home, placeProblem, statesIn } from "./places.ts";
 import type { Goal } from "./schema.ts";

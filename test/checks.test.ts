@@ -399,7 +399,7 @@ test("part of a job id must point at one job", async () => {
 });
 
 test("an employer's 'no' is never read as an offer", async () => {
-  const { classifyReply } = await import("../src/email.ts");
+  const { classifyReply } = await import("../src/inbox.ts");
   for (const t of [
     "After careful consideration we are unable to extend an offer at this time.",
     "Unfortunately, we will not be able to extend you an offer.",
@@ -508,7 +508,7 @@ test("emails go to the people named and to one shared mailbox, the hiring one", 
 });
 
 test("LinkedIn's alert emails give the title and company of each job", async () => {
-  const { alertJobs } = await import("../src/email.ts");
+  const { alertJobs } = await import("../src/inbox.ts");
   const mail = `Your job alert for clerk in United States
 30+ new jobs match your preferences.
 

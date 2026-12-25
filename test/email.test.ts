@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { type InboundMessage, type Mailbox, type OutboundMessage, applyByEmailAddress, classifyReply, syncInbox } from "../src/email.ts";
+import { applyByEmailAddress } from "../src/email.ts";
+import { classifyReply, syncInbox } from "../src/inbox.ts";
+import type { InboundMessage, Mailbox, OutboundMessage } from "../src/mailbox.ts";
 import { Ledger } from "../src/ledger.ts";
 import type { Job } from "../src/schema.ts";
 

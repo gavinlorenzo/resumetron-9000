@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { Directory, type Opening, type TitlePicker } from "./directory.ts";
 import type { Home } from "./places.ts";
-import { workdayReady } from "./email.ts";
+import { workdayReady } from "./sendable.ts";
 import type { Goal, Job } from "./schema.ts";
 import { type Liveness, checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";

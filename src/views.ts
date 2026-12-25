@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { FIRST_STEP } from "./apply.ts";
-import { matchesWaiting } from "./email.ts";
+import { matchesWaiting } from "./sendable.ts";
 import { type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { knownAt } from "./network.ts";
 import { readResearch } from "./outreach.ts";
