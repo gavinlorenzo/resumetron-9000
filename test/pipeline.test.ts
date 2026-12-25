@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { BrowserHost } from "../src/browser.ts";
 import { Config } from "../src/config.ts";
-import { Ledger } from "../src/ledger.ts";
+import { Ledger, screenOf } from "../src/ledger.ts";
 import { meter } from "../src/llm/index.ts";
 import type { Ctx } from "../src/context.ts";
 import { run } from "../src/pipeline.ts";
@@ -220,6 +220,26 @@ test("missing standing answers park the application for a human", async () => {
   assert.match(row.reason!, /authorized to work/);
   assert.match(row.reason!, /sponsorship/);
   ledger.close();
+});
+
+test("with today's applications used up, waiting forms are read so their questions come early", async () => {
+  const full = async (answers?: []) => {
+    const { ctx, ledger } = makeCtx({ submit: "auto", ...(answers && { answers }) });
+    ctx.cfg.quota.maxPerDay = 0;
+    const before = board.submissions.length;
+    ledger.addJobs([job(1, "Policy Analyst")], "board:test");
+    ledger.setStatus("job1", "matched", { fit: 80 });
+    ledger.db.prepare("UPDATE jobs SET screened_at = ? WHERE id = 'job1'").run(new Date().toISOString());
+    await run(ctx);
+    assert.equal(board.submissions.length, before, "nothing is sent");
+    return ledger.must("job1");
+  };
+  const unanswered = await full([]);
+  assert.equal(unanswered.status, "needs_human");
+  assert.match(unanswered.reason!, /authorized to work/);
+  const answered = await full();
+  assert.equal(answered.status, "matched");
+  assert.equal(screenOf(answered).formRead, true);
 });
 
 test("a trial run ends with a resume to look at, even when every form has a question only you can answer", async () => {

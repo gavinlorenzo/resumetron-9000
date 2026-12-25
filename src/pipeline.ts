@@ -101,6 +101,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     await search(ctx, r);
     filterNew(ctx, r);
     await apply(ctx, r, await choose(ctx, r));
+    await readAhead(ctx, r);
   } catch (e) {
     if (!(e instanceof Outage)) throw e;
     log(`The model provider isn't answering (${e.message}). Stopping this run; no job was changed.`);
@@ -111,7 +112,9 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   if (r.sending && ctx.mailbox) await writeToPeople(ctx, r);
   ledger.setMeta("lastFailure", "");
   const paused = ledger.screened(minFit).filter((row) => resting(ledger, ledger.job(row).applyUrl)).length;
-  log(`${r.sendable().length} more job(s) ready to apply to on the next runs.${paused ? ` ${paused} on Workday wait until it lets us back in.` : ""}`);
+  const line = r.sendable();
+  const read = line.filter((row) => screenOf(row).formRead).length;
+  log(`${line.length} more job(s) in line for the next runs, ${read} of them with every question on the form answered.${paused ? ` ${paused} on Workday wait until it lets us back in.` : ""}`);
   // Said while the search is new: these are choices made once.
   const left = runNo <= 3 ? await camp.sources.leftOut?.().catch(() => undefined) : undefined;
   if (left?.onWorkday) log(`${left.onWorkday.toLocaleString("en-US")} more openings for you are on Workday, which needs an account at each employer. To include them, see Workday in the README.`);
@@ -419,6 +422,36 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
     log(`  ${resumePath}`);
   }
   for (const [host, n] of refusing) if (n) log(`\n${n} more job(s) on ${host} wait for the next run, because it isn't opening.`);
+}
+
+/** Forms read ahead per run, at about 15 seconds each. */
+const FORMS_AHEAD = 12;
+
+/**
+ * Reads the forms of jobs that wait for a free slot. One that needs the person reaches them now instead of
+ * taking its turn first, and the next run finds another job to stand in line.
+ */
+async function readAhead(ctx: Ctx, { mode, sendable, bump }: Run): Promise<void> {
+  const { ledger, log } = ctx;
+  const unread = sendable().filter((row) => !screenOf(row).formRead && !isWorkdayUrl(ledger.job(row).applyUrl));
+  for (const row of unread.slice(0, FORMS_AHEAD)) {
+    const job = ledger.job(row);
+    const dir = packetDir(ctx.ws.applications, job);
+    try {
+      const blocked = await checkForm(ctx, job, dir, mode);
+      if (!blocked) {
+        ledger.setScreen(row.id, { ...screenOf(row), formRead: true });
+        continue;
+      }
+      ledger.setStatus(row.id, blocked.status, { reason: blocked.detail, stop: blocked.stop, packet_dir: dir });
+      bump(blocked.status);
+      log(`  read ahead: ${job.company} | ${job.title}: ${blocked.detail}`);
+    } catch (e) {
+      if (e instanceof BudgetExceededError) return;
+      if (await providerDown(ctx.llm)) throw new Outage(e);
+      log(`  read ahead: ${job.company} | ${job.title}: ${errorMessage(e)}; its turn comes on a later run`);
+    }
+  }
 }
 
 /** Around each application: people to write to, follow-ups that are due, and a summary for you. */

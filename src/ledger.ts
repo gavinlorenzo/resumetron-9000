@@ -69,6 +69,8 @@ export interface ScreenDetail {
   employerUrl?: string;
   /** The employer's own site was searched for a form. */
   siteSearched?: boolean;
+  /** Its form was read ahead of time, and every question on it has an answer. */
+  formRead?: boolean;
 }
 
 export const screenOf = (row: Pick<JobRow, "screen">): ScreenDetail => (row.screen ? JSON.parse(row.screen) : {});
