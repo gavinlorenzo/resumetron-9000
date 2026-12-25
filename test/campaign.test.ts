@@ -231,6 +231,7 @@ test("lookups keep only boards Resumetron can fill", () => {
   assert.ok(!employerUrls(text).some((u) => u.includes("indeed.com")), "aggregators are never the employer's posting");
   assert.equal(hiringSystem("https://jobs.smartrecruiters.com/Acme/2"), "smartrecruiters");
   assert.equal(hiringSystem("https://careers-acme.icims.com/jobs/1/job"), "icims");
+  assert.equal(hiringSystem("https://acme.zohorecruit.com/jobs/Careers/1"), "zoho");
   assert.equal(hiringSystem("https://www.acme.com/careers"), "employer site");
   assert.deepEqual(fillableUrls("Apply at https://www.careers-page.com/acme/job/L9W8663Y"), ["https://www.careers-page.com/acme/job/L9W8663Y"], "Manatal posts one fillable form per job");
   assert.deepEqual(fillableUrls("https://acme.breezy.hr/p/ab12cd-data-entry and https://acme.breezy.hr/"), ["https://acme.breezy.hr/p/ab12cd-data-entry"], "so does Breezy, per posting");

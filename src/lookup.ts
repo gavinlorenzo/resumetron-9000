@@ -78,10 +78,15 @@ const SYSTEMS: [RegExp, string][] = [
   [/(^|\.)teamtailor\.com$/, "teamtailor"],
   [/(^|\.)careers-page\.com$/, "manatal"],
   [/(^|\.)personio\.(de|com)$/, "personio"],
+  [/(^|\.)zohorecruit\.(com|eu|in)$/, "zoho"],
+  [/(^|\.)dover\.com$/, "dover"],
+  [/(^|\.)pinpointhq\.com$/, "pinpoint"],
+  [/(^|\.)eightfold\.ai$/, "eightfold"],
+  [/(^|\.)isolvedhire\.com$/, "isolved"],
 ];
 
 /** Systems Resumetron has no way to fill in, so an employer found on one needs no search for its next job. */
-export const CANT_FILL = /^miss:(icims|smartrecruiters|adp|ukg|taleo|successfactors|oracle|jobvite|jazzhr|dayforce|paycom|rippling|teamtailor|personio)$/;
+export const CANT_FILL = /^miss:(icims|smartrecruiters|adp|ukg|taleo|successfactors|oracle|jobvite|jazzhr|dayforce|paycom|rippling|teamtailor|personio|zoho|dover|pinpoint|eightfold|isolved)$/;
 
 /** The hiring system a URL belongs to, or "employer site" for an employer's own careers pages. */
 export function hiringSystem(url: string | undefined): string {
