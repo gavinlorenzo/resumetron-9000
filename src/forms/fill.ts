@@ -57,7 +57,7 @@ async function pickSuggestion(page: Page, loc: Locator, value: string): Promise<
 
 type Filled = Extract<Resolution, { status: "fill" }>;
 const TYPED = ["text", "textarea", "email", "tel", "url", "number", "date"];
-const isTicked = (r: Resolution) => ["radio", "checkbox", "checkbox-group"].includes(r.field.kind);
+const isTicked = (r: Resolution) => ["radio", "checkbox"].includes(r.field.kind) || (r.field.kind === "checkbox-group" && Boolean(r.field.optionIds));
 
 const DECLINE = /^((decline|reject|refuse|deny)( all| optional| non-essential)*( cookies)?|(use )?(only )?(necessary|essential)( cookies)?( only)?)$/i;
 
@@ -184,7 +184,15 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
         case "radio":
         case "checkbox":
         case "checkbox-group":
-          await choose(page, r);
+          if (isTicked(r)) {
+            await choose(page, r);
+            break;
+          }
+          for (const option of r.value) {
+            await openCombo(page, f.rtId);
+            await page.waitForTimeout(300);
+            if (!(await comboOptions(page, f.rtId).pick(option)) || !(await shows(loc, option))) throw new Error("no matching option");
+          }
           break;
         case "combobox": {
           const value = String(r.value);
@@ -374,6 +382,7 @@ const FAILED = /\bapplication\b[^.!\n]{0,30}\b(could not|couldn['’]t|cannot|ca
 /** The site plainly has it, whatever else the page says. */
 const RECEIVED = /application (has been |was )?(successfully )?(received|submitted)\b|received your application|successfully (submitted|applied)/i;
 const NOT_DONE = /\b(is|are) missing\b|\bprint (this|the|and)\b|\bsign (it|and|the)\b[^.!\n]{0,30}\b(mail|return|send|fax)\b|\byou have \d+ (hours?|days?) to\b|\b(choose|select|pick) a (job|position|role)\b|\b(was|were|is) not accepted\b|\bone (more|last|final) (thing|step)\b|\b(complete|take|finish) (the|an|our|your) (\w+ )?(assessment|questionnaire|test)\b|\bto finali[sz]e\b|(?<!\b(if|once|when|after|until) )\bthis (position|job|role|posting) (has been|is|was) (already |now )?(filled|closed)\b|\b(position|job|posting|role)\b[^.!\n]{0,20}\b(no longer|not) (open|available)\b|\b(not able|unable|could not|couldn['’]t|cannot|can['’]t)\b[^.!\n]{0,30}\b(record|read|open|find|verify)\b[^.!\n]{0,30}\b(application|resume|file|document|e-?mail)\b|\b(resume|file|document)\b[^.!\n]{0,20}\b(could not|couldn['’]t|cannot|can['’]t) be\b|\bapplication is (still )?(pending|on hold)\b|\bto finish\b|\balmost (done|there|finished)\b|\b(check|open) your (inbox|e-?mail)\b[^.!\n]{0,40}\b(finish|complete|confirm|verify)\b|\bwent wrong\b|\b(an|unexpected|server) error\b|\berror (has )?occurred\b|\bthere (was|is) (a|an) [^.!\n]{0,20}(problem|error|issue)\b|\b(start(ed|ing)|resum(e|ing)|continu(e|ing)|finish(ing)?|complet(e|ing)) your application\b|\bdraft\b[^.!\n]{0,30}\bsaved\b|\bsaved\b[^.!\n]{0,20}\bdraft\b|\bsession (has )?(expired|timed out|ended)\b|\b(position|job|posting|role) is (now |already )?closed\b|\b(not|no longer) (currently )?accepting applications\b|\balready applied\b|\bpreviously applied\b|\btry again\b|\b(confirm|verify|activate) your (e-?mail|address|account)\b|\b(or|until|unless|before)\b[^.!\n]{0,60}\bapplication\b[^.!\n]{0,20}\b(will not|won['’]t|can(not| be))\b|\bapplication (is|remains) (incomplete|not complete)/i;
+const SENT_BACK = /\b(can['’]t|cannot|must not|should not) be (left )?(blank|empty)\b|^please (select|enter|fill (in|out)|choose|complete|provide|answer)\b|\b(is|are) (a )?required( field)?[.!]?$/i;
 const CONFIRM_URL = /\/(thank-?you|thanks|confirmation|confirmed|success|submitted|application-submitted)\b/i;
 /** Greenhouse emails a code when it doubts a person is there. It is yours to enter, unless you had the tool do it (email.enterCodes). */
 const EMAILED_CODE = /verification code was sent to|confirm you('re| are) (a )?human/i;
@@ -543,6 +552,9 @@ export async function readOutcome(page: Page, before: PageState): Promise<Sent> 
     (els, old) => els.filter((el) => el.getAttribute("aria-invalid") === "true" || (!/\b(no|without|has-no)[-_]?errors?\b/i.test(el.getAttribute("class") ?? "") && (el.textContent ?? "").trim() !== "" && (el as HTMLElement).innerText.split("\n").some((l) => l.trim() && !old.includes(l.trim())))).length,
     [...before.lines],
   );
+  // The same form again, naming what it still wants: the site took nothing.
+  const wants = body.split("\n").map((l) => l.trim()).find((l) => !before.lines.has(l) && SENT_BACK.test(l));
+  if (wants && (await submitButton(page)) && (await unfinished(page, ""))) return { outcome: "blocked", detail: `the form came back and said: "${wants.slice(0, 250)}"` };
   if (invalid > 0 && page.url() === before.url) return { outcome: "failed", detail: `${invalid} field(s) flagged by the site after submit` };
   return { outcome: "unconfirmed", detail: `no confirmation text recognized (now at ${page.url()})` };
 }

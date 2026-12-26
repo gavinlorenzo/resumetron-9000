@@ -17,7 +17,7 @@ export interface FormField {
   options: string[];
   /** How a date box wants its date written, such as "MM/DD/YYYY". */
   format?: string;
-  /** For radio and checkbox groups: option label -> element handle. */
+  /** For radio and checkbox groups: option label -> element handle. A checkbox group without them is a list that takes several choices. */
   optionIds?: Record<string, string>;
   /** What the form already says (a site default or an earlier draft), if anything. */
   value?: string;
@@ -35,7 +35,7 @@ export interface FormField {
  */
 export async function extractFields(page: Page, known: ReadonlySet<string> = new Set()): Promise<FormField[]> {
   const ownSite = hiringSystem(page.url()) === "employer site";
-  const fields: FormField[] = await page.evaluate((ownSite) => {
+  const fields: (FormField & { many?: boolean })[] = await page.evaluate((ownSite) => {
     // Boxes above the window's top edge count as hidden, so a form that was scrolled down is read from its start.
     for (const e of [document.scrollingElement, ...document.querySelectorAll("*")]) if (e && e.scrollTop > 0) e.scrollTop = 0;
     // Continue from an earlier reading of the page: questions can appear while a form is filled in.
@@ -88,16 +88,19 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       return undefined;
     };
     /** Pinpoint: a label tied to nothing, in the nearest wrapper that holds no other question. */
-    const looseLabel = (el: Element): string => {
+    const looseLabel = (el: Element): HTMLLabelElement | undefined => {
       const name = (el as HTMLInputElement).name;
       for (let p = el.parentElement, d = 0; p && d < 7; p = p.parentElement, d++) {
         const others = [...p.querySelectorAll<HTMLInputElement>("input:not([type=hidden]),select,textarea")].filter((x) => x !== el && (!name || x.name !== name));
-        if (others.some(visible)) return "";
+        if (others.some(visible)) return undefined;
         const loose = [...p.querySelectorAll("label")].find((l) => !l.control && !l.hasAttribute("aria-labelledby") && textOf(l));
-        if (loose) return textOf(loose);
+        if (loose) return loose;
       }
-      return "";
+      return undefined;
     };
+    /** A star drawn by the page's styling is in no text. */
+    const starred = (label?: Element) =>
+      Boolean(label && [label, ...label.querySelectorAll("*")].some((e) => ["::before", "::after"].some((side) => /[*✱]/.test(getComputedStyle(e, side).content))));
     const seenVideo = new Set<Element>();
     const questionLabel = (el: Element): string => {
       const titled = textOf(entryTitle(el));
@@ -131,7 +134,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         if (t) return t;
       }
       const loose = looseLabel(el);
-      if (loose) return loose;
+      if (loose) return textOf(loose);
       const c = container(el);
       if (c) {
         const l = c.querySelector("legend,label,.application-label,[class*='label'],[class*='Label']");
@@ -160,7 +163,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         if (t && t !== textOf(el.closest("label"))) return t;
       }
       const loose = looseLabel(el);
-      if (loose) return loose;
+      if (loose) return textOf(loose);
       const group = el.closest("fieldset,[role=radiogroup],[role=group]");
       if (group) {
         const legend = group.querySelector("legend");
@@ -188,6 +191,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         el.getAttribute("aria-required") === "true" ||
         /[*✱]|\(required\)/i.test(rawLabel) ||
         Boolean(entryTitle(el)?.matches("[class*='_required_']")) ||
+        starred((el as HTMLInputElement).labels?.[0] ?? looseLabel(el)) ||
         Boolean(c?.querySelector(".required,[aria-required='true']"))
       );
     };
@@ -370,7 +374,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const block = /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined;
       // "Start date year" is asked once about a school and once about a job, and one answer never fits both.
       const whose = block && /^(start|end|from|to)( date)? (month|year)\b/i.test(clean(raw)) ? (block === "education" ? "School: " : "Past job: ") : "";
-      out.push({ ...whoseIs, rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: block });
+      out.push({ ...whoseIs, rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: block, ...(el.closest('[class*="value-container"]')?.matches('[class*="is-multi"]') && { many: true }) });
     }
     // "If yes, please explain" can stand under two questions, and each belongs to the one above it.
     const DETAIL = /^(if (yes|so|no|not|other|applicable)\b|(please )?(explain|specify|describe|elaborate|provide details)\b)/i;
@@ -411,9 +415,11 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       await page.waitForTimeout(300);
       f.options = (await comboOptions(page, f.rtId).allInnerTexts()).map((t) => t.trim()).filter((t) => t && t !== "--");
       await closeCombo(page, f.rtId);
+      if (f.many && f.options.length) f.kind = "checkbox-group";
     } catch {
       f.options = [];
     }
+    delete f.many;
   }
   return nameBlocks(fields, ownSite);
 }

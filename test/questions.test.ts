@@ -359,14 +359,18 @@ test("a Pinpoint form: labels tied to nothing, and lists whose options have no r
   const list = (n: number, label: string, options: string[], shown = "") => `<div><label>${label}</label><div class="react-select"><span id="react-select-${n}-live-region"></span><div class="react-select__value-container"><div class="react-select__single-value">${shown}</div><div><input id="i${n}" role="combobox" aria-expanded="false" aria-haspopup="true" aria-controls="react-select-${n}-listbox"
     onclick="this.setAttribute('aria-expanded', 'true'); document.getElementById('react-select-${n}-listbox').hidden = false" onkeydown="if (event.key === 'Escape') { this.setAttribute('aria-expanded', 'false'); document.getElementById('react-select-${n}-listbox').hidden = true }"></div></div>
     <div id="react-select-${n}-listbox" hidden>${options.map((o, i) => `<div id="react-select-${n}-option-${i}" onclick="this.closest('.react-select').querySelector('.react-select__single-value').textContent = this.textContent; this.parentElement.hidden = true; document.getElementById('i${n}').setAttribute('aria-expanded', 'false')">${o}</div>`).join("")}</div></div></div>`;
-  await page.setContent(`<form><fieldset><legend>1. Personal Details</legend><div><label for="n">Name</label><input id="n"></div>
+  const several = list(3, "Which have you used?", ["Excel", "SQL", "None of these"]).replace("value-container", "value-container x--is-multi").replace("__single-value", "__multi").replaceAll("querySelector('.react-select__single-value').textContent = this.textContent", "querySelector('.react-select__multi').textContent += this.textContent");
+  await page.setContent(`<style>.star::after { content: " *" }</style><form><fieldset><legend>1. Personal Details</legend><div><label for="n">Name</label><input id="n"></div>
     ${list(1, "Country", ["United States Minor Outlying Islands", "United States"], "United States")}<div><label>Street Address</label><input name="a" required></div>${list(2, "State", ["Idaho", "Illinois"])}</fieldset>
-    <fieldset><legend>2. Questions</legend><div><div><label for="gone"><span>Do you have a car?</span></label><div><input type="radio" id="y" name="q"><label for="y">Yes</label><input type="radio" id="o" name="q"><label for="o">No</label></div></div></div></fieldset>
+    <fieldset><legend>2. Questions</legend><div><div><label for="gone"><span>Do you have a car?</span></label><div><input type="radio" id="y" name="q"><label for="y">Yes</label><input type="radio" id="o" name="q"><label for="o">No</label></div></div></div>${several.replace("<label>", '<label class="star">')}</fieldset>
     <fieldset><legend>3. Submit Application</legend><input type="checkbox" id="c"><label for="c">Allow us to process your personal information.</label></fieldset></form>`);
   const fields = await extractFields(page);
-  assert.deepEqual(fields.map((f) => f.label), ["Name", "Country", "Street Address", "State", "Do you have a car?", "Allow us to process your personal information."]);
+  assert.deepEqual(fields.map((f) => f.label), ["Name", "Country", "Street Address", "State", "Do you have a car?", "Which have you used?", "Allow us to process your personal information."]);
   assert.equal(fields[1].value, "United States");
   assert.deepEqual(fields[3].options, ["Idaho", "Illinois"]);
+  assert.deepEqual([fields[3].required, fields[5].required, fields[5].kind], [false, true, "checkbox-group"]);
+  assert.deepEqual(await fillForm(page, [{ field: fields[5], status: "fill", value: ["Excel", "SQL"], source: "bank" }]), []);
+  assert.equal(await page.locator(".react-select__multi").textContent(), "ExcelSQL");
   assert.deepEqual(await fillForm(page, (await resolveFields(fields, formInputs(examplePool()))).filter((r) => r.status === "fill")), []);
   assert.deepEqual(await page.locator(".react-select__single-value").allTextContents(), ["United States", "Illinois"]);
   await page.close();
@@ -491,6 +495,16 @@ test("a box under someone else's heading is never filled with the applicant's ow
   const llm = { complete: async () => ({ text: '{"questions": []}', usage: { input: 1, output: 1, cached: 0 } }) };
   const r = await resolve(fields.map((f) => ({ ...f, required: true })), formInputs(pool, [], { llm }));
   assert.deepEqual(r.map((x) => x.status), ["fill", "needs_human", "needs_human", "needs_human"]);
+  await page.close();
+});
+
+test("a form that comes back asking for an answer was not sent", async () => {
+  const { submitForm } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  const form = '<form method="post" action="/applications"><input name="n"><input type="email"><input type="file"><button type="submit">Submit application</button></form>';
+  await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: `${route.request().method() === "POST" ? "<p>Multiple choice answers to questions can't be blank.</p>" : ""}${form}` }));
+  await page.goto("http://boards.test/jobs/1");
+  assert.deepEqual(await submitForm(page), { outcome: "blocked", detail: `the form came back and said: "Multiple choice answers to questions can't be blank."` });
   await page.close();
 });
 
