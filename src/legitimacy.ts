@@ -52,6 +52,10 @@ const WARN: [RegExp, string][] = [
   [/\b(no interview (necessary|needed|required)|hired on the spot|start (today|immediately) (and|with) (earn|make))\b/i, "promises hiring without the usual steps"],
 ];
 
+// "Performance-based earning potential with no cap" on a contract is commission-only work that doesn't say so.
+const CONTRACTOR = /\bindependent contractors?\b|\b1099\b|\bself-employed\b|\bhost agency\b/i;
+const NO_SET_PAY = /\b(performance|commission|results)[- ]based (earnings?|income|pay|compensation)\b|\b(no cap on|uncapped|unlimited) (your )?(earnings?|income|commissions?)\b|\bcommission[- ](only|based)\b|\bhost agency\b/i;
+
 /** What an application form says when it's a sales pitch and not a job, quoted; null for a real job. */
 export function notAJob(formText: string): string | null {
   return quote(formText, /\b(this|our|the) (independent )?business opportunity\b|\b(this is (a|an) )?(100% commission|commission[- ]only)\b|\b(start|own|run) your own (travel )?(business|agency)\b/i);
@@ -97,6 +101,10 @@ export function postingSignals(job: Job, reposts = 0): Signals {
     // "We never charge application fees" is an anti-scam notice, not a scam.
     if (!m || NEGATED.test(sentenceBefore(text, m.index!))) continue;
     severe.push(`${why}: ${quote(text, re)}`);
+  }
+  if (CONTRACTOR.test(text) && !PAY.test(text)) {
+    const q = quote(text, NO_SET_PAY);
+    if (q) severe.push(`contract work that names no pay, only earnings that depend on results: ${q}`);
   }
   for (const [re, why] of WARN) {
     const q = quote(text, re);

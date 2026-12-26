@@ -45,6 +45,12 @@ const PRESETS = {
   gmail: { imap: { host: "imap.gmail.com", port: 993, secure: true }, smtp: { host: "smtp.gmail.com", port: 465, secure: true } },
 };
 
+/** Some hiring systems put HTML in the plain-text part. */
+const textOf = (mail: { text?: string; html?: string }): string => {
+  const plain = mail.text?.trim();
+  return !plain || /<\/(p|div|a|span|strong)>/i.test(plain) ? htmlToText(plain || (mail.html ?? "")) : plain;
+};
+
 /** `root` is the workspace, which relative OAuth file paths are resolved against. */
 export function liveMailbox(cfg: NonNullable<Config["email"]>, root = "."): Mailbox {
   const preset = cfg.provider === "custom" ? undefined : PRESETS[cfg.provider];
@@ -111,7 +117,7 @@ export function liveMailbox(cfg: NonNullable<Config["email"]>, root = "."): Mail
           for await (const msg of client.fetch(uids.join(","), { uid: true, source: true }, { uid: true })) {
             if (!msg.source) continue;
             const mail = await PostalMime.parse(msg.source);
-            out.set(msg.uid, (mail.text?.trim() || htmlToText(mail.html ?? "")).slice(0, 6000));
+            out.set(msg.uid, textOf(mail).slice(0, 6000));
           }
           return out;
         } finally {

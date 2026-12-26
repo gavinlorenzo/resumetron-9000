@@ -350,6 +350,13 @@ test("a cover letter is requested only when the posting asks for one", () => {
   assert.equal(asks("A cover letter is not required."), false);
 });
 
+test("contract work that offers earnings and no pay is not a job, and contract work with a rate is", () => {
+  const severe = (description: string) => postingSignals({ title: "Client Specialist", company: "Acme Trips", location: "Remote", description, flags: [], source: "greenhouse" } as any).severe;
+  assert.equal(severe("Performance-based earning potential with no cap. This is an independent contractor opportunity.").length, 1);
+  assert.equal(severe("This is an independent contractor role paying $25 an hour, with uncapped earnings.").length, 0);
+  assert.equal(severe("Base salary plus uncapped earnings. You will be an employee.").length, 0);
+});
+
 test("a form that sells a business opportunity is not a job, and new business is", async () => {
   const { notAJob } = await import("../src/legitimacy.ts");
   assert.match(notAJob("In order to qualify for this business opportunity, you must be 18.") ?? "", /business opportunity/);

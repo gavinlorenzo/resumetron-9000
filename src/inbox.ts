@@ -59,6 +59,9 @@ function titledIn<T extends { title: string }>(hay: string, apps: T[]): T[] {
   return apps.filter((a) => found.has(normalize(a.title)));
 }
 
+/** "calendly.com/acmeofspringfield" names Acme of Springfield. */
+const writtenAsOne = (hay: string, key: string) => key.includes(" ") && key.length >= 12 && hay.includes(` ${key.replaceAll(" ", "")} `);
+
 /** Which application a message is about, if any: a reply to our email, or a named company plus a hiring context. */
 function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentApplication; by: string } | null {
   const byThread = apps.find((a) => a.threads.some((id) => m.inReplyTo.includes(id)));
@@ -68,7 +71,7 @@ function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentAppl
   if (!hiring) return null;
   const named = apps.filter((a) => {
     const key = companyKey(a.company);
-    return (key.length >= 3 && hay.includes(` ${key} `) && namedIn(`${m.from} ${m.subject}\n${m.text.slice(0, 3000)}`, key)) || sentFrom(m.from, a.company, true);
+    return (key.length >= 3 && hay.includes(` ${key} `) && namedIn(`${m.from} ${m.subject}\n${m.text.slice(0, 3000)}`, key)) || sentFrom(m.from, a.company, true) || writtenAsOne(hay, key);
   });
   if (!named.length) {
     // An employer may shorten its name ("Finch" for Finch Care). A title alone proves nothing: other employers use it too.

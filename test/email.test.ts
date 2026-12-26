@@ -101,6 +101,16 @@ test("a reply that needs the person reaches them, even when sending the notice f
   assert.equal(box.sent.length, 1, "and only once");
 });
 
+test("a reply that names the employer only in a link is matched to its application", async () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  ledger.addJobs([{ id: "j1", source: "x", company: "Trips by Morgan", title: "Client Clerk", location: "", url: "https://x.example/1", applyUrl: "https://x.example/1", description: "", remote: true, autoApplicable: true } as Job], "q:1");
+  ledger.setStatus("j1", "matched");
+  ledger.setStatus("j1", "submitted");
+  const box = fakeMailbox([{ uid: 1, messageId: "<1>", inReplyTo: [], from: "m.lee@mail.hiring.example", subject: "Your application for Client Clerk", date: "", text: "Please schedule a call: https://calendly.com/tripsbymorgan" }]);
+  assert.equal((await syncInbox(box, ledger, { limit: 50, log: () => {} })).matched, 1);
+});
+
 test("a rejection after an interview is passed on, and the interview still counts", async () => {
   const ledger = new Ledger(":memory:");
   ledgers.push(ledger);
