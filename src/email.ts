@@ -25,7 +25,7 @@ export function applyByEmailAddress(job: Pick<Job, "description">): string | nul
     const found = s.match(EMAIL) ?? [];
     const addr = found[0]?.replace(/\.$/, "");
     // Two addresses in a sentence have two purposes, and which is which is a person's call.
-    if (!addr || found.length > 1 || /no-?reply|donotreply|privacy|accommodation|accessibility|security|abuse|fraud|legal/i.test(addr)) continue;
+    if (!addr || found.length > 1 || /no-?reply|donotreply|privacy|accommodation|accessibility|security|abuse|fraud|legal/i.test(addr.split("@")[0])) continue;
     // "Need an accommodation? Email hr@..." gives the reason one sentence earlier.
     if (OTHER_REASON.test(`${sentences[i - 1] ?? ""} ${s}`.replace(EMAIL, " "))) continue;
     const words = s.replace(EMAIL, " ");

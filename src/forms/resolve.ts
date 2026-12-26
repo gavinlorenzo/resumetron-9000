@@ -492,6 +492,12 @@ const isTheirs = (p: Pool, value: string) => {
 };
 
 /** Decides every field's value and where it came from, without touching the page. */
+/** Whether a box tells the reader that a degree isn't finished yet: when it ends, or how far they have come. */
+const saysUnfinished = (f: FormField) =>
+  ((f.section === "education" || /^(your latest )?school\b[^:]*:/i.test(f.label)) && /\b(end|to|graduation|completion|completed)\b/i.test(f.label)) ||
+  (!/\bhigh school\b|\bged\b/i.test(f.label) &&
+    /\bgraduation (date|year|month)\b|\b(expected|anticipated|date of|degree) (graduation|completion)\b|\bwhen (did|do|will) you (expect to )?graduate\b|^(are you |i am )?currently (enrolled|attending|studying)\b|\b(highest (level of )?|level of )(degree|education)\b/i.test(f.label));
+
 export async function resolveFields(fields: FormField[], inp: ResolveInputs): Promise<Resolution[]> {
   const { pool, bank } = inp.applicant;
   const out = new Map<FormField, Resolution>();
@@ -499,7 +505,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   const toWrite: FormField[] = [];
   const education = fields.some((f) => /^(school|university|college|degree)\b/i.test(f.label)) ? school(pool) : undefined;
 
-  const datesDegree = fields.some((f) => /graduat|\b(completion|end|expected)\b.{0,20}\b(date|year|month)\b|currently (enrolled|attending|studying)|(highest|level of) (degree|education)/i.test(f.label));
+  const datesDegree = fields.some((f) => saysUnfinished(f));
   for (const f of fields) {
     const first = byCode(f, { ...inp, datesDegree }, education);
     if (first) out.set(f, first);

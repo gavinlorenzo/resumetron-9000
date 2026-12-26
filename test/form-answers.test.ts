@@ -149,6 +149,9 @@ test("a degree still in progress is never given as a plain \"Degree\"", async ()
   const status = async (...labels: string[]) => (await resolveFields(labels.map(field), formInputs(student, [])))[0].status;
   assert.equal(await status("Degree", "School"), "needs_human");
   assert.equal(await status("Degree", "Expected graduation date"), "fill");
+  assert.equal(await status("Degree", "School: End date year"), "fill");
+  assert.equal(await status("Degree", "Highest level of education completed"), "fill");
+  for (const other of ["Expected start date", "Employer 1: End date", "Are you able to work until the end of the year?", "Are you a high school graduate?", "Training completion date"]) assert.equal(await status("Degree", other), "needs_human", other);
 });
 
 test("New Mexico is not Mexico", async () => {

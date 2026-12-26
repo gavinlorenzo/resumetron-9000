@@ -729,6 +729,9 @@ program
         if (!q) throw new Error(`no waiting question ${id}; see resumetron queue`);
         if (!answer) throw new Error("give the answer in quotes after the question's id");
         answerQuestion(w, ledger, q, answer, o.only);
+      } else if (!process.stdin.isTTY) {
+        log("These are the questions: `resumetron queue`. Answer one with `resumetron answer <id> \"<answer>\"`.");
+        return;
       } else {
         const rl = createInterface({ input: process.stdin, output: process.stdout });
         log("Answers are saved for every form that asks the same thing. Enter skips one, q stops.\n");
