@@ -400,6 +400,18 @@ test("a promising match with no usable form is applied for by email when the emp
   ledger.close();
 });
 
+test("no resume is emailed to an employer whose other posting has no guaranteed pay, or whose page anyone could have opened", async () => {
+  const { unproven } = await import("../src/outreach.ts");
+  const { ledger } = makeCtx({ submit: "auto" });
+  ledger.addJobs([job(1, "Support Representative", { company: "Sunny Travel" }), job(2, "Booking Specialist", { company: "Sunny Travel LLC" }), job(3, "Clerk", { company: "Acme" }), job(4, "Clerk", { company: "Plain Org" })], "q:1");
+  assert.equal(unproven(ledger, ledger.must("job1")), undefined);
+  ledger.setStatus("job2", "rejected", { reason: "screened: Compensation is purely performance-based with no guaranteed wage or salary" });
+  assert.match(unproven(ledger, ledger.must("job1"))!, /no guaranteed wage/);
+  ledger.setScreen("job3", { employerUrl: "https://acme.careers-page.com/jobs/1/apply" });
+  assert.match(unproven(ledger, ledger.must("job3"))!, /anyone can post/);
+  assert.equal(unproven(ledger, ledger.must("job4")), undefined);
+});
+
 test("a scam report stops everything, and an email doesn't stand in for an employer's own application form", async () => {
   const { ctx, ledger, llm } = makeCtx({ submit: "auto" });
   const sent: OutboundMessage[] = [];

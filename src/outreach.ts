@@ -10,7 +10,7 @@ import { neverLeft, sendToEmployer } from "./email.ts";
 import type { Reply } from "./inbox.ts";
 import type { Mailbox } from "./mailbox.ts";
 import { checkProse, unfinished } from "./guard.ts";
-import { type JobRow, type Ledger, SENT, companyKey, employerForm } from "./ledger.ts";
+import { type JobRow, type Ledger, SENT, companyKey, employerForm, screenOf } from "./ledger.ts";
 import { type Llm, type Meter, completeJson, createLlm } from "./llm/index.ts";
 import { hiringSystem } from "./lookup.ts";
 import { knownAt } from "./network.ts";
@@ -164,6 +164,20 @@ function sameEmployer(ledger: Ledger, row: JobRow): Research | undefined {
   return undefined;
 }
 
+/** What a turned-down posting says when its employer pays nothing certain, or may not be real. */
+const NO_REAL_PAY = /^scam signal|no guaranteed (hourly )?(pay|wage|salary)|performance-based (pay|role|earnings)|purely performance-based|breaks your limit \([^)]*commission/i;
+/** Hosts where anyone can open a page under any company's name, and fake employers do. */
+const OPEN_TO_ANYONE = /(^|\.)(careers-page\.com|breezy\.hr)$/i;
+
+/** Why a resume shouldn't be emailed to this employer without the person's say. */
+export function unproven(ledger: Ledger, row: JobRow): string | undefined {
+  const other = [...ledger.byStatus("rejected"), ...ledger.byStatus("skipped")].find((r) => companyKey(r.company) === companyKey(row.company) && NO_REAL_PAY.test((r.reason ?? "").replace(/^screened: /, "")));
+  if (other) return `another of its postings was turned down: ${other.reason!.slice(0, 200)}`;
+  const { employerUrl } = screenOf(row);
+  if (employerUrl && OPEN_TO_ANYONE.test(new URL(employerUrl).hostname)) return `its only posting is on ${new URL(employerUrl).hostname}, where anyone can post under any name`;
+  return undefined;
+}
+
 /**
  * Works through promising jobs whose employer hasn't been researched: applications that went out,
  * and good matches it couldn't send through a form, which are applied for by email when the employer
@@ -180,6 +194,13 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
     const job = ledger.job(row);
     const byEmail = !SENT.has(row.status);
     if (byEmail && (ledger.usedToday() >= cfg.quota.maxPerDay || ledger.companyCount30d(row.company) >= cfg.quota.maxPerCompanyPer30Days)) continue;
+    const doubt = byEmail && unproven(ledger, row);
+    if (doubt) {
+      ledger.outreachDone(row.id);
+      if (doubt.includes("scam signal")) ledger.setStatus(row.id, "rejected", { reason: `scam signal: ${doubt}` });
+      log(`  ${row.company} | ${row.title}: nothing sent, so check this employer yourself: ${doubt}`);
+      continue;
+    }
     try {
       const dir = row.packet_dir ?? packetDir(ctx.applications, job);
       const research = readResearch(dir) ?? sameEmployer(ledger, row) ?? (await ctx.researcher(job));
@@ -359,7 +380,7 @@ export async function followUp(ctx: Omit<OutreachCtx, "prepare" | "researcher" |
   for (const due of dueFollowups(ledger, cfg.followup)) {
     if (sent >= cfg.outreach.maxPerDay) break;
     const threads = threadsOf(ledger, due.row);
-    if (!threads.length || ledger.hasReplyInThread(due.row.id) || asksNoContact(ledger.job(due.row).description)) continue;
+    if (!threads.length || (due.row.channel === "email" && unproven(ledger, due.row)) || ledger.hasReplyInThread(due.row.id) || asksNoContact(ledger.job(due.row).description)) continue;
     try {
       const path = await draftFollowup(ctx.llm, ledger, pool, due.row, due.n, due.days);
       await sendFollowup(mailbox, ledger, due.row, path, threads);
