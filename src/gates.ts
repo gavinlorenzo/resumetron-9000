@@ -27,6 +27,7 @@ const YEARS_IN_WORDS = new RegExp(String.raw`\b(${NUMBERS.join("|")})(?:\s*\(\d+
 function clauses(text: string): string[] {
   return text
     .replace(YEARS_IN_WORDS, (_, word: string) => String(NUMBERS.indexOf(word.toLowerCase()) + 1))
+    .replace(/\b\d+\s*months?\s*(-|–|to)\s*(?=\d+\+?\s*years?)/gi, "0 to ")
     .split(/(?<=[A-Za-z0-9]{2}[.!?])\s+|\n+/)
     .flatMap((s) => s.split(/;|\s+but\s+|\s+however,?\s+/i))
     .map((s) => s.trim())

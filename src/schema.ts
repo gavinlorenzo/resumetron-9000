@@ -228,6 +228,8 @@ const degreeHeld = (said: string): string | null => {
   const at = DEGREES.findIndex(([, re]) => re.test(text));
   if (at < 0) return text;
   const rest = text.replace(DEGREES[at][1], "").replace(/^\.?\s*(degree)?\s*((of|in) [a-z&' ]+)?/, (m) => (UNFINISHED.test(m) ? m : "")).trim();
+  // "Bachelor's, working on my master's": the first is finished.
+  if (/^[\s,;.&]*(and |but )*((now|currently|i am|i'm) )*((working|pursuing|studying|enrolled)\b[^,;]*\b(master|mba|m\.?[as]\b|ph\.?\s?d|doctor|law degree|j\.?d)|(master'?s?|mba|ph\.?\s?d\.?|doctoral|law|j\.?d\.?) (degree )?(student|candidate|in progress))/i.test(rest)) return DEGREES[at][0];
   // Someone working toward a master's or a doctorate may hold a bachelor's or more. Their schools say which, so nothing is assumed.
   if (UNFINISHED.test(rest)) return at < 2 ? "none" : null;
   return rest === "" || /^\(?(finished|completed|earned|done)?[, ]*((19|20)\d\d)?\)?$/.test(rest) && !(Number(rest.match(/\d{4}/)?.[0]) > new Date().getFullYear()) ? DEGREES[at][0] : text;

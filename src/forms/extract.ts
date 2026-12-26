@@ -431,13 +431,12 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       if (before.length) f.under = [...new Set(before)].join(" / ");
     }
     // "If yes, please explain" can stand under two questions, and each belongs to the one above it.
-    const DETAIL = /^(if (yes|so|no|not|other|applicable)\b|(please )?(explain|specify|describe|elaborate|provide details)\b)/i;
-    const labels = out.map((f) => f.label);
-    for (const [i, f] of out.entries()) {
-      const above = labels.slice(0, i).filter((l) => !DETAIL.test(l)).pop();
-      // "Please describe your experience with Excel" is a question of its own, unless the form asks it twice.
-      const bare = /^if\b/i.test(f.label) || f.label.split(" ").length <= 4;
-      if (above && DETAIL.test(f.label) && (bare || labels.indexOf(f.label) !== labels.lastIndexOf(f.label))) f.label = `${above.slice(0, 250)} ${f.label}`;
+    // Only one that names nothing of its own: "Describe your duties" asks about the duties.
+    const DETAIL = /^(if (yes|so|no|not|other|applicable)\b.*|(please )?(explain|specify|describe|elaborate|provide details)( (it|this|that|why|how|here|below|further|briefly|more|in detail|which|your answer|the details))*\W*)$/i;
+    let above = "";
+    for (const f of out) {
+      if (!DETAIL.test(f.label)) above = f.label;
+      else if (above) f.label = `${above.slice(0, 250)} ${f.label}`;
     }
     // Boxes with a name each ("Monday", "Tuesday") under one question are one choice of several. Boxes to agree to stay apart.
     for (let i = out.length - 1; i > 0; i--) {

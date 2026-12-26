@@ -555,11 +555,11 @@ test("an answer the last reading finds wrong goes to the person, and their own a
 
 test("a follow-up carries its question, and a row of a table says which one it is about", async () => {
   const page = await browser.newPage();
-  await page.setContent(`<form><label>Do you need any adjustments? <input></label><label>If yes, please explain <textarea></textarea></label><label>Please describe your experience with Excel <textarea></textarea></label>
+  await page.setContent(`<form><label>Do you need any adjustments? <input></label><label>If yes, please explain <textarea></textarea></label><label>Please describe your experience with Excel <textarea></textarea></label><label>Describe your duties <textarea></textarea></label><label>Please specify <input></label>
     <table><tr><th>School</th><th>Name</th><th>City</th></tr><tr><td>High school</td><td><input></td><td><input></td></tr><tr><td>College</td><td><input></td><td><input></td></tr></table></form>`);
   const labels = (await extractFields(page)).map((f) => f.label);
-  assert.deepEqual(labels.slice(0, 3), ["Do you need any adjustments?", "Do you need any adjustments? If yes, please explain", "Please describe your experience with Excel"]);
-  for (const [i, row] of ["High school", "High school", "College", "College"].entries()) assert.match(labels[3 + i], new RegExp(`${row}: `));
+  assert.deepEqual(labels.splice(0, 5), ["Do you need any adjustments?", "Do you need any adjustments? If yes, please explain", "Please describe your experience with Excel", "Describe your duties", "Describe your duties Please specify"]);
+  for (const [i, row] of ["High school", "High school", "College", "College"].entries()) assert.match(labels[i], new RegExp(`${row}: `));
   await page.close();
 });
 

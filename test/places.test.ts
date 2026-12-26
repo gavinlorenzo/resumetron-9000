@@ -137,7 +137,7 @@ test("a degree counts as finished only when that is plainly what was written", a
   };
   for (const [said, held] of [
     ["Bachelor of Science in Cybersecurity", "bachelor"], ["B.S.", "bachelor"], ["Bachelor's 2019", "bachelor"], ["Ph.D.", "doctorate"],
-    ["Bachelor's (not finished)", "none"], ["bachelor, incomplete", "none"], ["master's student", null], ["PhD candidate", null], ["some college", "none"],
+    ["Bachelor's (not finished)", "none"], ["bachelor, incomplete", "none"], ["bachelor's, working on my master's", "bachelor"], ["BA in Economics; MBA student", "bachelor"], ["Bachelor's degree, currently pursuing an MBA", "bachelor"], ["master's student", null], ["PhD candidate", null], ["some college", "none"],
     ["Bachelor's, almost", "refused"], ["two years of college", "refused"],
   ]) assert.equal(read(said!), held, said!);
 });
