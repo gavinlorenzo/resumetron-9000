@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { emailTarget } from "./aftercare.ts";
 import { COMMON_WORD, domainOf, sentFrom } from "./domains.ts";
 import { type Ledger, type Outcome, type SentApplication, companyKey } from "./ledger.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
@@ -161,6 +162,28 @@ export interface Reply {
   text: string;
 }
 
+const MAIL_SYSTEM = /^(mailer-daemon|postmaster)@/i;
+/** The mail system is still trying, so nothing is lost yet. */
+const STILL_TRYING = /\(delay\)|delivery incomplete|will (keep |be )?(retry|retried|trying)/i;
+
+/** A notice that an email couldn't be delivered. When it carried the application, the application never arrived. */
+function recordBounce(ledger: Ledger, m: InboundMessage, apps: SentApplication[]): string | undefined {
+  if (STILL_TRYING.test(`${m.subject}\n${m.text}`)) return undefined;
+  const text = m.text.toLowerCase();
+  for (const app of apps) {
+    const row = ledger.must(app.id);
+    const applied = emailTarget(row)?.to.toLowerCase();
+    const to = [applied, ...ledger.outreachFor(app.id).map((o) => o.email)].find((a) => a && text.includes(a));
+    if (!to) continue;
+    // Counted as an answer in the thread, so no follow-up goes to an address that doesn't work.
+    ledger.recordEmail({ messageId: m.messageId, jobId: app.id, fromDomain: domainOf(m.from), subject: m.subject, kind: "bounced", matchedBy: "thread" });
+    if (to !== applied && !(row.channel === "email" && row.reason?.toLowerCase().includes(to))) return `${app.company} | ${app.title}: the note to ${to} couldn't be delivered`;
+    ledger.setStatus(app.id, "needs_human", { reason: `the email to ${to} couldn't be delivered, so this application never arrived; apply another way`, force: true });
+    return `${app.company} | ${app.title}: the application to ${to} couldn't be delivered`;
+  }
+  return undefined;
+}
+
 /** Reads new mail, matches it to applications, and records outcomes. */
 export async function syncInbox(
   mailbox: Mailbox,
@@ -174,7 +197,7 @@ export async function syncInbox(
   const fromLinkedIn = headers.filter((m) => ALERT_SENDER.test(m.from) && /job|hiring/i.test(m.subject));
   // The tool's own notices land in this inbox too, and a one-time code is of no use by the time a run reads it.
   const ours = (m: InboundMessage) => m.from.toLowerCase() === opts.self?.toLowerCase();
-  const candidates = headers.filter((m) => !ours(m) && !ONE_TIME_CODE.test(m.subject) && !ledger.hasEmail(m.messageId) && worthReading(m, apps));
+  const candidates = headers.filter((m) => !ours(m) && !ONE_TIME_CODE.test(m.subject) && !ledger.hasEmail(m.messageId) && (MAIL_SYSTEM.test(m.from) || worthReading(m, apps)));
   const unread = headers.filter((m) => apps.length && !ours(m) && !JOB_SITE.test(m.from) && INVITING.test(m.subject) && !ONE_TIME_CODE.test(m.subject) && !candidates.includes(m) && !ledger.hasEmail(m.messageId));
   for (const m of unread) opts.log(`  check your inbox: "${m.subject}" from ${m.from} may be about an application, but it doesn't say which, so it wasn't opened`);
   const texts = await mailbox.fetchText([...candidates, ...fromLinkedIn].map((m) => m.uid));
@@ -183,6 +206,11 @@ export async function syncInbox(
   const replies: Reply[] = [];
   let matched = 0;
   for (const m of messages) {
+    if (MAIL_SYSTEM.test(m.from)) {
+      const bounced = recordBounce(ledger, m, apps);
+      if (bounced) outcomes.push(bounced);
+      continue;
+    }
     const hit = matchReply(m, apps);
     if (!hit) {
       // Unrelated mail is not recorded at all.

@@ -174,6 +174,29 @@ test("an email application that needs more than a resume waits for a person", as
   assert.equal(asks("Send your resume and salary requirements to jobs@civic.org."), true);
 });
 
+test("an application whose email bounced no longer counts as sent", async () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  for (const [id, company] of [["b1", "Acme"], ["b2", "Blue Harbor"]]) {
+    ledger.addJobs([{ id, source: "t", company, title: "Clerk", location: "", remote: false, url: id, applyUrl: id, description: "", autoApplicable: false } as Job], "q:1");
+    ledger.setStatus(id, "submitted", { reason: id === "b1" ? "emailed to Careers team at careers@acme.example" : "confirmation page recognized", force: true });
+  }
+  ledger.setChannel("b1", "email");
+  ledger.recordOutreach({ jobId: "b1", email: "careers@acme.example", name: "Careers team", messageId: "<out1>" });
+  ledger.recordOutreach({ jobId: "b2", email: "pat@blueharbor.example", name: "Pat", messageId: "<out2>" });
+  const bounce = (uid: number, to: string, subject: string): InboundMessage => ({ uid, messageId: `<${uid}>`, inReplyTo: [], from: "mailer-daemon@googlemail.com", subject, date: "", text: `Your message to ${to} wasn't delivered.` });
+  const read = (m: InboundMessage) => syncInbox(fakeMailbox([m]), ledger, { limit: 50, log: () => {} });
+  await read(bounce(1, "careers@acme.example", "Delivery Status Notification (Delay)"));
+  assert.equal(ledger.must("b1").status, "submitted", "the mail system is still trying");
+  const r = await read(bounce(2, "careers@acme.example", "Delivery Status Notification (Failure)"));
+  assert.match(r.outcomes.join(), /couldn't be delivered/);
+  assert.equal(ledger.must("b1").status, "needs_human");
+  assert.deepEqual(ledger.sentTo("Acme"), [], "a later form isn't told they applied");
+  await read(bounce(3, "pat@blueharbor.example", "Delivery Status Notification (Failure)"));
+  assert.equal(ledger.must("b2").status, "submitted", "only the note was lost");
+  assert.ok(ledger.hasReplyInThread("b2"), "nobody writes to that address again");
+});
+
 test("a receipt that names only the company says nothing about which of several applications arrived", async () => {
   const ledger = new Ledger(":memory:");
   ledgers.push(ledger);

@@ -105,6 +105,7 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - Most forms make you accept a privacy notice, certify that your answers are true, and agree to texts about the application. Should I accept those for you, or show you each one?
 - Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
 - What is your LinkedIn address? It's fine if you don't have one.
+- For your last job or two: what is the street address with its ZIP code, why did you leave, and may we contact them? If we may, what are your supervisor's name, title, phone and email? Many forms won't go on without these.
 - When did you start and finish your last school? If you are still a student, when do you graduate, and what year are you in? For summer jobs, where will you be and between which dates?
 
 If they want remote work, offer to connect Himalayas while the run works. It is a remote job board that gives employers' application links only to people who are signed in, and many of the best remote matches come from it. They create a free account at himalayas.app. Then run `resumetron himalayas` in the background and give them the link it prints, so they can sign in and approve.
@@ -113,7 +114,6 @@ Add what they say to `answers.yaml`. When they have seen a finished application 
 
 - Have you applied to any employers yourself in the past year? Are there any you'd love to work for, or that I should avoid, such as your current one?
 - (Only when a job on the resume has years without months:) Which months did you start and finish there? Forms ask for years of experience, and "2021 - 2023" could be one year or three. Put the months in `pool.yaml`.
-- For your last job or two: what is the street address with its ZIP code, why did you leave, and may we contact them? If we may, what are your supervisor's name, title, phone and email? Some forms won't go on without these.
 - Which everyday software have you used that isn't on your resume, such as Word, Excel, Outlook or Google Docs? Do you hold any certificates or licenses, such as CPR or food handling?
 - When a form asks about other software, certificates or experience your resume doesn't mention, should I answer No, or stop and ask you each time? Answering No keeps applications moving; asking gives you the chance to say Yes.
 - Is any job missing from your resume, even a short or old one? Forms ask "Have you ever worked for us?", and I'll answer from your list.
@@ -121,7 +121,7 @@ Add what they say to `answers.yaml`. When they have seen a finished application 
 - Have you signed a non-compete with any employer?
 - (Only when they want remote work:) Have you worked or studied from home before? Do you have your own computer and a quiet room for it? Which internet provider do you use, and how fast is it (fast.com shows this)?
 
-Add these to `answers.yaml` too. When the run finishes, `resumetron queue` uses the new answers. If the best match stopped on a question they have since answered, `resumetron repack <id>` fills in its form in about a minute without sending it.
+Add these to `answers.yaml` too. Software, certificates and licenses they confirm also go under Skills in `pool.yaml`, because the resume and the scoring are written from there. When the run finishes, `resumetron queue` uses the new answers. If the best match stopped on a question they have since answered, `resumetron repack <id>` fills in its form in about a minute without sending it.
 
 Ask about anything else only when a form does. `resumetron queue --json` lists those questions, and each one now has a real job behind it: "The records job at the county wants to know if you have a driver's license." Background checks, lifting and relocation come up this way.
 
