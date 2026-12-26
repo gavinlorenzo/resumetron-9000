@@ -243,7 +243,8 @@ test("a self-service page counts only when the employer's own site links to it, 
   ledger.addJobs([mk(1, { company: "Acme", title: "Data Entry Clerk" })], "q:1");
   ledger.setStatus("j1", "matched", { fit: 80, reason: "screened: good fit", screened: true });
   const others = ["sales-lead", "account-exec", "field-tech", "engineer", "designer"].map((s, i) => `<a href="https://acme.breezy.hr/p/${i}0-${s}">x</a>`).join("");
-  sources.page = async () => `${others}<a href="https://acme.breezy.hr/p/99-data-entry-clerk">Data Entry Clerk</a>`;
+  const listing = `${others}<a href="https://acme.breezy.hr/p/99-data-entry-clerk">Data Entry Clerk</a>`;
+  sources.page = async (url) => (url.includes("breezy") ? listing : "");
   const read: string[] = [];
   sources.posting = async (url, company) => (read.push(url), mk(9, { source: "breezy", company, title: url.includes("data-entry") ? "Data Entry Clerk" : "Other", url, applyUrl: `${url}/apply`, autoApplicable: true }));
   // Found by search alone, or linked from the self-service site itself: anyone could have made it.
@@ -252,9 +253,25 @@ test("a self-service page counts only when the employer's own site links to it, 
   assert.deepEqual(read, []);
   ledger.db.exec("DELETE FROM probes");
   sources.lookup = async () => ["https://www.acme.com/careers"];
+  sources.page = async () => listing;
   assert.deepEqual(await discoverBoards(ctx, [], formless(ledger)), ["Acme (breezy posting)"]);
   assert.deepEqual(read, ["https://acme.breezy.hr/p/99-data-entry-clerk"]);
   assert.equal(ledger.get("j1")!.status, "matched");
+});
+
+test("a self-service page an aggregator points to counts when the site under the employer's name links to it", async () => {
+  const { ledger, ctx, sources } = setup();
+  const url = "https://acmerobotics.breezy.hr/p/99-data-entry-clerk";
+  const asked: string[] = [];
+  let html = `<a href="https://acmerobotics.breezy.hr/">Open jobs</a>`;
+  sources.page = async (u) => (asked.push(u), html);
+  sources.posting = async (u, company) => mk(9, { source: "breezy", company, title: "Data Entry Clerk", url: u, applyUrl: `${u}/apply`, autoApplicable: true });
+  const { linkForm } = await import("../src/campaign.ts");
+  assert.equal(await linkForm(ctx, { company: "Acme Robotics", title: "Data Entry Clerk" }, [url], []), `form:${url}`);
+  assert.deepEqual(asked, ["https://www.acmerobotics.com/careers"]);
+  html = `<a href="https://acmerobotics2.breezy.hr/">Open jobs</a>`;
+  assert.equal(await linkForm(ctx, { company: "Acme Robotics", title: "Data Entry Clerk" }, [url], []), "miss:breezy");
+  ledger.close();
 });
 
 test("retention keeps the workspace bounded", () => {

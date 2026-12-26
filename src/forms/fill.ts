@@ -209,7 +209,7 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
             // A box that only suggests (a street address) keeps what is typed. One that needs a pick empties itself.
             if (f.options.length || !typing) throw new Error("no matching option");
             await loc.fill(value);
-            await loc.press("Tab");
+            await loc.evaluate((e: HTMLInputElement) => e.blur()); // Tab would take whichever option is first
             await page.waitForTimeout(500);
             if (!holds(await loc.inputValue(), value)) throw new Error("no matching option");
             r.value = r.shown = await loc.inputValue();

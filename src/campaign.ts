@@ -1,4 +1,4 @@
-import { ownSite } from "./domains.ts";
+import { COMMON_WORD, ownSite } from "./domains.ts";
 import type { Alert } from "./inbox.ts";
 import { resting } from "./sendable.ts";
 import { z } from "zod";
@@ -11,7 +11,7 @@ import { docToText } from "./resume/compose.ts";
 import type { Goal, Job, Pool } from "./schema.ts";
 import { isHimalayasUrl } from "./himalayas.ts";
 import { CANT_FILL, fillableUrls, hiringSystem, pageLinks } from "./lookup.ts";
-import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, isSinglePostingUrl, searchSources, searchesByPlace } from "./sources.ts";
+import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, isSinglePostingUrl, selfServicePage, searchSources, searchesByPlace } from "./sources.ts";
 import { errorMessage, escapeRegex, normalize, sleep } from "./util.ts";
 
 // The search side of a job hunt. Every board and query is a row with a cursor and yield
@@ -484,6 +484,18 @@ const workdayKey = (company: string) => `workday ${company}`;
 const systemKey = (company: string) => `system ${company}`;
 const lookupKey = (j: Pick<Job, "company" | "title">) => `form ${j.company} ${j.title}`;
 
+/** Whether the employer's own site, at the address its name suggests, links to this self-service hiring page. */
+async function vouchedFor(sources: SourceSet, url: string, company: string): Promise<boolean> {
+  const hiringPage = selfServicePage(url);
+  const name = companyKey(company).replace(/ /g, "");
+  if (!hiringPage || !sources.page || name.length < 4 || COMMON_WORD.test(name)) return false;
+  for (const path of ["careers", "jobs", ""]) {
+    const html = await sources.page(`https://www.${name}.com/${path}`).catch(() => "");
+    if (new RegExp(`${escapeRegex(hiringPage)}(?![\\w-])`, "i").test(html)) return true;
+  }
+  return false;
+}
+
 /** Links a job to the first proposed URL that leads to its posting on a fillable board; otherwise names the system it's on. */
 export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title">, urls: string[], found: string[]): Promise<string> {
   const { ledger, sources } = ctx;
@@ -491,7 +503,7 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
   const tryUrl = async (url: string, linkedByEmployer: boolean): Promise<string | null> => {
     // Anyone can open a Manatal or Breezy page under any company's name, and fake employers do.
     // One counts only when the employer's own website links to it.
-    if (isSinglePostingUrl(url) && !linkedByEmployer) return null;
+    if (isSinglePostingUrl(url) && !linkedByEmployer && !(await vouchedFor(sources, url, j.company))) return null;
     const board = boardFromUrl(url);
     const single = board?.ats === "workday" || isSinglePostingUrl(url);
     if (!single && !(board && FILLABLE.includes(board.ats))) return null;

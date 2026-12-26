@@ -21,6 +21,8 @@ interface BrowserOptions {
 /** One shared browser for rendering PDFs and filling application forms. */
 export class BrowserHost {
   private browser?: Browser;
+  /** Browsers a page crashed in. Their other pages may still be working, so they close with the rest. */
+  private worn: Browser[] = [];
   private opts: BrowserOptions;
 
   constructor(opts: BrowserOptions) {
@@ -39,11 +41,17 @@ export class BrowserHost {
       page.on("close", () => void b.close());
       return page;
     }
-    this.browser ??= await this.launch(true);
+    if (!this.browser?.isConnected()) this.browser = await this.launch(true);
+    const browser = this.browser;
     // A page made by browser.newPage() can't open a second tab beside it, which Workday's email link needs.
-    const context = await this.browser.newContext();
+    const context = await browser.newContext();
     const page = await context.newPage();
     page.once("close", () => void context.close().catch(() => {}));
+    page.once("crash", () => {
+      if (this.browser !== browser) return;
+      this.worn.push(browser);
+      this.browser = undefined;
+    });
     return page;
   }
 
@@ -137,7 +145,8 @@ export class BrowserHost {
   }
 
   async close(): Promise<void> {
-    await this.browser?.close();
+    for (const b of [...this.worn, this.browser]) await b?.close().catch(() => {});
+    this.worn = [];
     this.browser = undefined;
   }
 }

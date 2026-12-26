@@ -353,6 +353,25 @@ test("what the tool assumes about an applicant never settles a personal question
   assert.equal(declines({ label: "Have you ever been convicted of a felony?", kind: "text", required: true, options: [] }), undefined);
 });
 
+test("a Pinpoint form: labels tied to nothing, and lists whose options have no role", async () => {
+  const page = await browser.newPage();
+  const { fillForm } = await import("../src/forms/fill.ts");
+  const list = (n: number, label: string, options: string[], shown = "") => `<div><label>${label}</label><div class="react-select"><span id="react-select-${n}-live-region"></span><div class="react-select__value-container"><div class="react-select__single-value">${shown}</div><div><input id="i${n}" role="combobox" aria-expanded="false" aria-haspopup="true" aria-controls="react-select-${n}-listbox"
+    onclick="this.setAttribute('aria-expanded', 'true'); document.getElementById('react-select-${n}-listbox').hidden = false" onkeydown="if (event.key === 'Escape') { this.setAttribute('aria-expanded', 'false'); document.getElementById('react-select-${n}-listbox').hidden = true }"></div></div>
+    <div id="react-select-${n}-listbox" hidden>${options.map((o, i) => `<div id="react-select-${n}-option-${i}" onclick="this.closest('.react-select').querySelector('.react-select__single-value').textContent = this.textContent; this.parentElement.hidden = true; document.getElementById('i${n}').setAttribute('aria-expanded', 'false')">${o}</div>`).join("")}</div></div></div>`;
+  await page.setContent(`<form><fieldset><legend>1. Personal Details</legend><div><label for="n">Name</label><input id="n"></div>
+    ${list(1, "Country", ["United States Minor Outlying Islands", "United States"], "United States")}<div><label>Street Address</label><input name="a" required></div>${list(2, "State", ["Idaho", "Illinois"])}</fieldset>
+    <fieldset><legend>2. Questions</legend><div><div><label for="gone"><span>Do you have a car?</span></label><div><input type="radio" id="y" name="q"><label for="y">Yes</label><input type="radio" id="o" name="q"><label for="o">No</label></div></div></div></fieldset>
+    <fieldset><legend>3. Submit Application</legend><input type="checkbox" id="c"><label for="c">Allow us to process your personal information.</label></fieldset></form>`);
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.map((f) => f.label), ["Name", "Country", "Street Address", "State", "Do you have a car?", "Allow us to process your personal information."]);
+  assert.equal(fields[1].value, "United States");
+  assert.deepEqual(fields[3].options, ["Idaho", "Illinois"]);
+  assert.deepEqual(await fillForm(page, (await resolveFields(fields, formInputs(examplePool()))).filter((r) => r.status === "fill")), []);
+  assert.deepEqual(await page.locator(".react-select__single-value").allTextContents(), ["United States", "Illinois"]);
+  await page.close();
+});
+
 test("a BambooHR form is read and filled in like any other", async () => {
   const page = await browser.newPage();
   const box = (label: string, control: string) => `<div data-fabric-component="TextField InputWrapper"><label>${label}<span aria-hidden="true"> *</span></label><div>${control}</div></div>`;

@@ -87,6 +87,17 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       }
       return undefined;
     };
+    /** Pinpoint: a label tied to nothing, in the nearest wrapper that holds no other question. */
+    const looseLabel = (el: Element): string => {
+      const name = (el as HTMLInputElement).name;
+      for (let p = el.parentElement, d = 0; p && d < 7; p = p.parentElement, d++) {
+        const others = [...p.querySelectorAll<HTMLInputElement>("input:not([type=hidden]),select,textarea")].filter((x) => x !== el && (!name || x.name !== name));
+        if (others.some(visible)) return "";
+        const loose = [...p.querySelectorAll("label")].find((l) => !l.control && !l.hasAttribute("aria-labelledby") && textOf(l));
+        if (loose) return textOf(loose);
+      }
+      return "";
+    };
     const seenVideo = new Set<Element>();
     const questionLabel = (el: Element): string => {
       const titled = textOf(entryTitle(el));
@@ -119,6 +130,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const t = textOf(input.labels[0]);
         if (t) return t;
       }
+      const loose = looseLabel(el);
+      if (loose) return loose;
       const c = container(el);
       if (c) {
         const l = c.querySelector("legend,label,.application-label,[class*='label'],[class*='Label']");
@@ -146,6 +159,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const t = textOf(wd.querySelector("legend,label"));
         if (t && t !== textOf(el.closest("label"))) return t;
       }
+      const loose = looseLabel(el);
+      if (loose) return loose;
       const group = el.closest("fieldset,[role=radiogroup],[role=group]");
       if (group) {
         const legend = group.querySelector("legend");
@@ -193,7 +208,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     /** Names a detail and not whose it is. */
     const DETAIL_TITLE = /^((legal|preferred|home|mailing|current|permanent|contact) )?(name|address|phone( number)?|e-?mail( address)?|location|contact|info\w*|details?|links|profile|resume)( (info\w*|details?))?$/i;
     const ORG = /^((name of )?(your |the )?(current|present|previous|last|most recent)( or (current|previous|last|most recent))? (employer|company|organi[sz]ation)( name)?|(employer|company|organi[sz]ation|school|work)('s)? (address|name|location)|(company|employer) you (last )?work(ed)? (for|at)|(name of )?(the )?(company|employer|firm|business|organi[sz]ation|school|college|university|institution)( name| attended)?( #?\d+)?|employer'?s name|(previous|past|prior|former|last|most recent) (employer|company|workplace|job|position|school)|(job|position) title|(position|title) held|reason for leaving|degree( earned)?)$/i;
-    const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)/gi, " ").replace(/\s+/g, " ").trim();
+    const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)|^\s*\d+\.(?=\s*[a-z])/gi, " ").replace(/\s+/g, " ").trim();
     const aboutOthers = (t: string) => t.length <= 80 && ((PERSON.test(t) && !/\b(position|job|role|apply|application|opening)\b/i.test(t)) || HIGH_SCHOOL.test(t));
     const isHeading = (e: Element) => e.matches("h2,h3,h4,h5,h6,[role=heading]");
     // A block's title may be a heading, a line in bold, or plain text that says whose block it is.
@@ -205,7 +220,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     });
     const jobTitle = `${document.title} ${textOf(document.querySelector("h1"))}`.toLowerCase();
     // Any line of text standing on its own, to say what a second set of contact boxes is about.
-    const lines = [...scope.querySelectorAll("h2,h3,h4,h5,h6,div,p,span,b,strong,legend,summary")].filter((e) => !e.childElementCount && visible(e) && !e.closest("label,button,a,option,li,nav,[role=listbox],[role=alert]") && /\w{3}/.test(textOf(e)) && textOf(e).length <= 120);
+    const lines = [...scope.querySelectorAll("h2,h3,h4,h5,h6,div,p,span,b,strong,legend,summary")].filter((e) => !e.childElementCount && visible(e) && !e.closest("label,button,a,option,li,nav,[role=listbox],[role=alert],[class*='single-value']") && /\w{3}/.test(textOf(e)) && textOf(e).length <= 120);
     /** Titles of the fieldset, group or section a box stands in, kept from the first box read there. */
     const groupTitles = new Map<Element, string>();
     const groupTitle = (el: Element, label: string): string => {
@@ -247,7 +262,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       let above: string | undefined; // the last line of text since the box before
       while (before(lines[0])) {
         const t = bare(textOf(lines.shift()!));
-        if (t !== label) above = t;
+        if (t !== label) above = MINE.test(t) ? undefined : t;
       }
       const block = groupTitle(el, label) || section;
       if (!block && /\b(name|e-?mail)\b/i.test(label)) named = true;
@@ -305,7 +320,9 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const key = `${type}:${name}`;
         let g = groups.get(key);
         if (!g) {
-          const raw = groupLabel(el) || optionLabel(input);
+          // "4. Submit Application" over a box to tick is the name of the step, not what the box says.
+          const heading = groupLabel(el);
+          const raw = (type === "checkbox" && /^\d+\. [^?]{1,30}$/.test(heading) ? "" : heading) || optionLabel(input);
           g = { ...whoseBlock(el, raw), rtId: tag(el), kind: type, label: clean(raw), required: requiredOf(el, raw), options: [], optionIds: {} };
           groups.set(key, g);
           out.push(g);
@@ -341,7 +358,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         list || el.matches("div[role=combobox]") ? textOf(list ?? el) :
         el.tagName === "BUTTON" ? (el.textContent ?? "").replace(/\s+/g, " ").trim() :
         el.tagName === "SELECT" ? ((el as HTMLSelectElement).value ? (el as HTMLSelectElement).selectedOptions[0]?.text.trim() ?? "" : "") :
-        (input.value ?? "").trim();
+        (input.value ?? "").trim() || (isCombo ? textOf(el.closest('[class*="value-container"]')?.querySelector('[class*="single-value"]') ?? null) : "");
       const value = current && !/^((select|choose)( one| an?( [\w ]+)?)?|--|0 items selected)$/i.test(current) ? current : undefined;
       const options =
         el.tagName === "SELECT"
@@ -515,7 +532,7 @@ async function listboxFor(page: Page, rtId: string) {
     .locator(`[data-rt-id="${rtId}"]`)
     .evaluate((el) => (el.closest("[aria-controls],[aria-owns]") ?? el).getAttribute("aria-controls") || el.closest("[aria-owns]")?.getAttribute("aria-owns"));
   const scope = id ? page.locator(`[id="${id}"]`) : page.locator("[role=listbox]").filter({ visible: true }).last();
-  return scope.locator("[role=option], [role=listitem]");
+  return scope.locator("[role=option], [role=listitem], [id^=react-select-][id*=-option-]"); // older react-selects give options only an id
 }
 
 export function comboOptions(page: Page, rtId: string) {

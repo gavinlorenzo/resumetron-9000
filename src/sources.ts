@@ -153,6 +153,7 @@ async function readOpening(url: string, code: string, title: string, location = 
   if (board?.ats === "ashby") return (await ashby(board.token, await employerName(url, title, code))).find((j) => canonicalUrl(j.url) === canonicalUrl(url)) ?? null;
   if (isPaylocityUrl(url)) return paylocityPosting(url, code);
   if (isBambooUrl(url)) return bambooPosting(url, code);
+  if (isPinpointUrl(url)) return pinpointPosting(url, code);
   if (u.hostname === "apply.workable.com") return board ? workablePosting(url, code) : workableListing(url, code, title, location);
   if (board?.ats === "workday") return workdayPosting(url, code, "");
   return null;
@@ -365,8 +366,14 @@ async function breezyPosting(raw: string, company: string): Promise<Job | null> 
   });
 }
 
+/** The company's page on a system where anyone can open one under any name: "acme.breezy.hr", "careers-page.com/acme". */
+export function selfServicePage(url: string): string | undefined {
+  const m = url.match(BREEZY);
+  return m ? `${m[1]}.breezy.hr` : url.match(MANATAL) ? `careers-page.com/${url.match(MANATAL)![1]}` : undefined;
+}
+
 /** Boards read one posting at a time, because they have no listing API to sweep. */
-export const isSinglePostingUrl = (url: string) => isManatalUrl(url) || isBreezyUrl(url) || isPaylocityUrl(url) || isBambooUrl(url);
+export const isSinglePostingUrl = (url: string) => isManatalUrl(url) || isBreezyUrl(url) || isPaylocityUrl(url) || isBambooUrl(url) || isPinpointUrl(url);
 
 const BAMBOO = /^https:\/\/([\w-]+)\.bamboohr\.com\/(?:careers|jobs)\/(\d+)/i;
 export const isBambooUrl = (url: string) => BAMBOO.test(url);
@@ -383,6 +390,26 @@ async function bambooPosting(raw: string, company: string): Promise<Job | null> 
     source: "bamboohr", company: about?.result?.name ?? company, title: j.jobOpeningName, location: place, remote: j.locationType === "1" || isRemote(place, j.jobOpeningName),
     url: `${base}/${id}`, applyUrl: `${base}/${id}`, postedAt: j.datePosted, ...salaryRange(j.compensation ?? undefined), autoApplicable: true,
     html: `${typeLine(j.employmentStatusLabel ?? undefined)}${j.compensation ? `<p>Pay: ${j.compensation}</p>` : ""}${j.description ?? ""}`,
+  });
+}
+
+const PINPOINT = /^https:\/\/([\w-]+)\.pinpointhq\.com\/(?:[\w-]+\/)?postings\/([0-9a-f-]{36})/i;
+const isPinpointUrl = (url: string) => PINPOINT.test(url);
+
+/** One Pinpoint posting, from the employer's public list. */
+async function pinpointPosting(raw: string, company: string): Promise<Job | null> {
+  const [, tenant, id] = raw.match(PINPOINT)!;
+  const j = ((await fetchJson(`https://${tenant}.pinpointhq.com/postings.json`)).data ?? []).find((x: any) => x.path?.includes(id));
+  if (!j) return null;
+  const url = `https://${tenant}.pinpointhq.com/en/postings/${id}`;
+  const place = [j.location?.city, j.location?.province].filter(Boolean).join(", ");
+  const paid = j.compensation_visible && j.compensation_currency === "USD";
+  const part = (head: string | undefined, body: string | undefined) => (body ? `${head ? `<h3>${head}</h3>` : ""}${body}` : "");
+  return job({
+    source: "pinpoint", company, title: j.title, location: j.workplace_type === "remote" ? j.location?.name || "Remote" : place || j.location?.name || "", remote: j.workplace_type === "remote",
+    url, applyUrl: `${url}/applications/new`, autoApplicable: true,
+    salaryMin: paid ? yearly(j.compensation_minimum, j.compensation_frequency) : undefined, salaryMax: paid ? yearly(j.compensation_maximum, j.compensation_frequency) : undefined,
+    html: `${typeLine(j.employment_type_text)}${j.compensation_visible && j.compensation ? `<p>Pay: ${j.compensation}</p>` : ""}${j.description ?? ""}${part(j.key_responsibilities_header, j.key_responsibilities)}${part(j.skills_knowledge_expertise_header, j.skills_knowledge_expertise)}${part(j.benefits_header, j.benefits)}`,
   });
 }
 
@@ -410,7 +437,7 @@ async function paylocityPosting(raw: string, company: string): Promise<Job | nul
 
 /** A single posting read from its URL, on the boards that are read one posting at a time. */
 const singlePosting = (url: string, company: string, title: string) =>
-  isManatalUrl(url) ? manatalPosting(url, company) : isBreezyUrl(url) ? breezyPosting(url, company) : isPaylocityUrl(url) ? paylocityPosting(url, company) : isBambooUrl(url) ? bambooPosting(url, company) : workdayPosting(url, company, title);
+  isManatalUrl(url) ? manatalPosting(url, company) : isBreezyUrl(url) ? breezyPosting(url, company) : isPaylocityUrl(url) ? paylocityPosting(url, company) : isBambooUrl(url) ? bambooPosting(url, company) : isPinpointUrl(url) ? pinpointPosting(url, company) : workdayPosting(url, company, title);
 
 /** One Workday posting, from its own URL or by looking the title up on the employer's Workday site. */
 async function workdayPosting(raw: string, company: string, title: string): Promise<Job | null> {

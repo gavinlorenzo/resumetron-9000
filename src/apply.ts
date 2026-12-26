@@ -159,8 +159,22 @@ async function readForm(ctx: Ctx, page: Page, job: Job, resumePath?: string) {
 const workdayClosed = (seen: Awaited<ReturnType<typeof openAdvert>>): FormResult | undefined =>
   seen === "busy" ? { status: "needs_human", detail: "the site asked for a human check on Workday", stop: "human_check" } : seen === "dead" ? { status: "failed", detail: "closed: Workday says this posting no longer exists" } : undefined;
 
+/** Some forms crash the browser now and then. That is tried once more, but never when it may have been sent already. */
+async function pastCrash<T>(ctx: Ctx, job: Job, work: () => Promise<T>): Promise<T> {
+  for (let again = false; ; again = true) {
+    try {
+      return await work();
+    } catch (e) {
+      if (!/\b(page|target) crashed\b/i.test(errorMessage(e)) || ctx.ledger.get(job.id)?.status === "unconfirmed") throw e;
+      if (again) throw new TurnedAway(job.applyUrl, "its page crashed twice", "no_form");
+    }
+  }
+}
+
 /** Reads a form with nothing prepared yet. Returns what stops it, or undefined when it can be completed. */
-export async function checkForm(ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): Promise<FormResult | undefined> {
+export const checkForm = (ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): Promise<FormResult | undefined> => pastCrash(ctx, job, () => readOnce(ctx, job, dir, mode));
+
+async function readOnce(ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): Promise<FormResult | undefined> {
   if (!isWorkdayUrl(job.applyUrl) && !job.autoApplicable) return undefined;
   const page = await ctx.browser.newPage();
   try {
@@ -212,8 +226,8 @@ export async function processForm(ctx: Ctx, job: Job, packet: Packet, opts: Appl
   const mine = opts.insist || opts.handoff;
   const word = mine ? undefined : asksForAWord(job.description);
   const document = mine ? undefined : asksForDocument(job.description);
-  if (!word && !document) return await complete(ctx, job, packet, opts);
-  const result = await complete(ctx, job, packet, { ...opts, submit: false });
+  if (!word && !document) return await pastCrash(ctx, job, () => complete(ctx, job, packet, opts));
+  const result = await pastCrash(ctx, job, () => complete(ctx, job, packet, { ...opts, submit: false }));
   if (result.status === "ready" && document) return { status: "needs_human", detail: `the posting asks for a document only you have: "${document.slice(0, 200)}". Send it from the form with resumetron apply ${job.id.slice(0, 8)} --handoff` };
   return result.status === "ready" ? { status: "needs_human", detail: `the posting asks for something to show you read it: "${word!.slice(0, 160)}". Add it, then send it yourself` } : result;
 }
