@@ -21,7 +21,7 @@ import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packet
 import { addCoverLetter } from "./prepare.ts";
 import type { Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
-import { asksForAWord, asksForDocument, coverRequested } from "./posting.ts";
+import { readAsks } from "./instructions.ts";
 import { isBambooUrl, isBreezyUrl } from "./sources.ts";
 import { errorMessage } from "./util.ts";
 
@@ -225,14 +225,14 @@ function notYetSeen(packet: Packet): (all: Resolution[], job: Job) => FormResult
 /** Opens the application form, fills it, and submits only when told to. */
 export async function processForm(ctx: Ctx, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
   const mine = opts.insist || opts.handoff;
-  const word = mine ? undefined : asksForAWord(job.description);
-  const document = mine ? undefined : asksForDocument(job.description);
+  const { readCheck, noAi, document } = mine ? {} : (packet.asks ?? (await readAsks(ctx.llm, job)));
   const unanswered = mine ? undefined : packet.unanswered;
-  if (!word && !document && !unanswered) return await pastCrash(ctx, job, () => complete(ctx, job, packet, opts));
+  if (!readCheck && !noAi && !document && !unanswered) return await pastCrash(ctx, job, () => complete(ctx, job, packet, opts));
   const result = await pastCrash(ctx, job, () => complete(ctx, job, packet, { ...opts, submit: false }));
   if (result.status === "ready" && document) return { status: "needs_human", detail: `the posting asks for a document only you have: "${document.slice(0, 200)}". Send it from the form with resumetron apply ${job.id.slice(0, 8)} --handoff` };
   if (result.status === "ready" && unanswered) return { status: "needs_human", detail: `the posting tells applicants to write about this in the letter, and nothing you've said answers it: "${unanswered.slice(0, 200)}". Add it to the facts in pool.yaml and run resumetron repack ${job.id.slice(0, 8)}, or send it as it is with resumetron apply ${job.id.slice(0, 8)}` };
-  return result.status === "ready" ? { status: "needs_human", detail: `the posting asks for something to show you read it: "${word!.slice(0, 160)}". Add it, then send it yourself` } : result;
+  if (result.status === "ready" && noAi) return { status: "needs_human", detail: `the posting doesn't want anything written with AI: "${noAi.slice(0, 200)}". Apply with a resume and answers you wrote yourself: ${job.applyUrl}` };
+  return result.status === "ready" ? { status: "needs_human", detail: `the posting asks for something to show you read it: "${readCheck!.slice(0, 200)}". Add it, then send it yourself` } : result;
 }
 
 async function complete(ctx: Ctx, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
@@ -359,9 +359,9 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
   if (!upload && steps) return { status: "ready", detail: `${(await stepOf(page)).toLowerCase() || "the first step"}${FIRST_STEP} When you approve it, the other steps are filled in and shown to you before anything is sent` };
   const toShow = opts.submit && ctx.cfg.submit === "review" ? unseen(all, job) : undefined;
   if (toShow) return toShow;
-  const letterLeft = packet.coverPath && coverRequested(job) && !all.some((r) => isCoverField(r.field) && r.status === "fill");
+  const letterLeft = packet.coverPath && !all.some((r) => isCoverField(r.field) && r.status === "fill");
   const letter = letterLeft ? `; the posting asks for a cover letter and this form has no place for one, so it goes separately: ${packet.coverPath}` : "";
-  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && (r.source === "llm" || (r.field.kind === "textarea" && isCoverField(r.field)))).length} model-written answer(s) to review${packet.coverPath && (coverRequested(job) || all.some((r) => r.status === "fill" && r.field.kind === "file" && isCoverField(r.field))) ? ", and a cover letter" : ""}${letter}` };
+  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && (r.source === "llm" || (r.field.kind === "textarea" && isCoverField(r.field)))).length} model-written answer(s) to review${packet.coverPath ? ", and a cover letter" : ""}${letter}` };
 
   ctx.ledger.sending(job.id, packet.dir);
   const pressed = new Date();

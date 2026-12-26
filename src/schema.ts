@@ -184,7 +184,7 @@ export const Goal = z.object({
    * Standing instructions you gave while reviewing packets ("never lead with the barista job",
    * "skip roles that are mostly sales"). Tailoring, cover letters and screening all follow them.
    */
-  lessons: z.array(z.string()).default([]),
+  lessons: z.preprocess((v) => (typeof v === "string" ? [v] : v), z.array(z.string()).default([])),
 });
 export type Goal = z.infer<typeof Goal>;
 

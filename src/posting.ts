@@ -1,4 +1,3 @@
-import type { Job } from "./schema.ts";
 import { decodeEntities, htmlToText } from "./util.ts";
 
 // Job postings are untrusted text. Before a model reads one, this removes what a human reader
@@ -137,34 +136,9 @@ export function cleanPosting(input: string, opts: { html?: boolean } = {}): Clea
   return { text: text.replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim(), flags };
 }
 
-/** "Include the word marigold in your cover letter": a check that a person read the posting, which a person should pass. */
-export const asksForAWord = (description: string): string | undefined =>
-  description
-    .split(/[.!?\n]/)
-    .find((s) => /\b(include|mention|use|write|add|put|type|start|begin|quote)\b.{0,40}\b(the (word|phrase)(?! process)|code ?word|secret word|password)\b/i.test(s) && (/\b(code ?word|secret word)\b/i.test(s) || /\b(cover letter|application|appl(y|ying)|subject|e-?mail|resume|message|response|reply|answer)\b/i.test(s)))
-    ?.trim();
-
 /** "Please do not call or email our team about your application": nobody there is written to. */
 export const asksNoContact = (description: string): string | undefined =>
   description.match(/[^.!?\n]*(\b(refrain from|do not|don['’]t|not to|avoid)\b[^.!?\n]{0,60}\b(contact|reach|call|e-?mail|phone|messag|writ)\w*\b[^.!?\n]{0,90}\b(application|applying|role|position|job|status|employees?|staff|hiring|recruiters?|team|office|us|directly)\b|\bno (phone )?(calls|e-?mails|inquiries)\b[^.!?\n]{0,30}\bplease\b)[^.!?\n]*/i)?.[0].trim();
 
-/** "Please include a resume and a one-page writing sample": something to send along that Resumetron doesn't have. */
-export const asksForDocument = (description: string): string | undefined =>
-  description.split(/(?<=[.!?])\s+|\n+/).find((s) =>
-    /\b(include|attach|submit|upload|send|provide|enclose|e-?mail)\b[^.!?\n]{0,120}\b((writing|work) samples?|transcripts?|(list of|\d|two|three) (professional )?references|letters? of (recommendation|reference))\b/i.test(s) &&
-    !/\b(optional|preferred|if (you|selected|asked|requested|available|applicable|hired)|(up)?on request|when requested|may|might|will be asked|finalists?|after|later|interview|official transcripts?|responsib\w+|clients?|customers?|patients?|students?)\b/i.test(s))?.trim();
-
 /** Whether a posting tried to instruct AI software. Used as a legitimacy signal. */
 export const hasAiInstructions = (flags: string[] | undefined) => Boolean(flags?.some((f) => /addressed to AI|tag characters|hidden content/.test(f)));
-
-// A cover letter goes out only when the employer asks for one: in the posting, or as a required form field.
-const COVER_MENTION = /\bcover(ing)? letters?\b|\bletter of (interest|intent|introduction)\b|\bmotivation(al)? letter\b/i;
-const COVER_DECLINED = /\b(no|not|without|optional|isn'?t|aren'?t|don'?t|do not|never)\b[^.;\n]{0,40}\b(cover(ing)? letters?|letter of (interest|intent))\b|\b(cover(ing)? letters?|letter of (interest|intent))\b[^.;\n]{0,30}\b(optional|not (required|necessary|needed)|unnecessary)\b/i;
-
-/** Whether the posting asks for a cover letter. Any request counts ("please include", "encouraged"); "optional" doesn't. */
-export function coverRequested(job: Pick<Job, "description">): boolean {
-  // A finished job's stored posting may have been slimmed away; then nothing asks for one.
-  return (job.description ?? "")
-    .split(/(?<=[.!?])\s+|\n+/)
-    .some((s) => COVER_MENTION.test(s) && !COVER_DECLINED.test(s));
-}

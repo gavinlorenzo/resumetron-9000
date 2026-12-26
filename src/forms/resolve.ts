@@ -6,7 +6,6 @@ import { MAY_NOT_HAVE_ARRIVED, companyKey } from "../ledger.ts";
 import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
 import { type Job, type Pool, UNFINISHED } from "../schema.ts";
-import { coverRequested } from "../posting.ts";
 import { STATES, fullState, statesIn } from "../places.ts";
 import { escapeRegex, normalize } from "../util.ts";
 import { type FormField, UNREAD, theySign } from "./extract.ts";
@@ -516,6 +515,10 @@ const saysUnfinished = (f: FormField) =>
   (!/\bhigh school\b|\bged\b/i.test(f.label) &&
     /\bgraduation (date|year|month)\b|\b(expected|anticipated|date of|degree) (graduation|completion)\b|\bwhen (did|do|will) you (expect to )?graduate\b|^(are you |i am )?currently (enrolled|attending|studying)\b|\b(highest (level of )?|level of )(degree|education)\b/i.test(f.label));
 
+/** "If yes, please list them", and the subjects where a bare yes leaves an employer asking who, where or when. */
+const FOLLOWS_YES = /\bif (yes|so)\b/i;
+const DISCLOSES = /\b(relat(ed|ives?)|family|know|employed|employment|worked|interned|applied|interviewed|convict\w*|agreement|non-?compete|government)\b/i;
+
 /** Decides every field's value and where it came from, without touching the page. */
 export async function resolveFields(fields: FormField[], inp: ResolveInputs): Promise<Resolution[]> {
   const { pool, bank } = inp.applicant;
@@ -529,6 +532,8 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     const first = byCode(f, { ...inp, datesDegree }, education);
     if (first) out.set(f, first);
     else if (inp.known?.some((k) => sameField(k, f) && k.status === "draft") && !NEVER_DRAFTED.test(f.label)) toWrite.push(f);
+    // "If yes, please list them": the answer may be a yes, and then the rest of it is wanted too.
+    else if (FOLLOWS_YES.test(f.label)) open.push(f);
     // Optional questions with a list of answers may be what a recruiter filters on, so they're judged too.
     // Personal ones, and ones to write, are left blank unless you've said something about them. Your goal says whether you may work here.
     else if (f.required || tickedForYou(f) || (f.options.length > 0 && (!SENSITIVE.test(f.label) || WORK_STATUS.test(f.label))) || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);
@@ -550,6 +555,12 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else if (declines(f)) out.set(f, { ...settle(f, declines(f)!, "llm", "you haven't said, so it declines to answer") });
     else if (refusal(f)) out.set(f, { field: f, status: "fill", value: refusal(f)!, source: "llm", because: "nothing you've said agrees to it" });
     else out.set(f, missing(f, v.verdict === "ask" ? v.reason : "optional"));
+  }
+  const saysNothing = (r?: Resolution) => r?.status === "skip" || (r?.status === "fill" && /^yes\.?$/i.test(String(r.value)));
+  // A yes about a relative or an earlier job says too little without its details.
+  for (const [i, f] of fields.entries()) {
+    const asked = fields[i - 1] && out.get(fields[i - 1]);
+    if (FOLLOWS_YES.test(f.label) && DISCLOSES.test(f.label) && !f.options.length && saysNothing(out.get(f)) && !f.value && asked?.status === "fill" && /^(yes\b|true$)/i.test(String(asked.value))) out.set(f, { field: f, status: "needs_human", reason: "you answered yes, and this asks for the details" });
   }
   if (inp.write === "now") for (const r of await writeAnswers(inp.llm, toWrite, inp)) out.set(r.field, r);
   else for (const f of toWrite) out.set(f, inp.write === "later" ? { field: f, status: "draft", reason: "to be written" } : missing(f, "needs a written answer (written answers are off in this mode)"));
@@ -616,7 +627,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   const { pool, bank } = inp.applicant;
   const { label } = f;
   if (isCoverField(f)) {
-    if (!f.required && !coverRequested(inp.job)) return { field: f, status: "skip", reason: "cover letter not requested" };
+    if (!f.required && !inp.coverPath) return { field: f, status: "skip", reason: "cover letter not requested" };
     const value = f.kind === "file" ? inp.coverPath : inp.coverText;
     return value ? { field: f, status: "fill", value, source: f.kind === "file" ? "file" : "cover" } : missing(f, "no cover letter prepared");
   }

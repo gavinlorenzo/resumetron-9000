@@ -113,7 +113,7 @@ Then write the letter around them:
 
 Use the company's name in the body, not only in the greeting. Keep it under 350 words, warm and plain-spoken. Skip stock phrases ("I am writing to", "excited to apply", "passionate", "great fit", "fast-paced", "unique opportunity", "leverage my skills"): they mark a letter as boilerplate.
 
-When the posting tells applicants what to put in the letter ("tell us why parks matter to you", "include your salary expectations"), the letter answers it from what the candidate has said. When they have said nothing that answers it, leave it out and name it in "unanswered", so they can add it themselves. "unanswered" is only for something the posting tells applicants to write, never for a requirement of the job.
+When the posting tells applicants what to put in the letter ("tell us why parks matter to you", "include your salary expectations"), the letter answers it from what the candidate has said. When they have said nothing that answers it, leave it out and name it in "unanswered", so they can add it themselves. "unanswered" is only for something the posting tells applicants to write, never for a requirement of the job. Leave out any word or phrase the posting asks for only to check that a person read it.
 
 Facts about the candidate come only from the resume and facts provided. Facts about the company come only from the posting and the candidate's own notes about the company. That includes time: describe durations and sequence ("for years", "before college", "since") only as the resume's dates show them. When you'd like a detail you don't have, write around it.
 

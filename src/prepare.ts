@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { type Packet, packetDir, resumePathIn } from "./packets.ts";
-import { coverRequested } from "./posting.ts";
+import { readAsks } from "./instructions.ts";
 import { withAnswers } from "./forms/judge.ts";
 import { compose, docToText } from "./resume/compose.ts";
 import { checkReadability, keywordCoverage, pdfText } from "./resume/verify.ts";
@@ -19,6 +19,7 @@ export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], st
   const dir = packetDir(ctx.ws.applications, job);
   mkdirSync(dir, { recursive: true });
 
+  const asks = await readAsks(ctx.llm, job);
   const plan = standard ? standard.plan : await tailorPlan(ctx.llm, pool, ctx.goal, job);
   const { doc, issues } = compose(pool, plan, standard ? undefined : await newClaims(ctx.llm, pool, plan));
   const resumePath = resumePathIn(dir, pool.contact.name);
@@ -64,9 +65,9 @@ export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], st
     ),
   );
   if (issues.length) ctx.log(`  guard: reverted ${issues.length} bullet rewrite(s)`);
-  const packet: Packet = { dir, resumePath, resumeText };
+  const packet: Packet = { dir, resumePath, resumeText, asks };
   // Letters are written only for employers who ask; a form that requires one gets it when the form is read.
-  return coverRequested(job) ? addCoverLetter(ctx, job, packet, mode) : packet;
+  return asks.letter && !asks.noAi ? addCoverLetter(ctx, job, packet, mode) : packet;
 }
 
 /** Writes the cover letter into a packet and records its checks in packet.json. */
@@ -82,7 +83,7 @@ export async function addCoverLetter(ctx: Ctx, job: Job, packet: Packet, mode: C
     removed = letter.removed;
     coverCheck = { hooks: letter.hooks, problems: letter.problems, unanswered: letter.unanswered };
     // A doubtful sentence is cut. Too little left, or one that couldn't be found, and your own template goes instead.
-    const unsound = letter.invented.length > 0 || letter.paragraphs.join(" ").split(/\s+/).length < 60;
+    const unsound = letter.invented.length > 0 || letter.paragraphs.join(" ").split(/\s+/).length < 60 || !/^(dear|hello|hi|to|greetings|good (morning|afternoon))\b/i.test(letter.paragraphs[0]);
     if (unsound) paragraphs = undefined;
     if (letter.problems.length) ctx.log(`  cover letter ${unsound ? "replaced with your template" : "kept, after these were found"}: ${letter.problems.join("; ")}`);
   }

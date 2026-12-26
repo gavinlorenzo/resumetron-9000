@@ -78,6 +78,10 @@ export function mockLlm(pool: Pool): Llm & { calls: LlmRequest[] } {
             return { subject: "Hello", body: "Hello Ada,\n\nI just applied for this role, and my resume is attached. The part of my background that matters most here is the work I did with residents, which I would like to bring to your team.\n\nI won the Nobel Prize in 2020.\n\nI would be glad to talk whenever is convenient.\n\nThank you for your time,\n[Your name]" };
           case "followup":
             return { subject: "Following up", body: "Hello,\n\nI applied recently and remain interested.\n\nJordan Rivera" };
+          case "instructions": {
+            const posting: string = req.messages[0].content;
+            return { letter: posting.match(/[^.\n]*cover letter[^.\n]*/i)?.[0].trim() ?? null, noAi: posting.match(/[^.\n]*written with AI[^.\n]*/i)?.[0].trim() ?? null };
+          }
           case "proofread":
             return { wrong: [] };
           case "probe":

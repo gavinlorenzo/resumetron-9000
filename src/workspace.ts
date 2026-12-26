@@ -47,12 +47,16 @@ function unknownKeys(written: unknown, read: unknown, at = ""): string[] {
   });
 }
 
+/** A setting left blank ("keywords:") counts as one that isn't there. */
+const withoutBlanks = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(withoutBlanks) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).flatMap(([k, x]) => (x === null ? [] : [[k, withoutBlanks(x)]]))) : v;
+
 function readYaml<S extends z.ZodType>(path: string, schema: S, hint: string): z.output<S> {
   if (!existsSync(path)) throw new Error(`${path} does not exist. ${hint}`);
   const refuse = (why: string) => new Error(`${path} has a mistake: ${why}`);
   let written: unknown;
   try {
-    written = YAML.parse(readFileSync(path, "utf8")) ?? {};
+    written = withoutBlanks(YAML.parse(readFileSync(path, "utf8")) ?? {});
   } catch (e) {
     throw refuse(e instanceof Error ? e.message : String(e));
   }

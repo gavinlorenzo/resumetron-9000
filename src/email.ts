@@ -2,7 +2,6 @@ import { domainOf, lookalike, sentFrom, siteName } from "./domains.ts";
 import { unfinished } from "./guard.ts";
 import { companyKey } from "./ledger.ts";
 import type { Mailbox, OutboundMessage } from "./mailbox.ts";
-import { coverRequested } from "./posting.ts";
 import type { Job } from "./schema.ts";
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -46,8 +45,6 @@ export function hasSendInstructions(job: Pick<Job, "description">): boolean {
 }
 
 export function applicationEmail(job: Job, name: string, coverText: string | undefined, resumePath: string, coverPath?: string): OutboundMessage {
-  // A letter goes only to an employer who asked for one.
-  if (!coverRequested(job)) coverText = coverPath = undefined;
   const text = coverText
     ? coverText
     : `Dear ${job.company} Hiring Team,\n\nPlease find my resume attached for the ${job.title} position. Thank you for your consideration.\n\nSincerely,\n${name}`;

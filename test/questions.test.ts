@@ -459,14 +459,6 @@ test("once anything but a visitor counter goes out, a form is never called safe 
   await page.close();
 });
 
-test("a posting that asks for a word to show you read it is noticed", async () => {
-  const { asksForAWord } = await import("../src/posting.ts");
-  assert.ok(asksForAWord("We love detail. Please include the word marigold in your cover letter. Thanks."));
-  assert.equal(asksForAWord("We use the word family a lot here."), undefined);
-  assert.equal(asksForAWord("You will use the word processor daily. Write and maintain password reset documentation."), undefined);
-  assert.equal(asksForAWord("You will write clear reports and use Word and Excel. Reset passwords for staff."), undefined);
-});
-
 test("a page partway through a form is not a sent application", async () => {
   const { sentByPerson } = await import("../src/forms/fill.ts");
   for (const text of [
@@ -599,6 +591,20 @@ test("a box about the previous job never gets the current one, and what the pers
   assert.deepEqual(values(await resolveFields(fields, inp)), ["Harbor Goods", "Lakeview Dental", "Receptionist"]);
   const known = fields.map((f) => ({ label: f.label, kind: f.kind, options: f.options, status: "fill" as const, source: "saved" as const, value: `typed: ${f.label}` }));
   assert.deepEqual(values(await resolveFields(fields, { ...inp, known })), known.map((k) => k.value));
+  await page.close();
+});
+
+test("a yes about relatives is followed by the details, or by a question for the person", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><label>Do you have any relatives who work here? <select required><option value=""></option><option>Yes</option><option>No</option></select></label><label>If yes, please list their name and department <input></label></form>`);
+  const fields = await extractFields(page);
+  const status = async (answer: string) => {
+    const inp = formInputs(examplePool());
+    inp.applicant.bank = { answers: [{ match: "^Do you have any relatives who work here\\?$", answer }] };
+    return (await resolveFields(fields, inp))[1].status;
+  };
+  assert.equal(await status("Yes"), "needs_human");
+  assert.notEqual(await status("No"), "needs_human");
   await page.close();
 });
 
@@ -820,12 +826,6 @@ test("an emailed code is read from Greenhouse's own new email only, and entered 
   assert.ok((await asksForCode(page)) && (await enterCode(page, code!)));
   assert.equal((await submitForm(page)).outcome, "submitted");
   await page.close();
-});
-
-test("a posting that wants a document they'd have to supply is noticed", async () => {
-  const { asksForDocument } = await import("../src/posting.ts");
-  for (const s of ["Please include a cover letter, a resume and (1 page) writing sample.", "To apply, submit a resume, unofficial transcript and three professional references."]) assert.equal(asksForDocument(`Great team. ${s}`), s);
-  for (const s of ["Finalists will be asked to provide a writing sample.", "Send transcripts to students within two days.", "You may include a writing sample.", "References are checked before hiring.", "Submit your resume."]) assert.equal(asksForDocument(s), undefined, s);
 });
 
 test("an answer belongs to one whole question, and a follow-up box to the question above it", async () => {

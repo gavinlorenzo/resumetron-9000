@@ -9,7 +9,6 @@ import { CLOSED_TEXT } from "../src/liveness.ts";
 import { Ledger } from "../src/ledger.ts";
 import { excerpt, excludedWord, fitFrom, screenJobs, tooSenior, worthApplying } from "../src/match.ts";
 import { sameEmployer } from "../src/sources.ts";
-import { coverRequested } from "../src/posting.ts";
 import { Eligibility, Goal, type Job } from "../src/schema.ts";
 import type { Resolution } from "../src/forms/resolve.ts";
 import { canonicalUrl } from "../src/util.ts";
@@ -175,6 +174,13 @@ test("the cover letter reviewer's edits land, and standing lessons reach every p
   for (const purpose of ["cover", "tailor"]) {
     assert.ok(llm.calls.some((c) => c.purpose === purpose && String(c.stable).includes("Never lead with the cafe job")), purpose);
   }
+});
+
+test("an instruction the posting doesn't hold is dropped, and a posting that was cleared away asks for nothing", async () => {
+  const { readAsks } = await import("../src/instructions.ts");
+  const llm = { complete: async () => ({ text: JSON.stringify({ letter: "Please send a cover letter.", document: "Attach your diploma.", noAi: null }), usage: { input: 1, output: 1, cached: 0 } }) } as any;
+  assert.deepEqual(await readAsks(llm, { title: "Clerk", description: "Great team.\nPlease send a cover letter." }), { letter: "Please send a cover letter." });
+  assert.deepEqual(await readAsks(llm, { title: "Clerk" } as any), {});
 });
 
 test("what someone answers on forms reaches their letters, except matters of record, status and health", async () => {
@@ -346,17 +352,6 @@ test("option lists name things in full", async () => {
   assert.equal(matchOption("The University of Springfield", ["University of Springfield", "University of Springfield at Shelbyville"]), "University of Springfield");
   assert.equal(matchOption("Athens, GA", ["Athens, Georgia, United States", "Athens, Ohio, United States"]), "Athens, Georgia, United States");
   assert.equal(matchOption("Springfield, IL", ["Springfield, Illinois, United States", "Springfield, Missouri, United States"]), "Springfield, Illinois, United States");
-});
-
-test("a cover letter is requested only when the posting asks for one", () => {
-  const asks = (d: string) => coverRequested({ description: d });
-  assert.equal(asks("Please submit a resume and cover letter."), true);
-  assert.equal(asks("A letter of interest is encouraged."), true);
-  assert.equal(asks("We review every resume within a week."), false);
-  assert.equal(coverRequested({} as any), false, "a finished job's slimmed posting asks for nothing");
-  assert.equal(asks("Cover letter optional."), false);
-  assert.equal(asks("No cover letter needed. Apply with your resume."), false);
-  assert.equal(asks("A cover letter is not required."), false);
 });
 
 test("contract work that offers earnings and no pay is not a job, and contract work with a rate is", () => {

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FieldKind } from "./forms/extract.ts";
 import type { AnswerSource } from "./forms/resolve.ts";
+import type { Asks } from "./instructions.ts";
 import type { Job } from "./schema.ts";
 import { safeFileName } from "./util.ts";
 
@@ -13,6 +14,8 @@ export interface Packet {
   resumeText: string;
   coverPath?: string;
   coverText?: string;
+  /** What the posting tells applicants to do. */
+  asks?: Asks;
   /** What the posting tells applicants to write in the letter, when nothing they've said answers it. */
   unanswered?: string;
 }
@@ -44,9 +47,10 @@ export const writeFieldsFile = (dir: string, file: FieldsFile) => writeFileSync(
 export const resumePathIn = (dir: string, contactName: string) => join(dir, `${safeFileName(contactName)}_Resume.pdf`);
 
 /** The documents already prepared in a folder, or undefined when its resume, or the text of it that letters are written from, is missing. */
-function unansweredIn(dir: string): string | undefined {
+function savedChecks(dir: string): Pick<Packet, "asks" | "unanswered"> {
   const meta = join(dir, "packet.json");
-  return existsSync(meta) ? (JSON.parse(readFileSync(meta, "utf8")).cover?.unanswered ?? undefined) : undefined;
+  const { asks, cover } = existsSync(meta) ? JSON.parse(readFileSync(meta, "utf8")) : {};
+  return { asks, unanswered: cover?.unanswered };
 }
 
 export function packetIn(dir: string, contactName: string): Packet | undefined {
@@ -55,5 +59,5 @@ export function packetIn(dir: string, contactName: string): Packet | undefined {
   const coverPath = join(dir, `${safeFileName(contactName)}_Cover_Letter.pdf`);
   const saved = readFields(dir);
   if (!saved?.resumeText.trim()) return undefined;
-  return { dir, resumePath, resumeText: saved.resumeText, coverPath: existsSync(coverPath) ? coverPath : undefined, coverText: saved.coverText, unanswered: unansweredIn(dir) };
+  return { dir, resumePath, resumeText: saved.resumeText, coverPath: existsSync(coverPath) ? coverPath : undefined, coverText: saved.coverText, ...savedChecks(dir) };
 }
