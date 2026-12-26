@@ -118,7 +118,7 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
     hits.push({ hit: { gate: "clearance", quote: clearance, detail: obtainable ? "must be able to obtain a security clearance" : "requires an active security clearance" }, conflict });
   }
 
-  const OURS = /\bcombined\b|\b(our|the) (team|company|firm|staff|founders?|organization)\b|\bwe (have|bring|offer)\b|^with (more than |over |nearly |almost )?\d+\+? years\b[^,]*, (?!you\b|candidates?\b|applicants?\b)/i;
+  const OURS = /\bcombined\b|\b(our|the) (team|company|firm|staff|founders?|organization)\b|\bwe (have|bring|offer)\b|\b(our |the )?(clients?|customers?|patients?|partners?) (must|should|need to|have|has|with|bring)\b|^with (more than |over |nearly |almost )?\d+\+? years\b[^,]*, (?!you\b|candidates?\b|applicants?\b)/i;
   const yearClauses = cls.map((c) => ({ c, m: c.match(YEARS) })).filter((x) => x.m && REQUIRED.test(x.c) && !NOT_NEEDED.test(x.c) && !SOFT.test(x.c) && !EEO.test(x.c) && !OURS.test(x.c));
   // Postings list several paths ("a Bachelor's and 5 years, or a Master's and 2") and years for single
   // skills. Only the easiest one can turn someone away; the rest are for the model to weigh.

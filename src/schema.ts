@@ -187,7 +187,7 @@ export type Goal = z.infer<typeof Goal>;
 
 /** goal.yaml as a person writes it, with the mistakes that would change the search without a word. */
 const plainNumber = (v: unknown): unknown => {
-  if (typeof v === "string" && /^(none|no|any|no (minimum|limit))$/i.test(v.trim())) return null;
+  if (typeof v === "string" && /^(none|no|any|negotiable|open|flexible|no (minimum|limit))$/i.test(v.trim())) return null;
   if (typeof v === "string" && /^(around|about|roughly|approximately|at least|~)\s*/i.test(v.trim())) return plainNumber(v.trim().replace(/^(around|about|roughly|approximately|at least|~)\s*/i, ""));
   if (typeof v === "string" && /^(minimum|min\.?)\s|\s*(usd|dollars)$/i.test(v.trim())) return plainNumber(v.trim().replace(/^(minimum|min\.?)\s+/i, "").replace(/\s*(usd|dollars)$/i, ""));
   const weekly = typeof v === "string" && v.trim().match(/^\$?\s*([\d,]+(?:\.\d+)?)\+?\s*(?:(?:\/|an?|per)\s*(?:wk|week)|weekly)$/i);
@@ -221,7 +221,7 @@ const DEGREES: [string, RegExp][] = [
  */
 const degreeHeld = (said: string): string | null => {
   const text = said.trim().toLowerCase().replace(/’/g, "'");
-  if (/^(none|no degree|high school.*|ged|hs|some college.*)$/.test(text)) return "none";
+  if (/^(none|no degree|high school.*|ged|hs|some college.*|(college )?(freshman|sophomore|junior|senior)( (in|at) (college|university).*)?)$/.test(text)) return "none";
   const at = DEGREES.findIndex(([, re]) => re.test(text));
   if (at < 0) return text;
   const rest = text.replace(DEGREES[at][1], "").replace(/^\.?\s*(degree)?\s*((of|in) [a-z&' ]+)?/, (m) => (UNFINISHED.test(m) ? m : "")).trim();
@@ -289,7 +289,7 @@ export const GoalFile = Goal.extend({
 
 export const AnswerEntry = z.object({
   match: z.string(), // what the answer is about; `^...` is one exact question
-  answer: z.preprocess((v) => (typeof v === "number" ? String(v) : v), z.string()),
+  answer: z.preprocess((v) => (typeof v === "number" ? String(v) : v === true ? "Yes" : v === false ? "No" : v), z.string()),
   note: z.string().optional(),
   /** For an answer about a past job: the latest job when it was given. The answer is left out once there is a newer one. */
   latestJob: z.string().optional(),

@@ -571,6 +571,16 @@ test("a follow-up carries its question, and a row of a table says which one it i
   await page.close();
 });
 
+test("the text above a box goes along with its question, word for word", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><label>Full name <input></label><div>Tell us about the job you had before this one</div><label>Employer <input></label><label>Job title <input></label></form>`);
+  const [name, employer, title] = await extractFields(page);
+  assert.equal(name.under, undefined);
+  assert.equal(employer.under, "Tell us about the job you had before this one");
+  assert.equal(title.under, employer.under);
+  await page.close();
+});
+
 test("a name under a heading about somebody else is never the applicant's", async () => {
   const page = await browser.newPage();
   const own = '<label>Name <input name="n" required></label><label>Email <input type="email" required></label>';

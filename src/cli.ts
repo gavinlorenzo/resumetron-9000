@@ -963,7 +963,7 @@ program
       const paused = ledger.meta("workdayPausedUntil") ?? "";
       if (paused > new Date().toISOString()) log(`Workday asked for a human check, so its jobs wait until ${new Date(paused).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}. To send them now, pass the check yourself: resumetron finish`);
       const started = ledger.byStatus("ready").filter((r) => r.reason?.includes(FIRST_STEP)).length;
-      log(`Jobs: ${Object.entries(ledger.counts()).map(([k, v]) => `${k} ${v}${k === "ready" && started ? ` (${started} with only the first step filled in)` : ""}`).join(", ") || "none yet"}`);
+      log(`Jobs: ${Object.entries(ledger.counts()).map(([k, v]) => `${k === "matched" ? "waiting to be judged or applied to" : k} ${v}${k === "ready" && started ? ` (${started} with only the first step filled in)` : ""}`).join(", ") || "none yet"}`);
       log(`Campaign: ${ledger.queries("active").length} active searches, ${ledger.boards("active").length} company boards, ${ledger.exclusions().length} exclusions`);
       log(`Disk: ledger ${formatBytes(dirSize(w.ledger) + dirSize(`${w.ledger}-wal`))}, packets ${formatBytes(dirSize(w.applications))}, logs ${formatBytes(dirSize(join(w.root, "logs")))}`);
       const usage = ledger.usageSummary();

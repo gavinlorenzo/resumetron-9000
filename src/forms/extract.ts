@@ -19,6 +19,8 @@ export interface FormField {
   format?: string;
   /** For radio and checkbox groups: option label -> element handle. A checkbox group without them is a list that takes several choices. */
   optionIds?: Record<string, string>;
+  /** The last titles and lines of text on the page before this box, word for word. */
+  under?: string;
   /** What the form already says (a site default or an earlier draft), if anything. */
   value?: string;
   /** For a start or end date: whether it belongs to a school or a job on the form. */
@@ -284,6 +286,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       }
       return nearest;
     };
+    const texts = [...new Set([...titles, ...lines, ...scope.querySelectorAll("legend,summary")])].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     let section = ""; // the block a title opened
     let near = ""; // what the boxes just above are about, when no title says
     let mine = 0; // which title saying the boxes are the applicant's these stand under; 0 for none
@@ -418,6 +421,14 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       out.push({ ...whoseIs, rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: block, ...(el.closest('[class*="value-container"]')?.matches('[class*="is-multi"]') && { many: true }),
         // "q_17" says nothing, unlike "first_name".
         ...(kind !== "file" && raw === input.name && !/name|mail|phone|mobile|tel|address|street|city|state|zip|postal|country|linkedin|website|portfolio|github|cover|message|salary|company|school/i.test(raw) && { coded: input.name }) });
+    }
+    // What a person would have read just before each box: the last two titles or lines that aren't questions themselves.
+    const questions = new Set(out.map((f) => bare(f.label)));
+    const read = texts.map((e) => ({ e, t: bare(textOf(e)) })).filter(({ t }) => t.length >= 4 && t.length <= 160 && !questions.has(t));
+    for (const f of out) {
+      const el = document.querySelector(`[data-rt-id="${Object.values(f.optionIds ?? {})[0] ?? f.rtId}"]`);
+      const before = el ? read.filter(({ e, t }) => !f.label.includes(t) && e.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).slice(-2).map(({ t }) => t) : [];
+      if (before.length) f.under = [...new Set(before)].join(" / ");
     }
     // "If yes, please explain" can stand under two questions, and each belongs to the one above it.
     const DETAIL = /^(if (yes|so|no|not|other|applicable)\b|(please )?(explain|specify|describe|elaborate|provide details)\b)/i;
