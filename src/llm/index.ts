@@ -171,6 +171,23 @@ function createCommand(cfg: Extract<ProviderConfig, { type: "command" }>): Llm {
   };
 }
 
+/** Claude Code updates itself, and for some seconds its command isn't there. */
+const GONE_FOR_NOW = /batch file cannot be found|is not recognized|command not found|ENOENT|EBUSY|being used by another process/i;
+export function patient(llm: Llm, waitMs = 20_000): Llm {
+  return {
+    async complete(req) {
+      for (let left = req.purpose === "probe" ? 0 : 3; ; left--) {
+        try {
+          return await llm.complete(req);
+        } catch (e) {
+          if (!left || !GONE_FOR_NOW.test(String(e))) throw e;
+          await sleep(waitMs);
+        }
+      }
+    },
+  };
+}
+
 export function createLlm(cfg: ProviderConfig): Llm {
   switch (cfg.type) {
     case "anthropic":
@@ -178,7 +195,7 @@ export function createLlm(cfg: ProviderConfig): Llm {
     case "openai":
       return createOpenAi(cfg);
     case "command":
-      return createCommand(cfg);
+      return patient(createCommand(cfg));
   }
 }
 

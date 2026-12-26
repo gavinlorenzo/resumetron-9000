@@ -104,3 +104,14 @@ test("a run whose process dies partway is started once more", async () => {
   assert.ok(!existsSync(join(dir, "run.lock")), "a dead run holds no lock");
   rmSync(dir, { recursive: true, force: true });
 });
+
+test("a command that is away for a moment, such as Claude Code while it updates, is asked again", async () => {
+  const { patient } = await import("../src/llm/index.ts");
+  let calls = 0;
+  const failing = (times: number, message: string) => patient({ complete: async () => { if (calls++ < times) throw new Error(message); return { text: "OK", usage: { input: 0, output: 0, cached: 0 } }; } }, 1);
+  const req = { purpose: "x", system: "", messages: [] };
+  assert.equal((await failing(2, "provider command exited 1: The batch file cannot be found.").complete(req)).text, "OK");
+  calls = 0;
+  await assert.rejects(failing(1, "provider command exited 1: not signed in").complete(req), /not signed in/);
+  assert.equal(calls, 1, "any other failure is reported at once");
+});
