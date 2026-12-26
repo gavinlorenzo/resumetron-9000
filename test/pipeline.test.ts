@@ -16,6 +16,7 @@ import { answerQuestion, openQuestions } from "../src/questions.ts";
 import { Contact, Goal, type Job } from "../src/schema.ts";
 import { safeFileName } from "../src/util.ts";
 import { loadAnswers, workspaceAt, writeYaml } from "../src/workspace.ts";
+import type { Llm } from "../src/llm/index.ts";
 import { type FakeBoard, examplePool, fakeBoard, mockLlm } from "./helpers.ts";
 
 let board: FakeBoard;
@@ -325,6 +326,27 @@ test("one answer releases every application that was waiting on the question", a
   const tally = await run(ctx);
   assert.equal(tally.submitted, 2);
   ledger.close();
+});
+
+test("an employer blocked after its job was matched or prepared gets nothing", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "review", maxPerRun: 1 });
+  await run(ctx);
+  const waiting = [...ledger.byStatus("ready"), ...ledger.byStatus("matched")];
+  assert.ok(waiting.length > 0);
+  ctx.goal.blockedCompanies = waiting.map((r) => `${r.company}, Inc.`);
+  ctx.sources!.sweep = async () => [];
+  await run(ctx);
+  for (const r of waiting) assert.deepEqual([ledger.get(r.id)!.status, ledger.get(r.id)!.reason], ["rejected", "blocked company"]);
+  ledger.close();
+});
+
+test("a page that thanks them but wants something more is not a sent application", async () => {
+  const { checkConfirmation } = await import("../src/apply.ts");
+  const says = (received: boolean, stillToDo: string | null) => ({ complete: async () => ({ text: JSON.stringify({ received, stillToDo }), usage: { input: 1, output: 1 } }) }) as unknown as Llm;
+  const sent = { outcome: "submitted" as const, detail: "confirmation page recognized", said: "Thank you for applying. Part 1 of 2 complete." };
+  assert.equal((await checkConfirmation(says(true, null), sent)).outcome, "submitted");
+  assert.deepEqual(await checkConfirmation(says(true, "Part 1 of 2 complete."), sent), { outcome: "unconfirmed", detail: 'the site said: "Part 1 of 2 complete."' });
+  assert.equal((await checkConfirmation(says(false, null), sent)).outcome, "unconfirmed");
 });
 
 test("after a promising application: a note to a published address, a summary to forward, and follow-ups that stop on a reply", async () => {

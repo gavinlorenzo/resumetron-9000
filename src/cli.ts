@@ -1008,7 +1008,11 @@ program
           check(!vague.length, vague.length ? `locations in ${path}: job postings name a town, so list the towns and cities for ${vague.map((v) => `"${v}"`).join(", ")}` : `${what} ${path}`);
           continue;
         }
-        if (what === "answers") loadAnswers(w);
+        if (what === "answers") {
+          const said = loadAnswers(w).answers.map((a) => a.match).join("\n");
+          const left = [["why they left their last job", /leaving|left/i], ["their last employer's street address, ZIP code and county", /(employer|job|work).*address|address.*(employer|job|work)/i], ["the month and year they started and finished at their school", /(school|college|university|enroll|education).*(start|began|date|from)|(start|began|dates?).*(school|college|university|education)/i]].filter(([, re]) => !(re as RegExp).test(said)).map(([what]) => what);
+          if (left.length) log(`note many forms ask for ${left.join("; ")}. Adding ${left.length === 1 ? "it" : "them"} to ${path} lets more applications go out without stopping`);
+        }
         check(true, `${what} ${path}`);
       } catch (e) {
         check(false, errorMessage(e));

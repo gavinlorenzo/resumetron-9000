@@ -29,7 +29,8 @@ export const ProviderConfig = z.discriminatedUnion("type", [
 ]);
 export type ProviderConfig = z.infer<typeof ProviderConfig>;
 
-const fit = z.number().refine((n) => n === 0 || n > 1, "fit runs from 0 to 100, so write 70 and not 0.7");
+const count = z.number().min(0);
+const fit = z.number().min(0).max(100).refine((n) => n === 0 || n > 1, "fit runs from 0 to 100, so write 70 and not 0.7");
 
 export const Config = z.object({
   provider: ProviderConfig,
@@ -39,10 +40,10 @@ export const Config = z.object({
   submit: z.enum(["review", "auto"]).default("review"),
   quota: z
     .object({
-      maxPerDay: z.number().default(15),
-      maxPerRun: z.number().default(5),
-      maxPerCompanyPer30Days: z.number().default(2),
-      minDelaySeconds: z.number().default(90),
+      maxPerDay: count.default(15),
+      maxPerRun: count.default(5),
+      maxPerCompanyPer30Days: count.default(2),
+      minDelaySeconds: count.default(90),
       maxTokensPerRun: z.number().default(700_000),
     })
     .prefault({}),
@@ -57,11 +58,11 @@ export const Config = z.object({
       /** How screening's five factor ratings combine into the fit score. Normalized, so they needn't sum to 1. */
       weights: z
         .object({
-          requirements: z.number().default(0.35),
-          experience: z.number().default(0.2),
-          education: z.number().default(0.1),
-          domain: z.number().default(0.15),
-          goals: z.number().default(0.2),
+          requirements: count.default(0.35),
+          experience: count.default(0.2),
+          education: count.default(0.1),
+          domain: count.default(0.15),
+          goals: count.default(0.2),
         })
         .prefault({}),
       /** Check that a posting is still open before screening it and before applying. */

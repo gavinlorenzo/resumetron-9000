@@ -726,6 +726,9 @@ test("contact boxes are the applicant's only when nothing above them is about so
   ]) assert.deepEqual(await labels(`${open}${boxes("Name", "City")}${close}`), [`${title}: Name`, `${title}: City`]);
   assert.deepEqual(await labels(boxes("Employer 1", "Phone", "City")), ["Employer 1", "Employer 1: Phone", "Employer 1: City"]);
   assert.deepEqual(await labels(`${boxes("Street address")}<p>Where did you live before that?</p>${boxes("Street address")}`), ["Street address", 'Asked again, under "Where did you live before that?": Street address']);
+  // Someone else may even come first, before the applicant's own block.
+  await page.setContent(`<form><p>Employee who told you about this job</p>${boxes("Name", "Phone")}<h3>Your details</h3>${boxes("Name", "Phone", "City")}</form>`);
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Under \"Employee who told you about this job\": Name", "Under \"Employee who told you about this job\": Phone", "Name", "Phone", "City"]);
   // The applicant's own boxes stay theirs, wherever they stand.
   assert.deepEqual(await labels(boxes("Mobile phone", "Address", "City", "Zip code", "Current company", "LinkedIn", "Website")), ["Mobile phone", "Address", "City", "Zip code", "Current company", "LinkedIn", "Website"]);
   assert.deepEqual(await labels(`<h3>Education</h3>${boxes("School", "Degree")}<h3>Address</h3>${boxes("Street address", "City", "State")}`), ["School", "Degree", "Education: Address: Street address", "Education: Address: City", "Education: Address: State"]);

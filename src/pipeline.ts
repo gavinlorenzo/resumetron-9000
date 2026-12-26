@@ -14,7 +14,7 @@ import { checkGates } from "./gates.ts";
 import { ASKED_FOR, companyKey, type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
-import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, pickTitles, relevance, screenJobs, tooOld, worthApplying } from "./match.ts";
+import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, isBlocked, pickStandard, pickTitles, relevance, screenJobs, tooOld, worthApplying } from "./match.ts";
 import { findOwnForm } from "./ownform.ts";
 import { followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
 import { type Packet, packetDir, packetIn, readFields, writeFieldsFile } from "./packets.ts";
@@ -215,10 +215,24 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
   const keywords = broad ? [...new Set([...goalKeywords(goal), ...poolTags(ctx.pool)])] : goalKeywords(goal);
   const hits = new Map<number, number>();
   ledger.batch(() => {
+    // What they've blocked or changed since a job was found counts for every application not sent yet.
+    const unwanted = (job: Job) => (isBlocked(job, goal) ? "blocked company" : exclusions.filter((e) => matchesExclusion(e, job)).map((e) => `excluded (${e.kind}: ${e.pattern})`)[0]);
+    for (const row of [...ledger.byStatus("ready"), ...ledger.byStatus("needs_human")]) {
+      const why = unwanted(ledger.job(row));
+      if (!why) continue;
+      ledger.setStatus(row.id, "rejected", { reason: why });
+      bump("rejected");
+    }
     // Rescore what is still waiting for screening, so the order follows the current scoring.
     for (const row of ledger.byStatus("matched")) {
-      // A match can wait until its posting is out of date. One you asked for stays.
+      // A match can wait until its posting is out of date. One you asked for stays, unless you've blocked it since.
       const job = ledger.job(row);
+      const no = unwanted(job) ?? (row.reason === ASKED_FOR || tooOld(job, cfg) ? null : hardFilter(job, goal, cfg, home));
+      if (no) {
+        ledger.setStatus(row.id, "rejected", { reason: no });
+        bump("rejected");
+        continue;
+      }
       const old = row.reason === ASKED_FOR ? null : tooOld(job, cfg);
       const scam = row.reason === ASKED_FOR ? undefined : postingSignals(job, row.reposts ?? 0).severe[0];
       if (old || scam) {

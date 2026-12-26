@@ -34,7 +34,7 @@ If they already have a job in mind, show them something at once: `resumetron pre
 
 **3. Ask three things.** One short message:
 
-- What kinds of work are you after, and is there anything you won't do?
+- What kinds of work are you after, and is there anything you won't do, or any employer I should avoid, such as your current one?
 - Where, and how far would you commute? Is remote fine? Full-time or part-time?
 - What is the least you'd accept in pay?
 
@@ -53,7 +53,7 @@ locations: ["Springfield, IL", "Chatham, IL", "Rochester, IL"]   # name every to
 remoteOk: true
 minSalary: 45000            # yearly, or null
 dealbreakers: [unpaid, full-time]
-blockedCompanies: []
+blockedCompanies: []        # employers to avoid, by name; a change also drops applications not sent yet
 eligibility: { needsSponsorship: false, usCitizen: true, clearance: null, yearsExperience: 1, degree: bachelor, languages: [Spanish] }   # degree: the highest they have finished; none for a student working toward their first
 notes: "Why this plan."
 tracks:                     # one to four bets on where interviews will come from
@@ -112,7 +112,7 @@ If they want remote work, offer to connect Himalayas while the run works. It is 
 
 Add what they say to `answers.yaml`. When they have seen a finished application and like it, send the second message. Say that these answers let you apply without stopping to ask:
 
-- Have you applied to any employers yourself in the past year? Are there any you'd love to work for, or that I should avoid, such as your current one?
+- Have you applied to any employers yourself in the past year? Are there any you'd love to work for?
 - (Only when a job on the resume has years without months:) Which months did you start and finish there? Forms ask for years of experience, and "2021 - 2023" could be one year or three. Put the months in `pool.yaml`.
 - Which everyday software have you used that isn't on your resume, such as Word, Excel, Outlook or Google Docs? Do you hold any certificates or licenses, such as CPR or food handling?
 - When a form asks about other software, certificates or experience your resume doesn't mention, should I answer No, or stop and ask you each time? Answering No keeps applications moving; asking gives you the chance to say Yes.

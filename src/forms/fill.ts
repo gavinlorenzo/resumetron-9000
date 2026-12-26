@@ -362,6 +362,8 @@ export interface Sent {
   outcome: "submitted" | "unconfirmed" | "failed" | "blocked";
   detail: string;
   stop?: Stop;
+  /** What the page said once it was sent, when that reads as a confirmation. */
+  said?: string;
 }
 
 /** Said by a page that still has more to fill in. */
@@ -529,8 +531,8 @@ export async function readOutcome(page: Page, before: PageState): Promise<Sent> 
     if (failed) return { outcome: "failed", detail: `the site said: "${failed.trim().slice(0, 200)}"` };
     if (NOT_DONE.test(news)) return { outcome: "unconfirmed", detail: `the site said: "${news.split("\n").find((l) => NOT_DONE.test(l))?.trim().slice(0, 200)}"` };
     if (!(await unfinished(page, news))) {
-      if (CONFIRM.test(news)) return { outcome: "submitted", detail: "confirmation page recognized" };
-      if (page.url() !== before.url && CONFIRM_URL.test(new URL(page.url()).pathname)) return { outcome: "submitted", detail: `the site moved to a confirmation page (${page.url()})` };
+      if (CONFIRM.test(news)) return { outcome: "submitted", detail: "confirmation page recognized", said: news };
+      if (page.url() !== before.url && CONFIRM_URL.test(new URL(page.url()).pathname)) return { outcome: "submitted", detail: `the site moved to a confirmation page (${page.url()})`, said: news };
     }
     await page.waitForTimeout(2500);
   }

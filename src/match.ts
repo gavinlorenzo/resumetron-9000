@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Opening } from "./directory.ts";
 import { statedPay } from "./pay.ts";
 import { type Home, placeProblem } from "./places.ts";
+import { companyKey } from "./ledger.ts";
 import type { Goal, Job, Standard } from "./schema.ts";
 import { escapeRegex, normalize } from "./util.ts";
 
@@ -35,11 +36,14 @@ export function excludedWord(title: string, goal: Goal): string | undefined {
   return goal.titleExclude.find((t) => [title, spelled].some((x) => phraseIn(t, normalize(t) === "senior" ? x.replace(NOT_SENIOR, "") : x)));
 }
 
+/** "Acme" blocks "Acme, Inc." too. */
+export const isBlocked = (job: Pick<Job, "company">, goal: Pick<Goal, "blockedCompanies">) => goal.blockedCompanies.some((c) => companyKey(c) === companyKey(job.company));
+
 /** Hard rules that need no model. Returns the reason a job is out, or null. */
 export function hardFilter(job: Job, goal: Goal, cfg: Config, home: Home = {}): string | null {
   const place = placeProblem(job, goal, home);
   if (place) return place;
-  if (goal.blockedCompanies.some((c) => normalize(c) === normalize(job.company))) return "blocked company";
+  if (isBlocked(job, goal)) return "blocked company";
   const ex = excludedWord(job.title, goal);
   if (!ex && tooSenior(job.title, goal)) return "its title asks for more years than you have";
   if (ex) return `title contains "${ex}"`;

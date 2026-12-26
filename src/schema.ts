@@ -184,8 +184,20 @@ export const Goal = z.object({
 export type Goal = z.infer<typeof Goal>;
 
 /** goal.yaml as a person writes it, with the mistakes that would change the search without a word. */
+const plainNumber = (v: unknown) => {
+  const [, n, k] = (typeof v === "string" && v.trim().match(/^\$?\s*([\d,]+(?:\.\d+)?)\s*(k)?$/i)) || [];
+  return n ? Number(n.replace(/,/g, "")) * (k ? 1000 : 1) : v;
+};
+const yesOrNo = (v: unknown) => (typeof v === "string" && /^(yes|no)$/i.test(v.trim()) ? /^yes$/i.test(v.trim()) : v);
 export const GoalFile = Goal.extend({
-  minSalary: z.number().refine((n) => n === 0 || n >= 1000, "this is a year's pay, so $18 an hour is about 37000").nullable().optional(),
+  remoteOk: z.preprocess(yesOrNo, Goal.shape.remoteOk),
+  remoteOnly: z.preprocess(yesOrNo, Goal.shape.remoteOnly),
+  eligibility: z.preprocess((e) => {
+    if (!e || typeof e !== "object" || Array.isArray(e)) return e;
+    const said = Object.fromEntries(Object.entries(e).map(([k, v]) => [k, yesOrNo(v)]));
+    return typeof said.degree === "string" ? { ...said, degree: said.degree.toLowerCase().replace(/['’]?s?( degree)?$/, "") } : said;
+  }, Eligibility),
+  minSalary: z.preprocess(plainNumber, z.number().refine((n) => n === 0 || n >= 1000, "this is a year's pay, so $18 an hour is about 37000").nullable().optional()),
 }).refine((g) => g.remoteOk || !g.remoteOnly, "remoteOnly is true and remoteOk is false, so no job would fit");
 
 // ---- Standing answers to form questions. Only you write these facts. ----
