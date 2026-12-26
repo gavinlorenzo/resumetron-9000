@@ -166,7 +166,7 @@ function sameEmployer(ledger: Ledger, row: JobRow): Research | undefined {
 /** What a turned-down posting says when its employer pays nothing certain, or may not be real. */
 const NO_REAL_PAY = /^scam signal|no guaranteed (hourly )?(pay|wage|salary)|performance-based (pay|role|earnings)|purely performance-based|breaks your limit \([^)]*commission/i;
 /** Hosts where anyone can open a page under any company's name, and fake employers do. */
-const OPEN_TO_ANYONE = /(^|\.)(careers-page\.com|breezy\.hr)$/i;
+const OPEN_TO_ANYONE = /(^|\.)(careers-page\.com|breezy\.hr|pinpointhq\.com)$/i;
 
 /** Why a resume shouldn't be emailed to this employer without the person's say. */
 export function unproven(ledger: Ledger, row: JobRow): string | undefined {

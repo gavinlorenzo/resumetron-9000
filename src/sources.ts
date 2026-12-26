@@ -368,8 +368,8 @@ async function breezyPosting(raw: string, company: string): Promise<Job | null> 
 
 /** The company's page on a system where anyone can open one under any name: "acme.breezy.hr", "careers-page.com/acme". */
 export function selfServicePage(url: string): string | undefined {
-  const m = url.match(BREEZY);
-  return m ? `${m[1]}.breezy.hr` : url.match(MANATAL) ? `careers-page.com/${url.match(MANATAL)![1]}` : undefined;
+  const hosted = url.match(BREEZY) ?? url.match(PINPOINT);
+  return hosted ? new URL(url).hostname : url.match(MANATAL) ? `careers-page.com/${url.match(MANATAL)![1]}` : undefined;
 }
 
 /** Boards read one posting at a time, because they have no listing API to sweep. */

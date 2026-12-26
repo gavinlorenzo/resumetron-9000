@@ -397,7 +397,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
     if (resting(ledger, url)) return true;
     let posting: Job | null | undefined;
     try {
-      posting = await sources.opening?.(url, j.company, j.title);
+      if (!selfServicePage(url)) posting = await sources.opening?.(url, j.company, j.title); // linkForm checks whose those are
     } catch (e) {
       if (/HTTP 4(04|10)/.test(errorMessage(e))) return drop("the employer has taken the posting down");
       return true; // busy: the next run asks again
@@ -501,7 +501,7 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
   const { ledger, sources } = ctx;
   let unread: unknown;
   const tryUrl = async (url: string, linkedByEmployer: boolean): Promise<string | null> => {
-    // Anyone can open a Manatal or Breezy page under any company's name, and fake employers do.
+    // Anyone can open a Manatal, Breezy or Pinpoint page under any company's name, and fake employers do.
     // One counts only when the employer's own website links to it.
     if (isSinglePostingUrl(url) && !linkedByEmployer && !(await vouchedFor(sources, url, j.company))) return null;
     const board = boardFromUrl(url);

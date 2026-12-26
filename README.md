@@ -66,7 +66,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 | Greenhouse, Lever, Ashby, Paylocity, BambooHR and Workday boards | None | Employers it discovers. You can name ones on Greenhouse, Lever, Ashby and Workday yourself | Fills in and sends the form |
 | Workable boards | None | Employers you name or it discovers | Fills in the form, and you pass its human check with `resumetron finish` |
 | SmartRecruiters and Recruitee boards | None | Employers you name or it discovers | By email, or you finish it |
-| Himalayas | None | Remote jobs | Gets the employer's application link once you connect a free account with `resumetron himalayas`. Otherwise it searches the web for the employer's own form or address. It also fills in Pinpoint forms, and Breezy and Manatal ones that the employer's own site links to |
+| Himalayas | None | Remote jobs | Gets the employer's application link once you connect a free account with `resumetron himalayas`. Otherwise it searches the web for the employer's own form or address. It also fills in Breezy, Manatal and Pinpoint forms that the employer's own site links to |
 | USAJOBS | Free | US federal jobs | You finish it |
 | Adzuna | Free | Most job sites | Finds the employer's own form or address |
 
