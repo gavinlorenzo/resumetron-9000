@@ -122,7 +122,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
     const fields = [...again.values()];
     for (let i = 0; i < fields.length; i += 25) {
       const batch = fields.slice(i, i + 25);
-      const verdicts = await judge(llm, batch.map((f) => ({ ...f, label: `${f.label} [asked by ${f.row.company}]` })), applicant, "several; each question names its own", (label) => SENSITIVE.test(label), [...new Set(batch.map((f) => f.row))].map((r) => ledger.job(r)), [...new Set(batch.map((f) => f.row.company))].map((c) => sentStatement(c, ledger.sentTo(c))));
+      const verdicts = await judge(llm, batch.map((f) => ({ ...f, label: `${f.label} [asked by ${f.row.company}]` })), applicant, "several; each question names its own", (f) => SENSITIVE.test(f.label), [...new Set(batch.map((f) => f.row))].map((r) => ledger.job(r)), [...new Set(batch.map((f) => f.row.company))].map((c) => sentStatement(c, ledger.sentTo(c))));
       for (const [k, v] of verdicts.entries()) {
         const none = v.verdict === "ask" ? declines(batch[k]) : undefined;
         if (none) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: "llm", value: none, because: "you haven't said, so it declines to answer" });

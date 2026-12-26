@@ -330,7 +330,7 @@ test("what the tool assumes about an applicant never settles a personal question
   const at = (re: RegExp) => `S${statements(me).findIndex((s) => re.test(s)) + 1}`;
   const ask = async (label: string, basis: string, answer = "Yes") => {
     const llm = { complete: async () => ({ text: JSON.stringify({ questions: [{ id: "Q1", verdict: "answer", answer, basis }] }), usage: { input: 1, output: 1, cached: 0 } }) };
-    return (await judge(llm, [{ label, kind: "radio", options: ["Yes", "No"] }], me, "Acme", (l) => SENSITIVE.test(l)))[0].verdict;
+    return (await judge(llm, [{ label, kind: "radio", options: ["Yes", "No"] }], me, "Acme", (f) => SENSITIVE.test(f.label)))[0].verdict;
   };
   const willing = at(/everyday work/);
   assert.equal(await ask("Are you willing to relocate?", willing), "ask");

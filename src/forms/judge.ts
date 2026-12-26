@@ -171,7 +171,7 @@ export const NEVER_DRAFTED =
  * Decides each question in one call. `personal` marks questions that only the applicant's own
  * statements may settle, never something read out of their resume.
  */
-export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" | "options" | "format" | "under">[], applicant: Applicant, employer: string, personal: (label: string) => boolean, postings: Pick<Job, "company" | "title" | "location" | "description">[] = [], history: string[] = []): Promise<Verdict[]> {
+export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" | "options" | "format" | "under">[], applicant: Applicant, employer: string, personal: (f: Pick<FormField, "label" | "under">) => boolean, postings: Pick<Job, "company" | "title" | "location" | "description">[] = [], history: string[] = []): Promise<Verdict[]> {
   if (!fields.length) return [];
   const said = [...statements(applicant), ...history];
   const numbered = said.map((s, i) => `S${i + 1}. ${s}`);
@@ -204,7 +204,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const cited = [...(r.basis ?? "").matchAll(/\bS(\d+)\b/g)].map((m) => said[Number(m[1]) - 1]);
     const quote = normalize(collapse(r.basis ?? ""));
     const quoted = !cited.length && quote.length >= 6 && ` ${normalize(background)} `.includes(` ${quote} `);
-    if (cited.some((s) => !s) || (!cited.length && !quoted) || ((personal(f.label) || (THEIRS.test(f.label) && !quoted)) && (quoted || (cited.every((s) => ASSUMED.includes(s) || NOT_SENT.test(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
+    if (cited.some((s) => !s) || (!cited.length && !quoted) || ((personal(f) || (THEIRS.test(f.label) && !quoted)) && (quoted || (cited.every((s) => ASSUMED.includes(s) || NOT_SENT.test(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
     if (provesNothing(f.label, cited, values[0]) || (quoted && NO.test(values[0]) && !lineBacksNo(f.label, quote))) return { verdict: "ask", reason: "your resume doesn't mention it, so only you can say" };
     const from = cited.length ? "bank" : "llm";
     const rulesOut = r.rulesOut ? { rulesOut: true } : {};

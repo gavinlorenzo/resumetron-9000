@@ -35,7 +35,7 @@ export function excludedWord(title: string, goal: Goal): string | undefined {
   title = title.replace(/\b(assistant|secretary) to (the |an? |our )?[^,(–—-]+/i, "assistant"); // whom they assist isn't their own rank
   title = title.replace(/\b\w+['’]s (?=(secretary|assistant|aide)\b)/i, ""); // "Principal's Secretary"
   const spelled = title.replace(/\bsr\b\.?/i, "Senior").replace(/\bjr\b\.?/i, "Junior");
-  return goal.titleExclude.find((t) => [title, spelled].some((x) => phraseIn(t, normalize(t) === "senior" ? x.replace(NOT_SENIOR, "") : x)));
+  return goal.titleExclude.map((t) => t.replace(/^sr\.?$/i, "senior").replace(/^jr\.?$/i, "junior")).find((t) => [title, spelled].some((x) => phraseIn(t, normalize(t) === "senior" ? x.replace(NOT_SENIOR, "") : x)));
 }
 
 export const isBlocked = (job: Pick<Job, "company">, goal: Pick<Goal, "blockedCompanies">) => goal.blockedCompanies.some((c) => namesEmployer(c, job.company));

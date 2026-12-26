@@ -51,6 +51,10 @@ export interface ResolveInputs {
 export const SENSITIVE =
   /authori[sz]|right to work|eligib|sponsor|visa|citizen|clearance|salary|compensation|pay (rate|range|expect)|desired pay|wage|hourly rate|rate of pay|(expected|desired|target) (hourly )?rate|per hour|convict|felon|criminal (history|record|offen)|background check|drug|gender|\bsex\b|\brace\b|ethnic|hispanic|latin|veteran|military|disabilit|orientation|lgbt|transgender|pronoun|\bage\b|birth|over 18|18 years|social security|\bssn\b|driver.?s licen|certify|attest|acknowledg|affirm|i understand|have read|read the|agree|consent|terms|privacy|arbitrat|\bai\b.*polic|polic.*\bai\b|artificial intelligence|non-?compete|relocat|in-?person|on-?site|hybrid|commut|travel|start date|earliest|when can you start|availab|notice period|how did you hear|\breferr|previously (worked|employed|applied)|ever (been )?(interviewed|worked|applied|employed)|interviewed (at|with)|related to|relatives?\b|employed (by|with)|in the past|former (employee|worker)|currently employ|worked (for|at) [^?]{0,40}(before|previously)/i;
 
+/** "Start date" of a job they have had stands on their resume. On its own it asks when they can start. */
+const pastJobDate = (f: Pick<FormField, "label" | "under">) =>
+  /\b(start|end|from|to) date\b/i.test(f.label) && /\b(current|present|previous|prior|past|former|last|(most )?recent|latest) (job|position|employ\w*|role)\b|\b(employment|work|job) (history|experience)\b/i.test(`${f.label} ${f.under ?? ""}`);
+
 const WORK_STATUS = /\b(citizen\w*|sponsor\w*|visa|right to work|work (status|permit|authori[sz]ation)|authori[sz]ed to work)\b/i;
 
 /**
@@ -528,7 +532,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else out.set(f, { field: f, status: "skip", reason: "optional" });
   }
 
-  const verdicts = await judge(inp.llm, open.map((f) => asked(f, pool)), inp.applicant, inp.job.company, (label) => SENSITIVE.test(label), [inp.job], [sentStatement(inp.job.company, inp.sentBefore ?? [])]);
+  const verdicts = await judge(inp.llm, open.map((f) => asked(f, pool)), inp.applicant, inp.job.company, (f) => SENSITIVE.test(f.label) && !pastJobDate(f), [inp.job], [sentStatement(inp.job.company, inp.sentBefore ?? [])]);
   for (const [i, v] of verdicts.entries()) {
     const f = open[i];
     if (v.verdict === "write" && f.required) toWrite.push(f);

@@ -37,7 +37,24 @@ const EEO = /regardless of|without regard to|equal (employment )?opportunity|pro
 const NEGATED = /\b(no|not|without|n't|never|nor|isn't|aren't|optional)\b/i;
 /** "A bachelor's degree is not required", "no degree needed". */
 const NOT_NEEDED = /\b(not|n['’]t|never)\b[^.,]{0,15}\b(required?|requirement|necessary|needed|need|mandatory)\b|\bno\b[^.,]{0,25}\b(degree|diploma|experience)\b[^.,]{0,15}\b(required|necessary|needed)\b/i;
-const SOFT = /\b(prefer(red|ably)?|nice to have|a plus|bonus|ideally|desired|desirable|helpful|advantage(ous)?|beneficial|a benefit|welcomed?|encouraged|an asset|valued|appreciated)\b/i;
+const SOFT = /\b(prefer(red|ably)?|nice to have|a plus|bonus|ideally|desired|desirable|helpful|(strong|big|huge|definite|major) plus|pluses|advantage(ous)?|beneficial|a benefit|welcomed?|encouraged|an asset|valued|appreciated)\b/i;
+
+/** A line that opens the next part of a posting: "Requirements", "What we offer:". */
+const NEXT_PART = /^(?![-•*·])[^.!?]{1,60}:$|^(?![-•*·])(key |minimum |basic |required |essential |core |your |the |our |job |position )*(requirements?|qualifications?|must.haves?|responsibilities|duties|skills|education|experience|benefits|perks|compensation|pay|salary|schedule|hours|location|what you|who you|what we|why |about |how to apply|additional)\b[^.!?]{0,40}$/i;
+/** The posting without its lists of what would only be nice to have, which say so once, in the title above them. */
+function withoutPreferred(text: string): string {
+  let preferred = false;
+  return text
+    .split("\n")
+    .filter((raw) => {
+      const line = raw.trim();
+      const title = line.length <= 60 && !/^[-•*·]|[.!?]$|\d/.test(line);
+      if (title && SOFT.test(line) && !/\b(minimum|required|requirements? (and|&))\b/i.test(line) && (/:$/.test(line) || /\b(qualifications?|requirements?|skills?|experience|education|nice to haves?|bonus( points)?|pluses)\b/i.test(line) || /^(highly |strongly )?(preferred|desired|desirable|nice to have|a plus|bonus)$/i.test(line))) preferred = true;
+      else if (NEXT_PART.test(line)) preferred = false;
+      return !preferred;
+    })
+    .join("\n");
+}
 
 /** First clause matching `re` that isn't negated (when `neg`) or EEO boilerplate. */
 function find(cls: string[], re: RegExp, opts: { neg?: boolean; soft?: boolean } = {}): string | null {
@@ -94,13 +111,14 @@ export const withLevels = (languages: string[], background: string): string[] =>
   });
 
 export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibility): GateResult {
-  const cls = clauses(job.description);
+  const cls = clauses(withoutPreferred(job.description));
+  const all = clauses(job.description);
   const hits: { hit: GateHit; conflict: boolean | null }[] = [];
 
-  const noSponsor = find(cls.filter((c) => !/\bsponsorships? (from|by|of)\b|\bsponsor (events?|teams?|programs?)\b/i.test(c)), NO_SPONSOR, { neg: false, soft: false });
+  const noSponsor = find(all.filter((c) => !/\bsponsorships? (from|by|of)\b|\bsponsor (events?|teams?|programs?)\b/i.test(c)), NO_SPONSOR, { neg: false, soft: false });
   if (noSponsor) hits.push({ hit: { gate: "sponsorship", quote: noSponsor, detail: "the employer won't sponsor a visa" }, conflict: el.needsSponsorship });
 
-  const citizen = find(cls.filter((c) => !OR_AUTHORIZED.test(c)), CITIZEN);
+  const citizen = find(all.filter((c) => !OR_AUTHORIZED.test(c)), CITIZEN);
   if (citizen) {
     const prOk = CITIZEN_OR_PR.test(citizen);
     hits.push({

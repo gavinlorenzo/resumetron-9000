@@ -695,6 +695,14 @@ test("an answer about ties to one employer is never saved for the others", async
   ledger.close();
 });
 
+test("what a posting lists as preferred never turns someone away, whatever the lines under that title say", () => {
+  const el = Eligibility.parse({ languages: ["English"], yearsExperience: 1 });
+  const quote = (description: string) => checkGates({ title: "Clerk", description }, el).reject?.quote;
+  for (const soft of ["Nice to have\n- Minimum 5 years of experience", "Highly Preferred\n- Fluent in Spanish", "Spanish language fluency is a strong plus."]) assert.equal(quote(soft), undefined, soft);
+  assert.match(quote("Preferred Qualifications:\n- Fluent in French\nRequirements\n- Fluent in Spanish")!, /Spanish/);
+  assert.match(quote("Minimum Qualifications & Preferred Skills\n- Fluent in Spanish")!, /Spanish/);
+});
+
 test("a language someone speaks a little doesn't meet a call for a bilingual person", async () => {
   const { withLevels } = await import("../src/gates.ts");
   const el = (...languages: string[]) => Eligibility.parse({ languages });
