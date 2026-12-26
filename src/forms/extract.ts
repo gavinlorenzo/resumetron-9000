@@ -29,13 +29,16 @@ export interface FormField {
   unclear?: boolean;
 }
 
+/** The label of a box the form gives no question for that can be read. */
+export const UNREAD = "Unlabeled question";
+
 /**
  * Reads the application form on the page into a list of labeled fields. Lists already in `known`
  * stay closed: opening an address box again can make it swap the address for its own suggestion.
  */
 export async function extractFields(page: Page, known: ReadonlySet<string> = new Set()): Promise<FormField[]> {
   const ownSite = hiringSystem(page.url()) === "employer site";
-  const fields: (FormField & { many?: boolean })[] = await page.evaluate((ownSite) => {
+  const fields: (FormField & { many?: boolean })[] = await page.evaluate(([ownSite, unread]) => {
     // Boxes above the window's top edge count as hidden, so a form that was scrolled down is read from its start.
     for (const e of [document.scrollingElement, ...document.querySelectorAll("*")]) if (e && e.scrollTop > 0) e.scrollTop = 0;
     // Continue from an earlier reading of the page: questions can appear while a form is filled in.
@@ -154,6 +157,26 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       }
       return nearbyText(el) || input.placeholder || input.name || "";
     };
+    /** The words around or just before a set of buttons, which are its question when no label says so. */
+    const asksNearby = (el: Element): string => {
+      const name = (el as HTMLInputElement).name;
+      const controls = (e: Element) => [...e.querySelectorAll<HTMLInputElement>("input:not([type=hidden]),select,textarea")];
+      const mine = (e: Element) => controls(e).every((x) => x === el || (name && x.name === name));
+      let set = el.closest("label") ?? el;
+      while (set.parentElement && set.parentElement !== document.body && mine(set.parentElement)) {
+        set = set.parentElement;
+        const clone = set.cloneNode(true) as Element;
+        for (const x of controls(clone)) (x.closest("label") ?? (x.id ? [...clone.querySelectorAll("label")].find((l) => l.htmlFor === x.id) : undefined))?.remove();
+        const t = textOf(clone);
+        if (/\w{2}/.test(t) && !controls(set).some((x) => x.value === t)) return t.slice(0, 300);
+      }
+      for (let p = set.previousSibling; p; p = p.previousSibling) {
+        if (p instanceof Element && (p.matches("input,select,textarea,label") || controls(p).length)) return "";
+        const t = p instanceof Element ? textOf(p) : (p.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (/\w{2}/.test(t)) return t.slice(0, 300);
+      }
+      return "";
+    };
     const groupLabel = (el: Element): string => {
       const titled = textOf(entryTitle(el));
       if (titled) return titled;
@@ -167,15 +190,22 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const group = el.closest("fieldset,[role=radiogroup],[role=group]");
       if (group) {
         const legend = group.querySelector("legend");
-        if (legend) return textOf(legend);
+        // Over several questions, a legend names the section and not the question.
+        const several = [...group.querySelectorAll<HTMLInputElement>("input[type=radio],select,textarea")].some((x) => x !== el && x.name !== (el as HTMLInputElement).name && x.type === (el as HTMLInputElement).type);
+        if (legend) return (several && asksNearby(el)) || textOf(legend);
         const by = group.getAttribute("aria-labelledby");
         if (by) return textOf(document.getElementById(by));
         const aria = group.getAttribute("aria-label");
         if (aria) return aria;
       }
       const c = el.closest(".application-question,[class*='question'],.field,.form-group");
-      if (c) return textOf(c.querySelector(".application-label,label,[class*='label']"));
-      return (el as HTMLInputElement).name;
+      const l = c?.querySelector(".application-label,label,[class*='label']");
+      const box = el as HTMLInputElement;
+      // A box on its own says what it is itself.
+      if (box.type === "checkbox" && (!box.name || document.getElementsByName(box.name).length === 1)) return c ? textOf(l ?? null) : box.name;
+      // The first label in the wrapper may be the first answer's own.
+      if (l && !l.contains(el) && !((l as HTMLLabelElement).control as HTMLInputElement | null)?.matches("[type=radio],[type=checkbox]")) return textOf(l);
+      return asksNearby(el) || (el as HTMLInputElement).name;
     };
     // An unlabeled box that sits alone in its wrapper ("[ ] I agree to the terms...") is labeled by the wrapper's text.
     const ownText = (el: HTMLInputElement) => {
@@ -374,7 +404,9 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const block = /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined;
       // "Start date year" is asked once about a school and once about a job, and one answer never fits both.
       const whose = block && /^(start|end|from|to)( date)? (month|year)\b/i.test(clean(raw)) ? (block === "education" ? "School: " : "Past job: ") : "";
-      out.push({ ...whoseIs, rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: block, ...(el.closest('[class*="value-container"]')?.matches('[class*="is-multi"]') && { many: true }) });
+      out.push({ ...whoseIs, rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: block, ...(el.closest('[class*="value-container"]')?.matches('[class*="is-multi"]') && { many: true }),
+        // "q_17" says nothing, unlike "first_name".
+        ...(kind !== "file" && raw === input.name && !/name|mail|phone|mobile|tel|address|street|city|state|zip|postal|country|linkedin|website|portfolio|github|cover|message|salary|company|school/i.test(raw) && { coded: input.name }) });
     }
     // "If yes, please explain" can stand under two questions, and each belongs to the one above it.
     const DETAIL = /^(if (yes|so|no|not|other|applicable)\b|(please )?(explain|specify|describe|elaborate|provide details)\b)/i;
@@ -393,6 +425,13 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       a.required ||= b.required;
       if (b.ticked) (a.ticked ??= []).push(...b.ticked);
       out.splice(i, 1);
+    }
+    // A code name or one of the answers is no question. Nothing is answered on the strength of it.
+    for (const f of out) {
+      const answers = f.kind === "radio" || (f.kind === "checkbox" && f.options.length > 1);
+      const code = answers ? document.querySelector<HTMLInputElement>(`[data-rt-id="${f.rtId}"]`)?.name : f.coded;
+      if ((code && f.label === clean(code) && !/\s/.test(f.label)) || (answers && /^(yes|no|true|false)$/i.test(f.label))) f.label = unread;
+      delete f.coded;
     }
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {
@@ -417,7 +456,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       }
     }
     return out;
-  }, ownSite);
+  }, [ownSite, UNREAD] as const);
 
   // Custom dropdowns only reveal their options when opened.
   for (const f of fields.filter((x) => x.kind === "combobox" && !known.has(x.rtId))) {

@@ -152,6 +152,12 @@ const companyNotes = (goal: Goal, job: Job) =>
     .map((c) => c.notes!)
     .join("\n");
 
+const EDITS_SHAPE = `{"edits": [{"old": "<exact text from the letter>", "new": "<replacement>", "why": ""}]}`;
+const applyEdits = (paragraphs: string[], edits: z.infer<typeof Review>["edits"]) =>
+  paragraphs.map((p) => edits.reduce((acc, e) => (e.old.trim() && acc.includes(e.old) ? acc.replace(e.old, () => e.new) : acc), p).replace(/ {2,}/g, " ").trim()).filter(Boolean);
+
+const MEND_SYSTEM = `Some sentences were just taken out of this cover letter because the applicant can't back them up. Read what is left the way the hiring manager will. Where it now points at something that isn't there ("that experience", "the memo" before any memo was mentioned), or two sentences no longer follow, give the smallest edit that makes it read whole: reword the sentence, or replace it with nothing. Use only what the rest of the letter already says, and add no fact, number or claim. If it reads well as it is, return no edits.`;
+
 /**
  * Writes a cover letter for one posting. A letter that isn't specific to the job gets one
  * revision with concrete feedback; then any sentence citing unverifiable facts is removed.
@@ -235,11 +241,11 @@ export async function writeCoverLetter(
           ],
         },
         Review,
-        `{"edits": [{"old": "<exact text from the letter>", "new": "<replacement>", "why": ""}]}`,
+        EDITS_SHAPE,
       );
       const edited = {
         ...letter,
-        paragraphs: letter.paragraphs.map((p) => review.edits.reduce((acc, e) => (e.old.trim() && acc.includes(e.old) ? acc.replace(e.old, e.new) : acc), p)).filter((p) => p.trim()),
+        paragraphs: applyEdits(letter.paragraphs, review.edits),
       };
       const after = await assess(edited);
       if (review.edits.length && !after.invented.length && after.problems.length <= check.problems.length && unsupported(edited) <= unsupported(letter)) {
@@ -251,7 +257,7 @@ export async function writeCoverLetter(
 
   const removed: string[] = [];
   const cut = new Set<Claim>();
-  const paragraphs = letter.paragraphs
+  let paragraphs = letter.paragraphs
     .map((p) => {
       let out = p;
       for (const bad of checkProse(p, grounds, job.description)) {
@@ -264,9 +270,17 @@ export async function writeCoverLetter(
         out = out.replace(c.sentence, "").trim();
         cut.add(c);
       }
-      return out;
+      return out.replace(/ {2,}/g, " ");
     })
     .filter(Boolean);
+  if (removed.length) {
+    try {
+      const { edits } = await completeJson(llm, { purpose: "cover", maxTokens: 2000, system: MEND_SYSTEM, messages: [{ role: "user", content: `<letter>\n${paragraphs.join("\n\n")}\n</letter>` }] }, Review, EDITS_SHAPE);
+      const mended = applyEdits(paragraphs, edits);
+      const sound = mended.length >= 3 && !mended.some((p) => checkProse(p, grounds, job.description).length) && !(await inventedIn(llm, new Map([["letter", mended.join("\n\n")]]), theirs)).get("letter")?.length;
+      if (edits.length && sound) paragraphs = mended;
+    } catch {} // the letter is true either way
+  }
   // What was cut may have been the sentence that names the job.
   const opens = /\bI(['’]m| am| would like| want|['’]d like) (applying|writing|to apply)\b/i.test(paragraphs.join(" "));
   if (removed.length && paragraphs.length > 1 && !opens && !normalize(paragraphs.join(" ")).includes(normalize(job.title))) {

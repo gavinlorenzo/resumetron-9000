@@ -196,7 +196,19 @@ const yesOrNo = (v: unknown) => (typeof v === "string" && /^(yes|no)$/i.test(v.t
 /** "Chase, Walmart" is two entries. A place keeps its state: "Chicago, IL; Peoria, IL". */
 const split = (v: unknown, at: RegExp) => (typeof v === "string" ? v.split(at).map((s) => s.trim()).filter(Boolean) : v);
 const listOf = (v: unknown) => split(v, /[,;\n]/);
+/** "Chicago, Illinois, USA" and "The Loop, Chicago, IL" are both Chicago. */
+const cityOf = (v: unknown) => {
+  if (typeof v !== "string") return v;
+  const parts = v.split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length > 1 && COUNTRY.test(parts.at(-1)!)) parts.pop();
+  return parts.length === 3 && STATE_NAMES.has((fullState(parts[2]) ?? "").toLowerCase()) ? parts.slice(1).join(", ") : parts.join(", ");
+};
+const COUNTRY = /^(usa?|u\.s\.(a\.)?|united states( of america)?)$/i;
 const placesOf = (v: unknown) => {
+  const places = splitPlaces(v);
+  return Array.isArray(places) ? places.map(cityOf) : places;
+};
+const splitPlaces = (v: unknown) => {
   if (Array.isArray(v)) {
     // [Springfield, Chicago, IL] without quotes is read as three places.
     return v.reduce<unknown[]>((all, one) => (typeof one === "string" && /^[A-Z]{2}$/.test(one.trim()) && fullState(one.trim()) !== one.trim() && typeof all.at(-1) === "string" && !/,|^[A-Z]{2}$/.test(all.at(-1) as string) ? [...all.slice(0, -1), `${all.at(-1)}, ${one.trim()}`] : [...all, one]), []);
@@ -206,7 +218,7 @@ const placesOf = (v: unknown) => {
     group.split(",").map((t) => t.trim()).filter(Boolean).reduce<string[]>((all, t) => {
       const last = all.at(-1);
       const state = STATE_NAMES.has((fullState(t) ?? "").toLowerCase());
-      return last && state && !last.includes(",") ? [...all.slice(0, -1), `${last}, ${t}`] : [...all, t];
+      return last?.includes(",") && COUNTRY.test(t) ? all : last && state && !last.includes(",") ? [...all.slice(0, -1), `${last}, ${t}`] : [...all, t];
     }, []),
   );
 };

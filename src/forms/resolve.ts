@@ -9,7 +9,7 @@ import type { Job, Pool } from "../schema.ts";
 import { coverRequested } from "../posting.ts";
 import { STATES, fullState, statesIn } from "../places.ts";
 import { escapeRegex, normalize } from "../util.ts";
-import { type FormField, SIGNS } from "./extract.ts";
+import { type FormField, SIGNS, UNREAD } from "./extract.ts";
 import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutThisJob, sentStatement } from "./judge.ts";
 
 /** bank: something you said settles it. identity: your contact details, jobs and schools. llm: written or read from your background. saved: your answer to this one form. */
@@ -462,7 +462,7 @@ export const HISTORY_DATE = /^((school|past job): )?(start|end|from|to)( date)? 
 /** The same with nothing to say whose date it is, so an answer to it holds for that one form. */
 export const bareDate = (label: string) => (HISTORY_DATE.test(label.trim()) && !label.includes(":")) || (ONE_PLACE.test(label) && !/referenc/i.test(label));
 /** A label that says where on this one form a box stands: the second job, or under some line. */
-const ONE_PLACE = /^(asked again|under "|after ")|\(\d+\)(:|$)|^(employer|employment|company|job|position)\b[^:]*:|^[^:]*\b(history|previous|prior|past|former|last|most recent|landlord)\b[^:]*:/i;
+const ONE_PLACE = /^(unlabeled question|asked again|under "|after ")|\(\d+\)(:|$)|^(employer|employment|company|job|position)\b[^:]*:|^[^:]*\b(history|previous|prior|past|former|last|most recent|landlord)\b[^:]*:/i;
 
 /** Why a job is dropped when an honest answer would turn the application down. */
 export const ruledOutReason = (label: string, answer: string | string[]) => `the form asks "${label.slice(0, 160)}" and your answer is "${answer}"`;
@@ -595,6 +595,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     const isResume = /resume|\bcv\b|curriculum/i.test(label) || (f.required && !another && /attach|upload|^$/i.test(label));
     return isResume ? { field: f, status: "fill", value: inp.resumePath, source: "file" } : missing(f, "only you can provide this file");
   }
+  if (label.includes(UNREAD)) return missing(f, "the form doesn't say in a readable way what it asks; open it to see");
   if (AI_CHECK.test(label)) return { field: f, status: "needs_human", reason: "this looks like a check for AI-written applications; answer it yourself" };
   const own = bank.answers.find((a) => a.match === exactMatch(label));
   if (!own && /^(previous|prior|former|past|old)\b.{0,20}\baddress\b/i.test(label)) return missing(f, "only you know where you lived before");

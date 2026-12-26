@@ -498,6 +498,23 @@ test("a box under someone else's heading is never filled with the applicant's ow
   await page.close();
 });
 
+test("a question in plain text is read, and one that can't be read is never answered", async () => {
+  const page = await browser.newPage();
+  const yesNo = (name: string) => `<span>${["Yes", "No"].map((v) => `<span><label><input type="radio" name="${name}" value="${v}"><span>${v}</span></label></span>`).join("")}</span>`;
+  const start = '<label>Name <input name="n"></label>';
+  const labels = async (html: string) => {
+    await page.setContent(`<form>${start}${html}</form>`);
+    return (await extractFields(page)).slice(1);
+  };
+  assert.deepEqual((await labels(`<h3>Eligibility</h3><p>Are you under 18?</p>${yesNo("age-18")}<h3>Screening</h3><p>Do you object to a check?<br>${yesNo("check")}</p>`)).map((f) => f.label), ["Are you under 18?", "Do you object to a check?"]);
+  assert.deepEqual((await labels(`<fieldset><legend>Eligibility</legend><p>Are you under 18?</p>${yesNo("a")}<p>Can you lift 50 pounds?</p>${yesNo("b")}</fieldset>`)).map((f) => f.label), ["Are you under 18?", "Can you lift 50 pounds?"]);
+  const unread = await labels(`<div class="field">${yesNo("over-18")}</div><div><input name="q_17" required></div>`);
+  assert.deepEqual(unread.map((f) => f.label), ["Unlabeled question", "Unlabeled question"]);
+  const answers = await resolveFields(unread.map((f) => ({ ...f, required: true })), formInputs(examplePool(), [{ match: "18|question", answer: "Yes" }]));
+  assert.deepEqual(answers.map((r) => r.status), ["needs_human", "needs_human"]);
+  await page.close();
+});
+
 test("an answer reaches the form whole or not at all", async () => {
   const { matchOption, settle } = await import("../src/forms/resolve.ts");
   const years = ["Less than 1 year", "1-2 years", "3-5 years", "5+ years"];
