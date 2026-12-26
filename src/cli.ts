@@ -381,6 +381,8 @@ program
     } finally {
       ended = true;
       release();
+      // A connection left open by a site keeps Node running, and the schedule starts nothing while the last run is still there.
+      setTimeout(() => process.exit(), 10_000).unref();
     }
   });
 
