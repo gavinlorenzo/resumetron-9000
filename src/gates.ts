@@ -1,4 +1,5 @@
 import type { Eligibility, Job } from "./schema.ts";
+import { escapeRegex } from "./util.ts";
 
 // Hard requirements read from the posting by code, not left to the model's judgment:
 // sponsorship, citizenship, clearance, years of experience, degree, and language.
@@ -84,6 +85,14 @@ const LANG_REQ = new RegExp(
 );
 
 /** Reads a posting's hard requirements against what the seeker said about themselves. */
+const WEAK = /\b(conversational|basic|beginner|elementary|limited|some|learning)\b/i;
+/** The languages someone works in, each with the level their background gives it: "Spanish" -> "Spanish (conversational)". */
+export const withLevels = (languages: string[], background: string): string[] =>
+  languages.map((l) => {
+    const near = WEAK.test(l) ? undefined : background.match(new RegExp(`\\b${escapeRegex(l)}\\b[^,;.\\n]{0,15}?${WEAK.source}|${WEAK.source} ${escapeRegex(l)}\\b`, "i"))?.[0].match(WEAK)?.[0];
+    return near ? `${l} (${near.toLowerCase()})` : l;
+  });
+
 export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibility): GateResult {
   const cls = clauses(job.description);
   const hits: { hit: GateHit; conflict: boolean | null }[] = [];
@@ -147,7 +156,10 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
   if (lang) {
     const named = LANGUAGES.filter((l) => new RegExp(`\\b${l}\\b`, "i").test(lang));
     const known = el.languages.map((l) => l.toLowerCase());
-    const conflict = !named.length ? null : known.length ? !named.some((l) => known.some((k) => k.includes(l) || l.includes(k))) : null;
+    // "Must be bilingual" isn't met by a language they call conversational.
+    const spoken = known.filter((k) => named.some((l) => k.includes(l)));
+    const tooLittle = spoken.length > 0 && spoken.every((k) => WEAK.test(k)) && /\b(bilingual|fluen\w*|native|proficien\w*|professional)\b/i.test(lang);
+    const conflict = !named.length ? null : tooLittle ? true : known.length ? !named.some((l) => known.some((k) => k.includes(l) || l.includes(k))) : null;
     hits.push({ hit: { gate: "language", quote: lang, detail: `requires ${named.join(" or ") || "another language"}` }, conflict });
   }
 

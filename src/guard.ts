@@ -261,7 +261,9 @@ const ADDRESSES_THEM = /\b(you|your|yours|the (role|position|posting|team|job)|t
  */
 export function checkProse(text: string, allowed: string, posting = ""): { sentence: string; problem: string }[] {
   const bad: { sentence: string; problem: string }[] = [];
-  const own = quantities(allowed);
+  // "2022 - 2024" also says two years.
+  const spans = [...allowed.matchAll(/\b(20\d\d|19\d\d)\s*(?:-|–|to)\s*(?:[a-z]{3,9}\.? )?(20\d\d|19\d\d)\b/gi)].map((m) => Number(m[2]) - Number(m[1])).filter((n) => n > 0);
+  const own = [...quantities(allowed), ...spans.map((value) => ({ kind: "num" as const, value, raw: String(value) }))];
   const postSentences = sentencesOf(posting).map((s) => ({ q: quantities(s), stems: contentStems(s) }));
   const ownCorpus = corpusOf(allowed);
   for (const sentence of sentencesOf(text)) {

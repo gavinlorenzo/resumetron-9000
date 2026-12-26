@@ -10,7 +10,7 @@ import { sendDigest } from "./digest.ts";
 import { fullState } from "./places.ts";
 import { isPaylocityUrl } from "./forms/paylocity.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
-import { checkGates } from "./gates.ts";
+import { checkGates, withLevels } from "./gates.ts";
 import { ASKED_FOR, companyKey, type JobRow, type Ledger, screenOf } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
@@ -244,6 +244,7 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
       if (row.screened_at) continue;
       ledger.setStatus(row.id, "matched", { fit: placeInLine(scoreOf(row, job), job) });
     }
+    const languages = withLevels(goal.eligibility.languages, docToText(ctx.pool));
     for (const row of ledger.byStatus("discovered")) {
       const job = ledger.job(row);
       const ex = exclusions.find((e) => matchesExclusion(e, job));
@@ -251,7 +252,7 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
       let why = ex ? `excluded (${ex.kind}: ${ex.pattern})` : hardFilter(job, goal, cfg, home);
       if (!why) {
         // Requirements and warning signs that code can read for itself, each with the sentence it came from.
-        const gates = checkGates(job, goal.eligibility);
+        const gates = checkGates(job, { ...goal.eligibility, languages });
         const signals = postingSignals(job, row.reposts ?? 0);
         if (gates.reject) why = `gate: ${gates.reject.detail} ("${gates.reject.quote}")`;
         else if (signals.severe.length) why = `scam signal: ${signals.severe[0]}`;

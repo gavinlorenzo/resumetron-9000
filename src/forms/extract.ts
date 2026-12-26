@@ -147,7 +147,11 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       // In a table, the head of the column asks and the row says which job or person.
       const cell = el.closest<HTMLTableCellElement>("td");
       const head = textOf(cell?.closest("table")?.querySelector("tr")?.children[cell.cellIndex] ?? null);
-      if (cell && head && !cell.closest("tr")!.querySelector("th[scope=col]")) return head;
+      if (cell && head && !cell.closest("tr")!.querySelector("th[scope=col]")) {
+        // A row called "High school" or "College" says which one.
+        const row = textOf(cell.closest("tr")!.children[0]);
+        return cell.cellIndex > 0 && row !== head && /[a-z]{3}/i.test(row) && row.length <= 60 && !cell.closest("tr")!.children[0].querySelector("input,select,textarea") ? `${row}: ${head}` : head;
+      }
       const left = cell?.previousElementSibling;
       if (left && !left.querySelector("input,select,textarea") && /\w{2}/.test(textOf(left))) return textOf(left);
       if (/^(your |full |first |last |family |given )?(name|e-?mail|phone|city|state|zip)\b/i.test(input.placeholder ?? "")) return input.placeholder;
@@ -420,7 +424,9 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     const labels = out.map((f) => f.label);
     for (const [i, f] of out.entries()) {
       const above = labels.slice(0, i).filter((l) => !DETAIL.test(l)).pop();
-      if (above && DETAIL.test(f.label) && labels.indexOf(f.label) !== labels.lastIndexOf(f.label)) f.label = `${above} ${f.label}`;
+      // "Please describe your experience with Excel" is a question of its own, unless the form asks it twice.
+      const bare = /^if\b/i.test(f.label) || f.label.split(" ").length <= 4;
+      if (above && DETAIL.test(f.label) && (bare || labels.indexOf(f.label) !== labels.lastIndexOf(f.label))) f.label = `${above.slice(0, 250)} ${f.label}`;
     }
     // Boxes with a name each ("Monday", "Tuesday") under one question are one choice of several. Boxes to agree to stay apart.
     for (let i = out.length - 1; i > 0; i--) {

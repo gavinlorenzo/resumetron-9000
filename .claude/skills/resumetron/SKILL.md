@@ -54,7 +54,7 @@ remoteOk: true
 minSalary: 45000            # yearly, or null
 dealbreakers: [unpaid, full-time]
 blockedCompanies: []        # employers to avoid, by name; a change also drops applications not sent yet
-eligibility: { needsSponsorship: false, usCitizen: true, clearance: null, yearsExperience: 1, degree: bachelor, languages: [Spanish] }   # degree: the highest they have finished; none for a student working toward their first
+eligibility: { needsSponsorship: false, usCitizen: true, clearance: null, yearsExperience: 1, degree: bachelor, languages: [Spanish (conversational)] }   # degree: the highest they have finished; none for a student working toward their first. Give each language its level unless they are fluent
 notes: "Why this plan."
 tracks:                     # one to four bets on where interviews will come from
   - name: Legislative staff

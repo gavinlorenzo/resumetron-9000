@@ -120,7 +120,7 @@ test("goal.yaml understands the ways people write a setting", async () => {
   assert.deepEqual(GoalFile.parse({ locations: "Springfield, Illinois, Chicago, Illinois" }).locations, ["Springfield, Illinois", "Chicago, Illinois"]);
   assert.deepEqual(GoalFile.parse({ locations: ["Springfield", "Chicago", "IL"] }).locations, ["Springfield", "Chicago, IL"]);
   assert.deepEqual(GoalFile.parse({ locations: ["Chicago, IL", "WI"] }).locations, ["Chicago, IL", "WI"]);
-  assert.equal(GoalFile.parse({ eligibility: { degree: "Master's in progress" } }).eligibility.degree, "bachelor");
+  assert.equal(GoalFile.parse({ eligibility: { degree: "Master's in progress" } }).eligibility.degree, null, "their schools say what they finished before");
   assert.equal(GoalFile.parse({ minSalary: "$22/hr" }).minSalary, 45760);
   assert.equal(GoalFile.parse({ eligibility: { degree: "Bachelor's, expected 2027" } }).eligibility.degree, "none");
   assert.deepEqual(GoalFile.parse({ locations: "Springfield, Illinois" }).locations, ["Springfield, Illinois"]);
@@ -134,9 +134,9 @@ test("a degree counts as finished only when that is plainly what was written", a
   };
   for (const [said, held] of [
     ["Bachelor of Science in Cybersecurity", "bachelor"], ["B.S.", "bachelor"], ["Bachelor's 2019", "bachelor"], ["Ph.D.", "doctorate"],
-    ["Bachelor's (not finished)", "none"], ["bachelor, incomplete", "none"], ["master's student", "bachelor"], ["PhD candidate", "master"], ["some college", "none"],
+    ["Bachelor's (not finished)", "none"], ["bachelor, incomplete", "none"], ["master's student", null], ["PhD candidate", null], ["some college", "none"],
     ["Bachelor's, almost", "refused"], ["two years of college", "refused"],
-  ]) assert.equal(read(said), held, said);
+  ]) assert.equal(read(said!), held, said!);
 });
 
 test("a town named like a state is a town", () => {

@@ -2,7 +2,7 @@ import type { Page } from "playwright";
 import { z } from "zod";
 import { type Llm, completeJson } from "../llm/index.ts";
 import { type Applicant, statements } from "./judge.ts";
-import { type Resolution, exactMatch } from "./resolve.ts";
+import type { Resolution } from "./resolve.ts";
 
 // Most answers are placed by code, going by a box's label. This reads the filled-in page as a person would, with
 // every heading and line around each box, so an answer in the wrong place is caught before anything is sent.
@@ -45,10 +45,9 @@ export async function secondLook(llm: Llm, page: Page, all: Resolution[], applic
   });
 }
 
-/** Answers that are plainly wrong where they stand, with the reason. What the person answered to this very question isn't questioned. */
+/** Answers that are plainly wrong where they stand, with the reason. What the person answered on this very form isn't questioned. */
 export async function proofread(llm: Llm, page: Page, answered: Resolution[], applicant: Applicant): Promise<{ answer: Filled; why: string }[]> {
-  const theirWords = new Set(applicant.bank.answers.map((a) => a.match));
-  const filled = answered.filter((r): r is Filled => r.status === "fill" && r.source !== "saved" && r.field.kind !== "file" && r.source !== "cover" && !theirWords.has(exactMatch(r.field.label)));
+  const filled = answered.filter((r): r is Filled => r.status === "fill" && r.source !== "saved" && r.field.kind !== "file" && r.source !== "cover");
   if (!filled.length) return [];
   const { wrong } = await completeJson(
     llm,

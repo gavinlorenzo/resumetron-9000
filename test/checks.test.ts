@@ -676,7 +676,7 @@ test("an answer about ties to one employer is never saved for the others", async
   dirs.push(root);
   const ws = workspaceAt(root);
   const ledger = new Ledger(":memory:");
-  const own = ["Are you a former employee?", "Have you applied before?", "Are you related to a current employee?", "Are you eligible for rehire?", "Have you ever been terminated by this organization?", "Have you worked at one of our locations before?"];
+  const own = ["Are you a former employee?", "Have you applied before?", "Are you related to a current employee?", "Are you eligible for rehire?", "Have you ever been terminated by this organization?", "Have you worked at one of our locations before?", "If yes, please explain", "Please specify", "Comments", "Years"];
   const general = ["Are you currently employed?", "Do you have a driver's license?"];
   for (const id of ["acme", "bolt"]) {
     ledger.addJobs([{ id, source: "x", company: id, title: "Clerk", location: "", url: `https://x.example/${id}`, applyUrl: `https://x.example/${id}`, description: "", remote: true, autoApplicable: true } as any], "q:1");
@@ -693,6 +693,15 @@ test("an answer about ties to one employer is never saved for the others", async
   assert.equal(loadAnswers(ws).answers.length, 0);
   assert.equal(readFields(join(root, "bolt"))!.fields[0].status, "needs_human");
   ledger.close();
+});
+
+test("a language someone speaks a little doesn't meet a call for a bilingual person", async () => {
+  const { withLevels } = await import("../src/gates.ts");
+  const el = (...languages: string[]) => Eligibility.parse({ languages });
+  const post = { title: "Help Coordinator", description: "Must be bilingual in written and verbal English and Spanish." };
+  assert.deepEqual(withLevels(["Spanish", "French"], "Languages: Spanish (conversational), French"), ["Spanish (conversational)", "French"]);
+  assert.equal(checkGates(post, el("Spanish (conversational)")).reject?.gate, "language");
+  assert.equal(checkGates(post, el("Spanish")).reject, null);
 });
 
 test("what longer forms ask is named until an answer covers it, in any words", async () => {

@@ -189,6 +189,9 @@ export type Goal = z.infer<typeof Goal>;
 const plainNumber = (v: unknown): unknown => {
   if (typeof v === "string" && /^(none|no|any|no (minimum|limit))$/i.test(v.trim())) return null;
   if (typeof v === "string" && /^(around|about|roughly|approximately|at least|~)\s*/i.test(v.trim())) return plainNumber(v.trim().replace(/^(around|about|roughly|approximately|at least|~)\s*/i, ""));
+  if (typeof v === "string" && /^(minimum|min\.?)\s|\s*(usd|dollars)$/i.test(v.trim())) return plainNumber(v.trim().replace(/^(minimum|min\.?)\s+/i, "").replace(/\s*(usd|dollars)$/i, ""));
+  const weekly = typeof v === "string" && v.trim().match(/^\$?\s*([\d,]+(?:\.\d+)?)\+?\s*(?:(?:\/|an?|per)\s*(?:wk|week)|weekly)$/i);
+  if (weekly) return Math.round(Number(weekly[1].replace(/,/g, "")) * 52);
   // "$18-22/hr" is taken at its lower end.
   const byTheHour = typeof v === "string" && v.trim().match(/^\$?\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*\$?\s*\d+(?:\.\d+)?\s*((?:\/|an?|per)\s*(?:hr|hour)|hourly)$/i);
   if (byTheHour) return plainNumber(`${byTheHour[1]} ${byTheHour[2]}`);
@@ -216,13 +219,14 @@ const DEGREES: [string, RegExp][] = [
  * ("not finished", "student") may mean it isn't finished, so it is only taken when it plainly says so,
  * and otherwise handed back to be refused.
  */
-const degreeHeld = (said: string): string => {
+const degreeHeld = (said: string): string | null => {
   const text = said.trim().toLowerCase().replace(/’/g, "'");
   if (/^(none|no degree|high school.*|ged|hs|some college.*)$/.test(text)) return "none";
   const at = DEGREES.findIndex(([, re]) => re.test(text));
   if (at < 0) return text;
   const rest = text.replace(DEGREES[at][1], "").replace(/^\.?\s*(degree)?\s*((of|in) [a-z&' ]+)?/, (m) => (UNFINISHED.test(m) ? m : "")).trim();
-  if (UNFINISHED.test(rest)) return at ? DEGREES[at - 1][0].replace("associate", "none") : "none";
+  // Someone working toward a master's or a doctorate may hold a bachelor's or more. Their schools say which, so nothing is assumed.
+  if (UNFINISHED.test(rest)) return at < 2 ? "none" : null;
   return rest === "" || /^\(?(finished|completed|earned|done)?[, ]*((19|20)\d\d)?\)?$/.test(rest) && !(Number(rest.match(/\d{4}/)?.[0]) > new Date().getFullYear()) ? DEGREES[at][0] : text;
 };
 /** Words beside a degree that say it isn't finished. */

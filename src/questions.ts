@@ -12,7 +12,7 @@ import { type Workspace, loadAnswers, loadPool, writeYaml } from "./workspace.ts
 
 /** What long forms ask on their later steps and these answers don't settle yet, so it can be asked before a form stops on it. */
 export function askAhead({ pool, bank }: Pick<Applicant, "pool" | "bank">): string[] {
-  const said = bank.answers.map((a) => a.match).join("\n");
+  const said = bank.answers.map((a) => `${a.match}: ${a.answer.replace(/\n/g, " ")}`).join("\n");
   const employers = pool.sections.flatMap((s) => (listsJobs(s) && s.type === "experience" ? s.entries.map((e) => escapeRegex(e.org)) : []));
   const place = ["employer", "job", "work", "company", "workplace", ...employers].join("|");
   const usual: [string, RegExp][] = [
@@ -68,7 +68,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
   if (settle({ rtId: "", label: q.label, kind: q.kind, required: true, options: q.options }, answer, "saved").status !== "fill" || (q.kind === "combobox" && notOffered(q, answer))) {
     throw new Error(`"${answer}" isn't one of the form's choices for "${q.label}": ${q.options.join(" / ")}`);
   }
-  if (!onlyJob && (theirsAlone(q.label) || aboutThisJob(q.label) || bareDate(q.label))) {
+  if (!onlyJob && (theirsAlone(q.label) || aboutThisJob(q.label) || bareDate(q.label) || saysTooLittle(q.label))) {
     for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
     return;
   }
@@ -77,6 +77,8 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
     const match = exactMatch(q.label);
     bank.answers = [...bank.answers.filter((a) => a.match !== match), { match, answer, ...(ABOUT_A_JOB.test(q.label) ? { latestJob: jobName(loadPool(ws)) } : {}) }];
     writeYaml(ws.answers, bank);
+    // On these forms it is their answer to the question itself, which the last reading doesn't question.
+    for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
     return;
   }
   const row = ledger.must(onlyJob);
@@ -108,7 +110,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
   const judged = new Map<string, Resolved>(); // read against one employer's form and posting
   const at = (row: JobRow, f: Pick<FieldRecord, "label" | "options">) => `${row.id}|${keyOf(f)}`;
   for (const { file } of waiting) {
-    for (const f of file.fields.filter((f) => isOpen(f) && !theirsAlone(f.label) && !aboutThisJob(f.label) && !bareDate(f.label))) {
+    for (const f of file.fields.filter((f) => isOpen(f) && !theirsAlone(f.label) && !aboutThisJob(f.label) && !bareDate(f.label) && !saysTooLittle(f.label))) {
       const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
       const field = { rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [] };
       const r = own && settle(field, own.answer, "bank", "your answer to this question");
@@ -162,5 +164,7 @@ const ABOUT_EMPLOYER = /\b(work(ed|ing)?|employ(ed|ee|ment)|appl(y|ied)|intervie
 /** A history or a tie with an employer. Asked without saying whose, it means the one asking, so its answer is never used for another. */
 const TIES = /\b(former|current|previous(ly)?|past|prior|ever|before|already)\b.*\b(employees?|employed by|contractors?|interns?|interned|interviewed|appl(y|ied)|application)\b|\b(employee|employed by|interned|interviewed|appl(y|ied))\b.*\b(before|previously|ever|already|in the past|past)\b|\bre-?hire\b|\b(terminated|dismissed|discharged|fired|let go|asked to (leave|resign))\b|\brelat(ed|ives?)\b|\breferred\b|\bworked (for|at|in) (one of|any of|a|an|this|these|the)\b.*\b(location|store|branch|office|site|subsidiar\w*|affiliate|compan(y|ies)|organi[sz]ation)/i;
 const theirsAlone = (label: string) => ABOUT_EMPLOYER.test(label) || TIES.test(label);
+/** "If yes, when?", "Comments", "Years": these mean something else on every form, so an answer stays with the form that asked. */
+const saysTooLittle = (label: string) => /^if\b/i.test(label.trim()) || (label.trim().split(/\s+/).length <= 3 && !/\b(you|your)\b|name|county|\bpay\b|salary|pronoun|gender|school|degree|gpa|language|phone|address|city|state|zip|country|birth|linked ?in|website|github|portfolio|skill|certif|licen|citizen|veteran|race|ethnic|disab|start date|sms|text messag/i.test(label));
 /** One entry in the queue: a question asked by several employers, or one that is about this employer or this job. */
-const questionOf = (f: FieldRecord, row: JobRow) => (aboutThisJob(f.label) ? `${row.id}|` : theirsAlone(f.label) ? `${row.company}|` : "") + keyOf(f);
+const questionOf = (f: FieldRecord, row: JobRow) => (aboutThisJob(f.label) || saysTooLittle(f.label) ? `${row.id}|` : theirsAlone(f.label) ? `${row.company}|` : "") + keyOf(f);
