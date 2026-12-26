@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { hiringSystem } from "../lookup.ts";
-import { asksForContact } from "./resolve.ts";
+import { asksForContact, fillsFromResume } from "./resolve.ts";
 
 export type FieldKind =
   | "text" | "email" | "tel" | "url" | "number" | "date" | "textarea"
@@ -185,8 +185,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       document.querySelector('[data-automation-id="applyFlowPage"]') ?? forms.sort((a, b) => score(b) - score(a))[0] ?? document.body;
 
     // Whose block a box is in. A bare "Phone" is the applicant's only while nothing above it is about someone or somewhere else.
-    const PERSON = /\b(contact at|references?|referees?|referred|referral|referrer|emergency|next of kin|supervisor|manager'?s?|spouse|partner|parent|guardian|dependents?|relatives?|relationship)\b/i;
-    const PAST = /^(your |list (your )?)?((employment|work|job|career|educational?|academic) (history|background|record|experience)|(previous|past|prior|former|current|recent|most recent|last) (employ\w*|jobs?|positions?|schools?)|(employer|employment|job|position|school) #?\d+|(education|college|university)$|education #?\d)/i;
+    const PERSON = /\b(contact at|references?|referees?|referred|referral|referrer|emergency|next of kin|supervisor|landlord|manager'?s?|spouse|partner|parent|guardian|dependents?|relatives?|relationship)\b/i;
+    const PAST = /^(address history|(your )?(previous|prior|past|former) (address\w*|residences?|landlords?)|residen\w+ history)|^(your |list (your )?)?((employment|work|job|career|educational?|academic) (history|background|record|experience)|(previous|past|prior|former|current|recent|most recent|last) (employ\w*|jobs?|positions?|schools?)|(employer|employment|job|position|school) #?\d+|(education|college|university)$|education #?\d)/i;
     const ASKS_APPLICANT = /\b(you|your)\b(?!.{0,30}\b(relationship|relat(ed|ive)|know))|linked ?in|github|portfolio|website|languages?|skills?|tools|software|salary|resume|cover letter/i;
     const HIGH_SCHOOL = /\b(high|secondary) (school|education)\b/i;
     const MINE = /^(your|personal|applicant|candidate|basic) (contact )?(info\w*|details?|data)\b|^(the )?(applicant|candidate)$|^(tell us )?about you(rself)?$|^your (profile|address|name)$|^(submit your|job) application$|^apply\b/i;
@@ -451,11 +451,11 @@ function nameBlocks(fields: (FormField & { block?: string; from?: "person" | "or
       else asked.add(kind);
     }
     last = kind;
-    return { f, block, whole, contact, own: Boolean(mine) && !set.again, mayRepeat, again: set.again, intro: set.intro };
+    return { f, block, from, whole, contact, own: Boolean(mine) && !set.again, mayRepeat, again: set.again, intro: set.intro };
   });
-  return numberRepeats(read.map(({ f, block, whole, contact, own, mayRepeat, again, intro }): FormField & { block?: string } => {
+  return numberRepeats(read.map(({ f, block, from, whole, contact, own, mayRepeat, again, intro }): FormField & { block?: string } => {
     if (block && !whole && SIGNS.test(block) && contact?.kind === "name") return f; // the government's disability form is signed with a name and a date
-    if (block) return contact || whole ? { ...f, label: `${block}: ${f.label}`, ...(contact && { history: true, unclear: true }) } : { ...f, block };
+    if (block) return contact || whole ? { ...f, label: `${block}: ${f.label}`, ...(contact && { history: true, unclear: true }) } : saysWhose(f, ownSite, from) ? { ...f, label: `${block}: ${f.label}`, history: true } : { ...f, block };
     if (own || !mayRepeat) return f;
     if (again && SIGNS.test(intro) && contact?.kind === "name") return f;
     if (again) return { ...f, label: `${intro ? `Asked again, under "${intro}"` : "Asked again"}: ${f.label}`, history: true, unclear: true };
@@ -464,6 +464,12 @@ function nameBlocks(fields: (FormField & { block?: string; from?: "person" | "or
     return intro && (another || ownSite) ? { ...f, label: `Under "${intro}": ${f.label}`, history: true, ...(another && { unclear: true }) } : f;
   }));
 }
+
+/** Boxes of a job, school or address entry, which mean something else with nothing around them: "Start date", "County". */
+const ENTRY = /^((start|end|from|to|starting|ending|hire|leaving)\b.*|dates?\b.*|(job )?title|position|role|department|supervisor.*|reason\b.*|duties|responsibilities|county|hours\b.*|salary|pay|wage|(final|ending|last) (salary|pay)|month|year|gpa)$/i;
+/** Whether a box needs its block in its label, so that an answer given there is never used for the same words elsewhere. */
+const saysWhose = (f: FormField, ownSite: boolean, from?: "person" | "org") =>
+  f.kind !== "checkbox" && f.kind !== "file" && !/[?]|\b(you|your)\b/i.test(f.label) && (ENTRY.test(f.label) || (ownSite && !from && f.label.split(" ").length <= 4 && !/desired|expected|cover letter|summary|resume|languages?|skills?|certific|linked ?in|website/i.test(f.label) && !fillsFromResume(f.label)));
 
 /** Gives boxes with the same label different ones, by block and by number, so an answer about one job or reference is never used for the next. */
 function numberRepeats(fields: (FormField & { block?: string })[]): FormField[] {

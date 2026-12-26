@@ -120,6 +120,8 @@ test("goal.yaml understands the ways people write a setting", async () => {
   assert.deepEqual(GoalFile.parse({ locations: "Springfield, Illinois, Chicago, Illinois" }).locations, ["Springfield, Illinois", "Chicago, Illinois"]);
   assert.deepEqual(GoalFile.parse({ locations: ["Springfield", "Chicago", "IL"] }).locations, ["Springfield", "Chicago, IL"]);
   assert.deepEqual(GoalFile.parse({ locations: ["Chicago, IL", "WI"] }).locations, ["Chicago, IL", "WI"]);
+  assert.equal(GoalFile.parse({ eligibility: { degree: "Master's in progress" } }).eligibility.degree, "bachelor");
+  assert.equal(GoalFile.parse({ minSalary: "$22/hr" }).minSalary, 45760);
   assert.equal(GoalFile.parse({ eligibility: { degree: "Bachelor's, expected 2027" } }).eligibility.degree, "none");
   assert.deepEqual(GoalFile.parse({ locations: "Springfield, Illinois" }).locations, ["Springfield, Illinois"]);
 });

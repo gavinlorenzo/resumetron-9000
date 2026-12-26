@@ -139,6 +139,9 @@ function fieldFor(label: string): ((p: Pool) => string | undefined) | undefined 
   return WHOLE.find(([re]) => re.test(name))?.[1];
 }
 
+/** "School" and "Company" under a title are filled from the latest entry of the resume, whatever the title says. */
+export const fillsFromResume = (label: string): boolean => BACKGROUND.some(([, value]) => value === fieldFor(label));
+
 /** Which contact detail a box wants, if it names one. `plain` when its label says nothing more ("Phone", not "Reference phone"). Whose it is depends on the block it stands in. */
 export function asksForContact(label: string): { kind: string; plain: boolean } | undefined {
   if (/linked ?in|github|portfolio|website|\blinks?\b|country (phone )?code|line 2|apartment|\b(apt|suite|unit)\b/i.test(label)) return undefined;
@@ -406,7 +409,7 @@ export const HISTORY_DATE = /^((school|past job): )?(start|end|from|to)( date)? 
 /** The same with nothing to say whose date it is, so an answer to it holds for that one form. */
 export const bareDate = (label: string) => (HISTORY_DATE.test(label.trim()) && !label.includes(":")) || (ONE_PLACE.test(label) && !/referenc/i.test(label));
 /** A label that says where on this one form a box stands: the second job, or under some line. */
-const ONE_PLACE = /^(asked again|under "|after ")|\(\d+\)(:|$)|^(employer|employment|company|job|position) #?\d+:/i;
+const ONE_PLACE = /^(asked again|under "|after ")|\(\d+\)(:|$)|^(employer|employment|company|job|position)\b[^:]*:|^[^:]*\b(history|previous|prior|past|former|last|most recent|landlord)\b[^:]*:/i;
 
 /** Why a job is dropped when an honest answer would turn the application down. */
 export const ruledOutReason = (label: string, answer: string | string[]) => `the form asks "${label.slice(0, 160)}" and your answer is "${answer}"`;

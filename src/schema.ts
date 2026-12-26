@@ -185,6 +185,8 @@ export type Goal = z.infer<typeof Goal>;
 
 /** goal.yaml as a person writes it, with the mistakes that would change the search without a word. */
 const plainNumber = (v: unknown) => {
+  const hourly = typeof v === "string" && v.trim().match(/^\$?\s*(\d+(?:\.\d+)?)\s*(?:\/|an?|per)\s*(?:hr|hour)$/i);
+  if (hourly) return Math.round(Number(hourly[1]) * 2080);
   const [, n, k] = (typeof v === "string" && v.trim().match(/^\$?\s*([\d,]+(?:\.\d+)?)\s*(k)?( ?(a|per|\/) ?(year|yr)| yearly| annually)?$/i)) || [];
   return n ? Number(n.replace(/,/g, "")) * (k ? 1000 : 1) : v;
 };
@@ -223,7 +225,7 @@ export const GoalFile = Goal.extend({
     const said = Object.fromEntries(Object.entries(e).map(([k, v]) => [k, yesOrNo(v)]));
     return {
       ...said,
-      ...(typeof said.degree === "string" && { degree: said.degree.trim().toLowerCase().replace(/^.*\b(expected|in progress|pursuing|studying|current\w*)\b.*$/, "none").replace(/^(associate|bachelor|master|doctor)(s|\b).*$/, "$1").replace(/^doctor$/, "doctorate").replace(/^(ba|bs|b\.a\.?|b\.s\.?)$/, "bachelor").replace(/^(ma|ms|m\.a\.?|m\.s\.?|mba)$/, "master").replace(/^ph\.?d\.?$/, "doctorate") }),
+      ...(typeof said.degree === "string" && { degree: said.degree.trim().toLowerCase().replace(/^.*\b(expected|in progress|pursuing|studying|current\w*)\b.*$/, (t) => (/master/.test(t) ? "bachelor" : /doctor|ph\.?d/.test(t) ? "master" : "none")).replace(/^(associate|bachelor|master|doctor)(s|\b).*$/, "$1").replace(/^doctor$/, "doctorate").replace(/^(ba|bs|b\.a\.?|b\.s\.?)$/, "bachelor").replace(/^(ma|ms|m\.a\.?|m\.s\.?|mba)$/, "master").replace(/^ph\.?d\.?$/, "doctorate") }),
       ...(typeof said.clearance === "string" && { clearance: said.clearance.trim().toLowerCase() }),
       ...("yearsExperience" in said && { yearsExperience: plainNumber(said.yearsExperience) }),
       ...("languages" in said && { languages: listOf(said.languages) }),

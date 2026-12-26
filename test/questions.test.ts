@@ -709,7 +709,7 @@ test("contact boxes are the applicant's only when nothing above them is about so
   assert.deepEqual(await labels(`<div>Professional References</div>${boxes("Name", "Phone")}`), ["Professional References: Name", "Professional References: Phone"]);
   assert.deepEqual(await labels(boxes("Emergency contact name", "Phone")), ["Emergency contact name", "Emergency contact name: Phone"]);
   assert.deepEqual(await labels(pick("Were you referred?") + boxes("Name", "Email")), ["Were you referred?", "Were you referred?: Name", "Were you referred?: Email"]);
-  assert.deepEqual(await labels(`<h3>Employment 1</h3>${boxes("Contact number", "Mobile phone", "Email", "Dates")}`), ["Employment 1: Contact number", "Employment 1: Mobile phone", "Employment 1: Email", "Dates"]);
+  assert.deepEqual(await labels(`<h3>Employment 1</h3>${boxes("Contact number", "Mobile phone", "Email", "Dates")}`), ["Employment 1: Contact number", "Employment 1: Mobile phone", "Employment 1: Email", "Employment 1: Dates"]);
   assert.deepEqual(await labels(boxes("Previous employer", "Phone", "Address", "City")), ["Previous employer", "Previous employer: Phone", "Previous employer: Address", "Previous employer: City"]);
   assert.deepEqual(await labels(`<h3>High School</h3>${boxes("Name", "Degree")}${pick("Did you graduate?")}`), ["High School: Name", "High School: Degree", "High School: Did you graduate?"]);
   assert.deepEqual(await labels(`<h3>Company</h3>${boxes("Company", "Location")}`), ["Company", "Company: Location"]);
@@ -755,6 +755,15 @@ test("contact boxes are the applicant's only when nothing above them is about so
   assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Full name", "Email", "Name"]);
   await page.setContent(`<form>${boxes("Name", "Company")}<p>Where should we post your offer letter?</p>${boxes("Street")}</form>`);
   assert.equal((await extractFields(page))[2].label, 'Under "Where should we post your offer letter?": Street');
+  // An answer about a past job or address keeps saying so, and stays with that one form.
+  const { bareDate } = await import("../src/forms/resolve.ts");
+  await page.setContent(`<form>${boxes("Name", "Email")}<h3>Employer 1</h3>${boxes("Company", "Start date")}<h3>Address history</h3>${boxes("County")}</form>`);
+  const past = (await extractFields(page)).slice(3).map((f) => f.label);
+  assert.deepEqual(past, ["Employer 1: Start date", "Address history: County"]);
+  assert.ok(past.every(bareDate));
+  assert.ok(!bareDate("County"));
+  await page.setContent(`<form>${boxes("Name")}<h3>Education</h3>${boxes("Cover Letter", "Desired hourly rate", "GPA")}</form>`);
+  assert.deepEqual((await extractFields(page)).slice(1).map((f) => f.label), ["Cover Letter", "Desired hourly rate", "Education: GPA"]);
   // Boxes with nothing but placeholder text are told apart by it.
   await page.setContent(`<form><div><input placeholder="Full name"><input placeholder="Email"><input placeholder="Mother or father (if under 18)"></div><button>Submit</button></form>`);
   assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Full name", "Email", "Mother or father (if under 18)"]);

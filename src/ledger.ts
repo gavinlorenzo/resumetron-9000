@@ -459,8 +459,11 @@ export class Ledger {
   /** The job with this id (or id prefix); throws when there is none. */
   must(id: string): JobRow {
     const row = this.get(id);
-    if (!row) throw new Error(`no job ${id}`);
-    return row;
+    if (row) return row;
+    // "show Acme" is what people type.
+    const named = this.db.prepare("SELECT id, company, title FROM jobs WHERE company LIKE ? AND status != 'rejected' ORDER BY updated_at DESC LIMIT 6").all(`${id}%`) as { id: string; company: string; title: string }[];
+    if (id.trim().length > 1 && named.length === 1) return this.get(named[0].id)!;
+    throw new Error(`no job ${id}${named.length ? `. Did you mean one of these?\n${named.map((r) => `  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}`).join("\n")}` : ""}`);
   }
 
   /** The posting. Its text is dropped some time after a job is finished with, so one that came back may have none. */

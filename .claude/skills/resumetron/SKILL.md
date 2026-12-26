@@ -75,7 +75,7 @@ answers:   # write only the ones they have answered so far
   - { match: "linkedin, github, portfolio, other links", answer: "" }   # an empty answer means they have none
   - { match: start date, answer: "Two weeks after an offer" }
   - { match: expected salary, answer: "$50,000 to $60,000 a year" }
-  - { match: hours, answer: "Full-time, any weekday hours. Weekends yes. No holidays, not on call." }
+  - { match: hours, answer: "Full-time, any weekday hours. Weekends are fine." }
   - { match: background check and drug test, answer: "Yes to both" }
   - { match: past convictions, answer: "None" }
   - { match: experience the resume doesn't show, answer: "Answer No" }   # or "Ask me each time"

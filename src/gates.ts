@@ -111,7 +111,7 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
   const yearClauses = cls.map((c) => ({ c, m: c.match(YEARS) })).filter((x) => x.m && REQUIRED.test(x.c) && !NOT_NEEDED.test(x.c) && !SOFT.test(x.c) && !EEO.test(x.c) && !OURS.test(x.c));
   // Postings list several paths ("a Bachelor's and 5 years, or a Master's and 2") and years for single
   // skills. Only the easiest one can turn someone away; the rest are for the model to weigh.
-  const least = Math.min(...cls.flatMap((c) => (OURS.test(c) ? [] : [c.match(YEARS)].flatMap((m) => (m ? [Number(m[1])] : [])))));
+  const least = Math.min(...cls.flatMap((c) => (OURS.test(c) ? [] : /\bno (prior |previous )?experience\b/i.test(c) ? [0] : [c.match(YEARS)].flatMap((m) => (m ? [Number(m[1])] : [])))));
   const years = yearClauses[0];
   if (years?.m) {
     const need = Number(years.m[1]);
