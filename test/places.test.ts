@@ -99,4 +99,5 @@ test("a posting in several cities counts when one of them is wanted", () => {
   for (const no of ["Boston; Dallas; New York", "Buffalo, New York", "Austin, TX; Boston, MA"]) assert.ok(at(no), no);
   for (const wanted of ["Chicago suburbs", "within an hour of Chicago"]) assert.equal(placeProblem({ location: "Chicago, IL", title: "Clerk", remote: false }, { locations: [wanted], remoteOk: true, remoteOnly: false }, { country: "United States", state: "IL" }), null, wanted);
   assert.ok(tooVague("60601"));
+  for (const wanted of ["chicago il", "Chicago Illinois", "Chicago and suburbs"]) assert.equal(placeProblem({ location: "Chicago, IL", title: "Clerk", remote: false }, { locations: [wanted], remoteOk: true, remoteOnly: false }, { country: "United States", state: "IL" }), null, wanted);
 });

@@ -29,6 +29,7 @@ export function applyByEmailAddress(job: Pick<Job, "description">): string | nul
     // "Need an accommodation? Email hr@..." gives the reason one sentence earlier.
     if (OTHER_REASON.test(`${sentences[i - 1] ?? ""} ${s}`.replace(EMAIL, " "))) continue;
     const words = s.replace(EMAIL, " ");
+    if (/\bappl\w+ for (benefits|assistance|unemployment|a loan)\b/i.test(words)) continue;
     if (APPLYING.test(words) && (SEND.test(words) || /^how to apply\b/i.test(words))) return addr;
   }
   return null;

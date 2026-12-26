@@ -716,10 +716,20 @@ test("contact boxes are the applicant's only when nothing above them is about so
   assert.deepEqual(await labels(`<h3>Employment History</h3>${boxes("Street", "State/Province")}`), ["Employment History: Street", "Employment History: State/Province"]);
   assert.deepEqual(await labels(`<h3>People who can vouch for you</h3>${boxes("Name", "Phone")}`), ["People who can vouch for you: Name", "People who can vouch for you: Phone"]);
   assert.deepEqual(await labels(`<h3>Who should we call if something happens?</h3>${boxes("Phone", "Address")}`), ["Who should we call if something happens?: Phone", "Who should we call if something happens?: Address"]);
-  assert.deepEqual(await labels(`<div>Former Workplaces</div>${boxes("Phone")}`), ["Asked a second time: Phone"]);
+  // Whatever words introduce a second person, being asked for a name or phone again gives it away.
+  for (const title of ["Former Workplaces", "Someone who has supervised your work"]) assert.deepEqual(await labels(`<p>Why us?</p>${boxes("Pronouns")}<div>${title}</div>${boxes("Full name", "Phone", "City")}`), ["Pronouns", ...["Full name", "Phone", "City"].map((l) => `Asked again, under "${title}": ${l}`)]);
+  for (const [open, close, title] of [
+    ['<div role="group" aria-label="Reference 1">', "</div>", "Reference 1"],
+    ['<section aria-label="Emergency contact">', "</section>", "Emergency contact"],
+    ["<details open><summary>Previous supervisor</summary>", "</details>", "Previous supervisor"],
+    ["<fieldset><legend>People who can vouch for you</legend>", "</fieldset>", "People who can vouch for you"],
+  ]) assert.deepEqual(await labels(`${open}${boxes("Name", "City")}${close}`), [`${title}: Name`, `${title}: City`]);
+  assert.deepEqual(await labels(boxes("Employer 1", "Phone", "City")), ["Employer 1", "Employer 1: Phone", "Employer 1: City"]);
+  assert.deepEqual(await labels(`${boxes("Street address")}<p>Where did you live before that?</p>${boxes("Street address")}`), ["Street address", 'Asked again, under "Where did you live before that?": Street address']);
   // The applicant's own boxes stay theirs, wherever they stand.
   assert.deepEqual(await labels(boxes("Mobile phone", "Address", "City", "Zip code", "Current company", "LinkedIn", "Website")), ["Mobile phone", "Address", "City", "Zip code", "Current company", "LinkedIn", "Website"]);
-  assert.deepEqual(await labels(`<h3>Education</h3>${boxes("School", "Degree")}<h3>Address</h3>${boxes("Street address", "City", "State")}`), ["School", "Degree", "Address: Street address", "Address: City", "Address: State"]);
+  assert.deepEqual(await labels(`<h3>Education</h3>${boxes("School", "Degree")}<h3>Address</h3>${boxes("Street address", "City", "State")}`), ["School", "Degree", "Education: Address: Street address", "Education: Address: City", "Education: Address: State"]);
+  assert.deepEqual(await labels(`<h3>Address</h3>${boxes("Street address", "City")}<h3>Phone</h3>${boxes("Confirm email")}`), ["Street address", "City", "Confirm email"]);
   assert.deepEqual(await labels(boxes("Previous employer", "Which days can you start work with us this month?", "City")), ["Previous employer", "Which days can you start work with us this month?", "City"]);
   // A job title that names a manager or a school says nothing about the boxes.
   await page.setContent(`<h1>Education Manager</h1><form>${boxes("Name", "Phone")}</form>`);
@@ -737,6 +747,13 @@ test("a page that thanks them and still wants something, or says the job is fill
     ["Thank you for your application. This position has been filled.", "unconfirmed"],
     ["Thank you for applying to Acme. Check your answers below and press Submit. <button>Submit</button>", "unconfirmed"],
     ["Thank you for applying. This one was not accepted.", "unconfirmed"],
+    ["Thank you for submitting your email. We will send you jobs that match.", "unconfirmed"],
+    ["Thank you for submitting your profile! Choose a job to apply to.", "unconfirmed"],
+    ["We have received your application but it is missing a resume.", "unconfirmed"],
+    ["Thank you for applying. Please print this page, sign it and mail it to HR.", "unconfirmed"],
+    ["Thank you for applying. You have 48 hours to complete your video interview to be considered.", "unconfirmed"],
+    ["Thank you for submitting your application.", "submitted"],
+    ["Thank you for your submission!", "submitted"],
     ["Thank you for applying to Acme. <button>View more jobs</button>", "submitted"],
     ["Thank you for your application. We will email you if this position has been filled.", "submitted"],
   ]) {

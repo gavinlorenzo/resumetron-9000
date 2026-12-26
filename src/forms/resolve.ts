@@ -77,6 +77,8 @@ export function nameParts(c: { name: string; lastName?: string }): { first?: str
   if (c.lastName) return { first: c.name.replace(c.lastName, " ").trim().split(/,/)[0].split(/\s+/).filter((w) => words.includes(w)).join(" ") || words[0], last: c.lastName };
   const particle = words.findIndex((w, i) => i > 0 && PARTICLE.test(w));
   if (words.length <= 2) return { first: words[0], last: words[1] };
+  // "Maria del Carmen Lopez Ruiz": the particle may belong to the first name.
+  if (words.filter((w) => !PARTICLE.test(w)).length > 3) return {};
   return particle > 0 ? { first: words.slice(0, particle).join(" "), last: words.slice(particle).join(" ") } : {};
 }
 const linkTo = (re: RegExp) => (p: Pool) => p.contact.links.find((l) => re.test(l));
@@ -137,12 +139,17 @@ function fieldFor(label: string): ((p: Pool) => string | undefined) | undefined 
   return WHOLE.find(([re]) => re.test(name))?.[1];
 }
 
-/** Whether a box wants someone's name, phone, address or the like. Whose it is depends on the block it stands in. */
-export function asksForContact(label: string): boolean {
-  if (/linked ?in|github|portfolio/i.test(label)) return false;
+/** Which contact detail a box wants, if it names one. `plain` when its label says nothing more ("Phone", not "Reference phone"). Whose it is depends on the block it stands in. */
+export function asksForContact(label: string): { kind: string; plain: boolean } | undefined {
+  if (/linked ?in|github|portfolio|website|\blinks?\b|country (phone )?code|line 2|apartment|\b(apt|suite|unit)\b/i.test(label)) return undefined;
   const detail = fieldFor(label);
-  if (detail) return CONTACT.some(([, value]) => value === detail);
-  return label.split(" ").length <= 4 && /\b(name|phone|telephone|mobile|e-?mail|address|street|city|state|zip|postal|contact)\b/i.test(label);
+  if (detail ? !CONTACT.some(([, value]) => value === detail) : label.split(" ").length > 4 || !/\b(name|phone|telephone|mobile|e-?mail|address|street|city|state|zip|postal|contact)\b/i.test(label)) return undefined;
+  const kinds: [RegExp, string][] = [
+    [/\b(first|given)\b(?!.*\blast\b)/i, "first name"], [/\b(last|family) name|surname/i, "last name"], [/e-?mail/i, "email"], [/phone|mobile|cell|contact/i, "phone"], [/name/i, "name"],
+    [/zip|postal/i, "zip"], [/location|located|based/i, "location"], [/city/i, "city"], [/address|street/i, "street"], [/country/i, "country"], [/state|province/i, "state"],
+  ];
+  const kind = kinds.find(([re]) => re.test(label))?.[1];
+  return kind ? { kind, plain: Boolean(detail) } : undefined;
 }
 
 /** A question as the model reads it. "Your latest job: Position" names the job, so every box about it describes the same one. */
@@ -416,6 +423,14 @@ export const malformed = (f: FormField, value: string | string[]) => {
   return (f.kind === "tel" || asks === PHONE) && String(value).replace(/\D/g, "").length < 7;
 };
 
+const SIGNS = /\b(sign\w*|certif\w*|acknowledg\w*|consent|agree\w*|applicant|candidate|your)\b/i;
+/** Whether a value is the applicant's own name, email or phone. */
+const isTheirs = (p: Pool, value: string) => {
+  const { first, last } = nameParts(p.contact);
+  const digits = (t?: string) => (t ?? "").replace(/\D/g, "").slice(-10);
+  return [p.contact.name, first, last, p.contact.email].some((own) => own && normalize(own) === normalize(value)) || (digits(value).length >= 7 && digits(value) === digits(p.contact.phone));
+};
+
 /** Decides every field's value and where it came from, without touching the page. */
 export async function resolveFields(fields: FormField[], inp: ResolveInputs): Promise<Resolution[]> {
   const { pool, bank } = inp.applicant;
@@ -440,6 +455,8 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     const f = open[i];
     if (v.verdict === "write" && f.required) toWrite.push(f);
     else if (v.verdict === "answer" && !f.required && !f.options.length && /^(none|n\/?a)$/i.test(String(v.value))) out.set(f, { field: f, status: "skip", reason: "you have none" });
+    // The model is told whose box it may be, and is not trusted with the three that would name them as someone else.
+    else if (v.verdict === "answer" && f.unclear && !SIGNS.test(f.label) && isTheirs(pool, String(v.value))) out.set(f, missing(f, "this may be asking about someone else"));
     else if (v.verdict === "answer") out.set(f, { ...settle(f, v.value, v.from, v.because), ...(v.rulesOut ? { rulesOut: true } : {}) });
     else if (!f.required && tickedForYou(f)) out.set(f, { field: f, status: "fill", value: f.kind === "checkbox" ? "false" : [], source: "llm", because: "the form had ticked this for you, and nothing you've said agrees to it" });
     else if (declines(f)) out.set(f, { ...settle(f, declines(f)!, "llm", "you haven't said, so it declines to answer") });

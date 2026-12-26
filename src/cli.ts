@@ -41,6 +41,7 @@ import {
   type Workspace, findProvider, initWorkspace, loadAnswers, loadConfig, loadGoal, loadPool, loadStandards, loadStories, workspaceAt, writeYaml,
 } from "./workspace.ts";
 import { Goal, bullets } from "./schema.ts";
+import { nameParts } from "./forms/resolve.ts";
 import { tooVague, wholeState } from "./places.ts";
 
 const log = (s: string) => console.log(s);
@@ -995,7 +996,10 @@ program
     }
     for (const [path, what] of [[w.pool, "pool"], [w.goal, "goal"], [w.answers, "answers"]] as const) {
       try {
-        if (what === "pool") loadPool(w);
+        if (what === "pool") {
+          const { contact } = loadPool(w);
+          if (!nameParts(contact).last) log(`note forms ask for a first and a last name separately. Add the last name under contact in ${path}: lastName: "..."`);
+        }
         if (what === "goal") {
           const { locations } = loadGoal(w);
           const vague = locations.filter(tooVague);

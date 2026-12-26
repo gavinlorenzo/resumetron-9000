@@ -41,7 +41,7 @@ export function queueData(ledger: Ledger, cfg: Config, breadth: Goal["breadth"])
 const doubt = (r: JobRow) => (/\b(verify|legitimate|legitimacy|is real|reads like|scam|different (company|employer))\b/i.test(r.reason ?? "") ? `\n            Check first: ${r.reason!.replace(/^screened: /, "").slice(0, 260)}` : "");
 
 /** A site's front page is no use for finding one job. */
-const posting = (url?: string) => (url && new URL(url).pathname.length > 1 ? url : undefined);
+export const posting = (url?: string) => (url && new URL(url).pathname.length > 1 ? url : undefined);
 export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]): void {
   const line = (r: { id: string; company: string; title: string; fit: number | null }) => `  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}${r.fit != null ? `  (fit ${r.fit})` : ""}`;
   const section = (title: string, lines: string[], max = 10) => {
