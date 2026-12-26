@@ -14,7 +14,7 @@ Talk like a career advisor who is on their side. Give your opinion when you have
 - **Facts about them.** The CV pool holds only what they said or what their documents say. Never add a number, tool, title or result yourself. If something is vague, ask what happened.
 - **Personal answers.** Work authorization, sponsorship, pay, demographics, disability, veteran status, criminal history, age, start date and legal agreements go into `answers.yaml` in their words, even when the answer looks obvious to you.
 - **Sending.** Get a clear yes before you turn on automatic sending, install a schedule or run `resumetron apply`. `run --dry-run` and `preview` never send anything. Ask about each of these separately, because a yes to one is not a yes to the others: sending applications, emailing people who are hiring (with follow-ups), and opening accounts on employers' sites. If they don't want the emails, set `outreach: { enabled: false }` and `followup: { max: 0 }`.
-- **Passwords.** Never ask for one in the chat. Give them the exact command to run in their own terminal, with the real variable name. Windows: `setx NAME "the password"`. Mac: `echo 'export NAME="the password"' >> ~/.zshrc` (Linux: `~/.bashrc`). You can't see a new password until they close Claude Code, open a new terminal and start it again there, so say that, and that `/resumetron` picks up where you left off. Then run `resumetron doctor`: it says whether each password is set, without showing it.
+- **Passwords.** Never ask for one in the chat. Give them the exact command to run in their own terminal, with the real variable name. Windows: `setx NAME "the password"`. Mac: `echo 'export NAME="the password"' >> ~/.zshrc` (Linux: `~/.bashrc`). On Windows the tool finds it right away. On a Mac or Linux it is seen only after they close Claude Code, open a new terminal and start it again there, so say that, and that `/resumetron` picks up where you left off. Then run `resumetron doctor`: it says whether each password is set, without showing it.
 
 ## Getting started
 
@@ -97,29 +97,26 @@ answers:   # write only the ones they have answered so far
 
 A job counts as local only when its town is in `locations`, so write out the suburbs and towns within the distance they gave you, often 10 to 30 of them. Set in `eligibility` only what they told you, and leave the rest null. For each employer they named, find the careers page and run `resumetron boards --add <url> --name "<employer>"`.
 
-**5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes. Meanwhile, send one short message with what almost every form asks. Tell them a few words each will do, and that they can skip any:
+**5. Show them.** Run `resumetron run --dry-run` in the background. It takes several minutes. Meanwhile, send one short message with what almost every form asks. Tell them a few words each will do, and that they can skip any. Leave out whatever the resume or an earlier message already answers:
 
-- Are you authorized to work here, will you ever need sponsorship, and are you over 18 and over 21?
-- When can you start, and which hours can you work: evenings, weekends, holidays?
-- What pay should I ask for? Some forms take only a number, so save one with its period ("$18 an hour").
-- Most forms make you accept a privacy notice, certify that your answers are true, and agree to texts about the application. Should I accept those for you, or show you each one?
-- Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
-- What is your LinkedIn address? It's fine if you don't have one.
-- For your last job or two: what is the street address with its ZIP code and county, why did you leave, and may we contact them? If we may, what are your supervisor's name, title, phone and email? Many forms won't go on without these.
-- When did you start and finish your last school? If you are still a student, when do you graduate, and what year are you in? For summer jobs, where will you be and between which dates?
+- Are you authorized to work here without sponsorship, now and later, and are you over 18 and over 21?
+- When can you start, which hours can you work, and what pay should I ask for? (Some forms take only a number, so save one with its period: "$18 an hour".)
+- What is your LinkedIn address, if you have one?
+- For your last job: its street address with ZIP code and county, why you left, and your supervisor's name, title, phone and email if I may give them out.
+- When did you start and finish your last school, or when will you graduate?
+- Unless you say otherwise, I'll accept privacy notices and texts about an application, certify that your answers are true, and decline questions about gender, race, orientation, veteran status and disability. Is that all right?
+
+For a student, also ask what year they are in, and for summer jobs where they will be and between which dates.
 
 If they want remote work, offer to connect Himalayas while the run works. It is a remote job board that gives employers' application links only to people who are signed in, and many of the best remote matches come from it. They create a free account at himalayas.app. Then run `resumetron himalayas` in the background and give them the link it prints, so they can sign in and approve.
 
 Add what they say to `answers.yaml`. When they have seen a finished application and like it, send the second message. Say that these answers let you apply without stopping to ask:
 
-- Have you applied to any employers yourself in the past year? Are there any you'd love to work for?
-- (Only when a job on the resume has years without months:) Which months did you start and finish there? Forms ask for years of experience, and "2021 - 2023" could be one year or three. Put the months in `pool.yaml`.
-- Which everyday software have you used that isn't on your resume, such as Word, Excel, Outlook or Google Docs? Do you hold any certificates or licenses, such as CPR or food handling?
-- When a form asks about other software, certificates or experience your resume doesn't mention, should I answer No, or stop and ask you each time? Answering No keeps applications moving; asking gives you the chance to say Yes.
-- Is any job missing from your resume, even a short or old one? Forms ask "Have you ever worked for us?", and I'll answer from your list.
-- Do you have relatives or friends at any employer we might apply to? Has an employer ever let you go for misconduct?
-- Have you signed a non-compete with any employer?
-- (Only when they want remote work:) Have you worked or studied from home before? Do you have your own computer and a quiet room for it? Which internet provider do you use, and how fast is it (fast.com shows this)?
+- Is any of this true for you? "None of it" is a fine answer: a job that isn't on your resume, an employer you already applied to yourself this past year, relatives or friends at a likely employer, a non-compete, being let go for misconduct.
+- Which everyday software have you used that isn't on your resume, such as Word, Excel or Google Docs, and do you hold any certificates or licenses?
+- When a form asks about experience your resume doesn't mention, should I answer No, or stop and ask you each time? No keeps applications moving; asking gives you the chance to say Yes.
+- (Only when a job has years without months:) Which months did you start and finish there? "2021 - 2023" could be one year or three. Put the months in `pool.yaml`.
+- (Only when they want remote work:) Do you have your own computer, a quiet room and fast internet, and have you worked or studied from home before?
 
 Add these to `answers.yaml` too. Software, certificates and licenses they confirm also go under Skills in `pool.yaml`, because the resume and the scoring are written from there. When the run finishes, `resumetron queue` uses the new answers. If the best match stopped on a question they have since answered, `resumetron repack <id>` fills in its form in about a minute without sending it.
 
@@ -141,7 +138,7 @@ Finish with what to expect. About 3 to 6 applications in 100 lead to an intervie
 
 Run the install command again first, then `resumetron skill`: they update the tool and these instructions, and leave their workspace alone. Run `resumetron queue` and `resumetron strategy`, then tell them in a few sentences what went out, what came back and what needs them.
 
-- **Questions.** `resumetron queue --json` gives every question in full with its options, once each, and the applications waiting on it. `finishes` counts the applications that wait on nothing else, so ask those questions first. Group the ones about the same thing, ask the person, then run `resumetron answer <question id> "<answer>"`. That releases every application waiting on it. Add `--only <job id>` when the answer fits only one employer.
+- **Questions.** `resumetron queue --json` gives every question in full with its options, once each, and the applications waiting on it. `finishes` counts the applications that wait on nothing else, so ask those questions first. `askAhead` names what longer forms will want on steps that can't be read yet; ask for it at the same time. Group the ones about the same thing, ask the person, then run `resumetron answer <question id> "<answer>"`. That releases every application waiting on it. Add `--only <job id>` when the answer fits only one employer.
 - **Sites that asked for a human check.** Some sites want to see a person before they take an application, and those applications wait. With the person at the computer, run `resumetron finish` in the background: each one opens in a browser window, filled in. They pass the check, look it over and press Submit, and the next one opens. It records what was sent. Greenhouse sometimes emails a code instead. When email is connected and they would rather not enter codes themselves, explain that the code is there to check that a person is applying and that employers may object, and set `email.enterCodes: true` only if they still want it.
 - **Good matches it can't send.** Open the link with them, or run `resumetron apply <job id> --handoff` to open the form filled in as far as possible. It records the application when the site confirms it. If no confirmation was seen, run `resumetron outcome <job id> submitted`.
 - **Applications the site didn't take.** `notAccepted` in `resumetron queue --json` lists them with what the site said. With the person at the computer, run `resumetron apply <job id> --handoff` to open the form filled in, so they can fix it and press Submit.

@@ -667,6 +667,14 @@ test("reading a resume leaves out invented skills and numbers, and points out a 
   assert.deepEqual(got.dropped.map((d) => d.split(" [")[0]), ["GPA: 3.9", "Python"]);
 });
 
+test("what longer forms ask is named until an answer covers it, in any words", async () => {
+  const { askAhead } = await import("../src/questions.ts");
+  const { examplePool } = await import("./helpers.ts");
+  const left = (...said: string[]) => askAhead({ pool: examplePool(), bank: { answers: said.map((match) => ({ match, answer: "x" })) } });
+  assert.equal(left().length, 4);
+  assert.deepEqual(left("street and ZIP of City of Springfield, Office of the Mayor", "why I left", "my boss there", "college dates"), []);
+});
+
 test("volunteering is never a job, whatever its heading, and military or service work is", async () => {
   const { latestJob, listsJobs } = await import("../src/latest.ts");
   const { examplePool } = await import("./helpers.ts");

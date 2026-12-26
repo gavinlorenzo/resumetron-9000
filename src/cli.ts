@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { isPaylocityUrl } from "./forms/paylocity.ts";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
@@ -19,7 +21,7 @@ import { formsRead, matchesWaiting } from "./sendable.ts";
 import { passOn, sendFollowup, threadsOf } from "./outreach.ts";
 import { type Packet, packetIn } from "./packets.ts";
 import { printApplication, printQueue, queueData } from "./views.ts";
-import { answerQuestion, openQuestions, releaseAnswered } from "./questions.ts";
+import { answerQuestion, askAhead, openQuestions, releaseAnswered } from "./questions.ts";
 import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
 import { WORKER, supervise } from "./supervise.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
@@ -55,9 +57,23 @@ const program = new Command()
 const ws = (): Workspace => workspaceAt(program.opts().home);
 
 const BEFORE_SETUP = new Set(["init", "skill", "import", "doctor"]);
+/** `setx` saves a password for new windows only. On Windows it can be read from where it was saved, so nobody has to restart anything. */
+function readSavedPasswords(w: Workspace): void {
+  if (process.platform !== "win32" || !existsSync(w.config)) return;
+  const { email, workday } = loadConfig(w);
+  for (const name of [email && !email.oauth ? email.passwordEnv : undefined, workday.createAccounts ? workday.passwordEnv : undefined]) {
+    if (!name || process.env[name]) continue;
+    const saved = spawnSync("reg", ["query", "HKCU\\Environment", "/v", name], { encoding: "utf8", windowsHide: true }).stdout?.match(/REG_(?:EXPAND_)?SZ\s+(.+)/)?.[1].trim();
+    if (saved) process.env[name] = saved;
+  }
+}
+
 program.hook("preAction", (_, command) => {
   const name = command.parent === program ? command.name() : command.parent!.name();
   if (!BEFORE_SETUP.has(name) && !existsSync(ws().config)) throw new Error(`there is no job search in ${ws().root} yet. Start with: resumetron init <your resume>`);
+  try {
+    readSavedPasswords(ws());
+  } catch {} // a mistake in config.yaml is reported by the command itself
 });
 
 const meterFor = (cfg: Config, ledger: Ledger) => meter(cfg.quota.maxTokensPerRun, (p, u) => ledger.recordUsage(p, u));
@@ -616,8 +632,12 @@ program
       }
       if (!o.json) warnOfFailure(ledger);
       const { breadth } = existsSync(w.goal) ? loadGoal(w) : Goal.parse({});
-      if (o.json) return log(JSON.stringify(queueData(ledger, cfg, breadth), null, 2));
+      // Paylocity shows its later steps only once an application is being sent.
+      const manySteps = [...ledger.byStatus("ready"), ...matchesWaiting(ledger, cfg, breadth).queued].filter((r) => isPaylocityUrl(ledger.job(r).applyUrl)).length;
+      const ahead = manySteps && existsSync(w.pool) ? askAhead({ pool: loadPool(w), bank: loadAnswers(w) }) : [];
+      if (o.json) return log(JSON.stringify({ ...queueData(ledger, cfg, breadth), askAhead: ahead }, null, 2));
       printQueue(ledger, cfg, breadth);
+      if (ahead.length) log(`\n${manySteps} application(s) have steps that can't be read yet. Those usually ask for ${ahead.join("; ")}. Add what you can to ${w.answers} so they don't stop there.`);
     }, w);
   });
 
@@ -1028,8 +1048,7 @@ program
           continue;
         }
         if (what === "answers") {
-          const said = loadAnswers(w).answers.map((a) => a.match).join("\n");
-          const left = [["why they left their last job", /leaving|left/i], ["their last employer's street address, ZIP code and county", /(employer|job|work).*address|address.*(employer|job|work)/i], ["their last supervisor's name, title, phone and email", /supervisor|manager/i], ["the month and year they started and finished at their school", /(school|college|university|enroll|education).*(start|began|date|from)|(start|began|dates?).*(school|college|university|education)/i]].filter(([, re]) => !(re as RegExp).test(said)).map(([what]) => what);
+          const left = askAhead({ pool: loadPool(w), bank: loadAnswers(w) });
           if (left.length) log(`note many forms ask for ${left.join("; ")}. Adding ${left.length === 1 ? "it" : "them"} to ${path} lets more applications go out without stopping`);
         }
         check(true, `${what} ${path}`);
@@ -1038,7 +1057,7 @@ program
       }
     }
     for (const [needed, name, what] of [[cfg.email && !cfg.email.oauth, cfg.email?.passwordEnv, "email"], [cfg.workday.createAccounts, cfg.workday.passwordEnv, "Workday"]] as const) {
-      if (needed && name) check(Boolean(process.env[name]), process.env[name] ? `${what} password` : `${what} password: ${name} isn't set here; after setting it, open a new terminal`);
+      if (needed && name) check(Boolean(process.env[name]), process.env[name] ? `${what} password` : `${what} password: ${name} isn't set${process.platform === "win32" ? "" : " here; after setting it, open a new terminal"}`);
     }
     if (cfg.sources.lookup?.type !== "command") log(`note finding the people who are hiring needs Claude Code or another command with web search (sources.lookup, see the README)${cfg.sources.lookup ? "" : ", and so does finding employers' own forms"}`);
     if (cfg.mode === "efficiency") check(loadStandards(w).length > 0, `standard resumes for efficiency mode (${loadStandards(w).length})`);

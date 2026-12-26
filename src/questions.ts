@@ -3,12 +3,26 @@ import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, bareDate, notOffered, malformed
 import type { Llm } from "./llm/index.ts";
 import type { JobRow, Ledger } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
-import { shortHash } from "./util.ts";
-import { ABOUT_A_JOB, jobName } from "./latest.ts";
+import { escapeRegex, shortHash } from "./util.ts";
+import { ABOUT_A_JOB, jobName, listsJobs } from "./latest.ts";
 import { type Workspace, loadAnswers, loadPool, writeYaml } from "./workspace.ts";
 
 // Forms keep asking the same few things. Every question that is holding applications back is
 // listed once, the ones that finish an application by themselves first; one answer releases every application that was waiting on it.
+
+/** What long forms ask on their later steps and these answers don't settle yet, so it can be asked before a form stops on it. */
+export function askAhead({ pool, bank }: Pick<Applicant, "pool" | "bank">): string[] {
+  const said = bank.answers.map((a) => a.match).join("\n");
+  const employers = pool.sections.flatMap((s) => (listsJobs(s) && s.type === "experience" ? s.entries.map((e) => escapeRegex(e.org)) : []));
+  const place = ["employer", "job", "work", "company", "workplace", ...employers].join("|");
+  const usual: [string, RegExp][] = [
+    ["why they left their last job", /leaving|\bleft\b/i],
+    ["their last employer's street address, ZIP code and county", new RegExp(`(${place}).*(address|street|zip|county)|(address|street|zip|county).*(${place})`, "i")],
+    ["their last supervisor's name, title, phone and email", /supervisor|manager|boss/i],
+    ["the month and year they started and finished at their school", /(school|college|university|enroll|education).*(start|began|date|from)|(start|began|dates?).*(school|college|university|education)/i],
+  ];
+  return usual.filter(([, re]) => !re.test(said)).map(([what]) => what);
+}
 
 export interface OpenQuestion {
   id: string;
