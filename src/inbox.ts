@@ -63,13 +63,17 @@ function titledIn<T extends { title: string }>(hay: string, apps: T[]): T[] {
 const writtenAsOne = (hay: string, key: string) => key.includes(" ") && key.length >= 12 && hay.includes(` ${key.replaceAll(" ", "")} `);
 
 /** Which application a message is about, if any: a reply to our email, or a named company plus a hiring context. */
-function matchReply(m: InboundMessage, apps: SentApplication[]): { app: SentApplication; by: string } | null {
+function matchReply(m: InboundMessage, apps: SentApplication[], modelReads: boolean): { app: SentApplication; by: string } | null {
   const byThread = apps.find((a) => a.threads.some((id) => m.inReplyTo.includes(id)));
   if (byThread) return { app: byThread, by: "thread" };
   const hay = ` ${normalize(`${m.subject} ${m.text.slice(0, 3000)} ${domainOf(m.from).replace(/\./g, " ")}`)} `;
   const hiring = ATS_SENDERS.test(m.from) || /\b(application|applying|applied|candidate|position|role|interview|recruit)/i.test(`${m.subject} ${m.text.slice(0, 1500)}`);
-  if (!hiring) return null;
+  // "Do you have 20 minutes this week to talk?" says nothing about hiring. From the employer, or with their name in the
+  // subject, the model reads it all the same, and it can still find that it's unrelated.
+  const theirs = (a: SentApplication) => sentFrom(m.from, a.company, true) || namedIn(`\n${m.subject}`, companyKey(a.company));
+  if (!hiring && !(modelReads && apps.some(theirs))) return null;
   const named = apps.filter((a) => {
+    if (!hiring && !theirs(a)) return false;
     const key = companyKey(a.company);
     return (key.length >= 3 && hay.includes(` ${key} `) && namedIn(`${m.from} ${m.subject}\n${m.text.slice(0, 3000)}`, key)) || sentFrom(m.from, a.company, true) || writtenAsOne(hay, key);
   });
@@ -197,12 +201,17 @@ export async function syncInbox(
   const apps = ledger.sentApplications();
   const earliest = apps.length ? new Date(apps[apps.length - 1].submitted_at) : new Date();
   const headers = await mailbox.fetchHeaders(after, earliest, opts.limit);
+  /** Mail only a person can place. It is said in the log and kept with the news, so a check-in brings it up. */
+  const doubtful = (what: string) => {
+    opts.log(`  check your inbox: ${what}`);
+    ledger.note("outcome", `check the inbox: ${what}`);
+  };
   const fromLinkedIn = headers.filter((m) => ALERT_SENDER.test(m.from) && /job|hiring/i.test(m.subject));
   // The tool's own notices land in this inbox too, and a one-time code is of no use by the time a run reads it.
   const ours = (m: InboundMessage) => m.from.toLowerCase() === opts.self?.toLowerCase();
   const candidates = headers.filter((m) => !ours(m) && !ONE_TIME_CODE.test(m.subject) && !ledger.hasEmail(m.messageId) && (MAIL_SYSTEM.test(m.from) || worthReading(m, apps)));
   const unread = headers.filter((m) => apps.length && !ours(m) && !JOB_SITE.test(m.from) && INVITING.test(m.subject) && !ONE_TIME_CODE.test(m.subject) && !candidates.includes(m) && !ledger.hasEmail(m.messageId));
-  for (const m of unread) opts.log(`  check your inbox: "${m.subject}" from ${m.from} may be about an application, but it doesn't say which, so it wasn't opened`);
+  for (const m of unread) doubtful(`"${m.subject}" from ${m.from} may be about an application, but it doesn't say which, so it wasn't opened`);
   const texts = await mailbox.fetchText([...candidates, ...fromLinkedIn].map((m) => m.uid));
   const messages = candidates.map((m) => ({ ...m, text: texts.get(m.uid) ?? "" }));
   const outcomes: string[] = [];
@@ -214,11 +223,11 @@ export async function syncInbox(
       if (bounced) outcomes.push(bounced);
       continue;
     }
-    const hit = matchReply(m, apps);
+    const hit = matchReply(m, apps, Boolean(opts.llm));
     if (!hit) {
       // Unrelated mail is not recorded at all.
-      if (titledIn(` ${normalize(`${m.subject} ${m.text.slice(0, 3000)}`)} `, apps).length) opts.log(`  check your inbox: "${m.subject}" from ${m.from} names a job title you applied for, but not that employer, so nothing was recorded`);
-      else if (apps.some((a) => sentFrom(m.from, a.company))) opts.log(`  check your inbox: "${m.subject}" from ${m.from} may be from an employer you applied to, but it doesn't name them, so nothing was recorded`);
+      if (titledIn(` ${normalize(`${m.subject} ${m.text.slice(0, 3000)}`)} `, apps).length) doubtful(`"${m.subject}" from ${m.from} names a job title you applied for, but not that employer, so nothing was recorded`);
+      else if (apps.some((a) => sentFrom(m.from, a.company))) doubtful(`"${m.subject}" from ${m.from} may be from an employer you applied to, but it doesn't name them, so nothing was recorded`);
       continue;
     }
     matched++;

@@ -101,6 +101,24 @@ test("a reply that needs the person reaches them, even when sending the notice f
   assert.equal(box.sent.length, 1, "and only once");
 });
 
+test("an employer's own email is read whatever its words, and an advert or the news is not taken for a reply", async () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  ledger.addJobs([{ id: "j1", source: "x", company: "Finch Care", title: "Support Agent", location: "", url: "https://x.example/1", applyUrl: "https://x.example/1", description: "", remote: true, autoApplicable: true } as Job], "q:1");
+  ledger.setStatus("j1", "matched");
+  ledger.setStatus("j1", "submitted");
+  const llm = { complete: async (req: any) => ({ text: JSON.stringify({ kind: /20 minutes/.test(req.messages[0].content) ? "interview" : "unrelated" }), usage: { input: 1, output: 1, cached: 0 } }) } as any;
+  const mail = (uid: number, from: string, subject: string, text: string) => ({ uid, messageId: `<${uid}>`, inReplyTo: [], from, subject, date: "", text });
+  const box = fakeMailbox([
+    mail(1, "news@finchcare.com", "Finch Care newsletter", "Read our spring update."),
+    mail(2, "editor@citynews.example", "This week in town", "Finch Care gave to charity."),
+    mail(3, "maria@finchcare.com", "Hello from Finch Care", "Do you have 20 minutes this week to talk?"),
+  ]);
+  const r = await syncInbox(box, ledger, { llm, limit: 50, log: () => {} });
+  assert.deepEqual(r.replies.map((x) => [x.kind, x.from]), [["interview", "maria@finchcare.com"]]);
+  assert.equal(ledger.get("j1")!.outcome, "interview");
+});
+
 test("a reply that names the employer only in a link is matched to its application", async () => {
   const ledger = new Ledger(":memory:");
   ledgers.push(ledger);

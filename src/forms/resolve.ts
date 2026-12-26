@@ -503,13 +503,13 @@ const isTheirs = (p: Pool, value: string) => {
   return [p.contact.name, first, last, p.contact.email].some((own) => own && normalize(own) === normalize(value)) || (digits(value).length >= 7 && digits(value) === digits(p.contact.phone));
 };
 
-/** Decides every field's value and where it came from, without touching the page. */
 /** Whether a box tells the reader that a degree isn't finished yet: when it ends, or how far they have come. */
 const saysUnfinished = (f: FormField) =>
   ((f.section === "education" || /^(your latest )?school\b[^:]*:/i.test(f.label)) && /\b(end|to|graduation|completion|completed)\b/i.test(f.label)) ||
   (!/\bhigh school\b|\bged\b/i.test(f.label) &&
     /\bgraduation (date|year|month)\b|\b(expected|anticipated|date of|degree) (graduation|completion)\b|\bwhen (did|do|will) you (expect to )?graduate\b|^(are you |i am )?currently (enrolled|attending|studying)\b|\b(highest (level of )?|level of )(degree|education)\b/i.test(f.label));
 
+/** Decides every field's value and where it came from, without touching the page. */
 export async function resolveFields(fields: FormField[], inp: ResolveInputs): Promise<Resolution[]> {
   const { pool, bank } = inp.applicant;
   const out = new Map<FormField, Resolution>();

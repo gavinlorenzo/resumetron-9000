@@ -11,7 +11,7 @@ type Filled = Extract<Resolution, { status: "fill" }>;
 
 /** The form as text, in page order, with each answer marked by its number: "Witness signature / Name [[4: Jordan Rivera]]". */
 async function asText(page: Page, filled: Filled[]): Promise<string> {
-  const answers = filled.map((r, i) => [Object.values(r.field.optionIds ?? {})[0] ?? r.field.rtId, `[[${i + 1}: ${[r.value].flat().join(", ").slice(0, 300)}]]`] as const);
+  const answers = filled.map((r, i) => [Object.values(r.field.optionIds ?? {})[0] ?? r.field.rtId, `[[${i + 1}: ${r.field.kind === "checkbox" ? (r.value === "true" ? "box ticked" : "box left unticked") : [r.value].flat().join(", ").slice(0, 300)}]]`] as const);
   return page.evaluate((answers) => {
     const left = new Map(answers);
     const out: string[] = [];
