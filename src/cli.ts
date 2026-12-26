@@ -21,6 +21,7 @@ import { type Packet, packetIn } from "./packets.ts";
 import { printApplication, printQueue, queueData } from "./views.ts";
 import { answerQuestion, openQuestions, releaseAnswered } from "./questions.ts";
 import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
+import { WORKER, supervise } from "./supervise.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
 import { createLlm, meter } from "./llm/index.ts";
 import { importPool, interview, readSource } from "./onboard.ts";
@@ -340,7 +341,6 @@ program
   .option("--mode <mode>", "tailored | efficiency (overrides config)")
   .action(async (o) => {
     const w = ws();
-    const release = acquireRunLock(w.root);
     // Each run logs to one file per day; old ones are pruned.
     mkdirSync(join(w.root, "logs"), { recursive: true });
     const logFile = join(w.root, "logs", `run-${new Date().toISOString().slice(0, 10)}.log`);
@@ -348,6 +348,13 @@ program
       console.log(s);
       appendFileSync(logFile, `${new Date().toISOString().slice(11, 19)} ${s}\n`);
     };
+    if (!process.env[WORKER]) {
+      let last = "";
+      process.exitCode = await supervise(w.root, [...process.execArgv, ...process.argv.slice(1)], (s) => runLog((last = s)));
+      if (/second time/.test(last)) await withLedger((ledger) => ledger.setMeta("lastFailure", `${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC: ${last}`), w);
+      return;
+    }
+    const release = acquireRunLock(w.root);
     // Node leaves without a word when it is waiting for something that can no longer happen.
     let ended = false;
     process.once("exit", () => {

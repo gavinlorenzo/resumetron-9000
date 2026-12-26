@@ -82,3 +82,25 @@ test("every design reads the same to software: the same words in the same order"
   assert.equal(texts[1], texts[0]);
   assert.equal(texts[2], texts[0]);
 });
+
+test("a run whose process dies partway is started once more", async () => {
+  const { supervise } = await import("../src/supervise.ts");
+  const { existsSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "rt-supervise-"));
+  const script = (alwaysDies: boolean) => {
+    writeFileSync(join(dir, "w.mjs"), `import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+      const again = existsSync("tries"); appendFileSync("tries", "x"); writeFileSync("run.lock", JSON.stringify({ pid: process.pid }));
+      if (${alwaysDies} || !again) process.kill(process.pid, "SIGKILL"); else rmSync("run.lock");`.replace(/"(tries|run\.lock)"/g, (_, f) => JSON.stringify(join(dir, f))));
+    rmSync(join(dir, "tries"), { force: true });
+    return [join(dir, "w.mjs")];
+  };
+  const said: string[] = [];
+  assert.equal(await supervise(dir, script(false), (s) => said.push(s)), 0);
+  assert.equal(said.length, 1);
+  assert.equal(await supervise(dir, script(true), (s) => said.push(s)), 1);
+  assert.match(said[2], /second time/);
+  assert.ok(!existsSync(join(dir, "run.lock")), "a dead run holds no lock");
+  rmSync(dir, { recursive: true, force: true });
+});
