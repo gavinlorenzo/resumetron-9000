@@ -696,26 +696,47 @@ test("the field of study is read from every usual way of writing a degree", asyn
   assert.equal(fieldOfStudy("Bachelor of Science"), undefined);
 });
 
-test("the applicant's own phone and address never go in a box about a past employer or a school", async () => {
-  const { extractFields } = await import("../src/forms/extract.ts");
+test("contact boxes are the applicant's only when nothing above them is about someone or somewhere else", async () => {
   const page = await browser.newPage();
-  const box = (label: string, id: string, value = "") => `<div><label for="${id}">${label}</label><input id="${id}" name="${id}" value="${value}"></div>`;
-  await page.setContent(`<form><h2>Personal information</h2>${box("First name", "a1")}${box("Phone", "a2")}${box("Address", "a3")}${box("City", "a4")}
-    <h2>Employment history</h2>${box("Company", "b1")}${box("Phone", "b2")}${box("Address", "b3")}${box("Location", "b4", "Peoria, IL")}
-    <h2>Previous employer 1</h2>${box("Employer name", "c1")}${box("Zip code *", "c2")}
-    <h2>More</h2><section><div>${box("School name", "d1")}${box("City", "d2")}</div></section><div>${box("Website", "e1")}</div></form>`);
-  const fields = await extractFields(page);
-  const res = await resolveFields(fields, formInputs(examplePool()));
-  const { contact } = examplePool();
-  const own = [contact.phone, contact.address, contact.zip, contact.city, contact.state].map(String);
-  for (const [i, r] of res.entries()) {
-    const past = /history|employer 1|school/i.test(r.field.label);
-    if (past && r.status === "fill") assert.ok(!own.includes(String(r.value)), `${i} ${r.field.label}: ${r.value}`);
+  const box = (label: string) => `<div><label>${label}<input></label></div>`;
+  const pick = (label: string) => `<fieldset><legend>${label}</legend><label><input type="radio" name="${label}" value="y">Yes</label><label><input type="radio" name="${label}" value="n">No</label></fieldset>`;
+  const labels = async (html: string) => {
+    await page.setContent(`<form><h2>Personal information</h2>${["First name", "Last name", "Email", "Phone"].map(box).join("")}${html}</form>`);
+    return (await extractFields(page)).slice(4).map((f) => f.label);
+  };
+  const boxes = (...l: string[]) => l.map(box).join("");
+  assert.deepEqual(await labels(boxes("Reference name", "Relationship", "Phone", "Email")), ["Reference name", "Relationship", "Relationship: Phone", "Relationship: Email"]);
+  assert.deepEqual(await labels(`<div>Professional References</div>${boxes("Name", "Phone")}`), ["Professional References: Name", "Professional References: Phone"]);
+  assert.deepEqual(await labels(boxes("Emergency contact name", "Phone")), ["Emergency contact name", "Emergency contact name: Phone"]);
+  assert.deepEqual(await labels(pick("Were you referred?") + boxes("Name", "Email")), ["Were you referred?", "Were you referred?: Name", "Were you referred?: Email"]);
+  assert.deepEqual(await labels(`<h3>Employment 1</h3>${boxes("Contact number", "Mobile phone", "Email", "Dates")}`), ["Employment 1: Contact number", "Employment 1: Mobile phone", "Employment 1: Email", "Dates"]);
+  assert.deepEqual(await labels(boxes("Previous employer", "Phone", "Address", "City")), ["Previous employer", "Previous employer: Phone", "Previous employer: Address", "Previous employer: City"]);
+  assert.deepEqual(await labels(`<h3>High School</h3>${boxes("Name", "Degree")}${pick("Did you graduate?")}`), ["High School: Name", "High School: Degree", "High School: Did you graduate?"]);
+  assert.deepEqual(await labels(`<h3>Company</h3>${boxes("Company", "Location")}`), ["Company", "Company: Location"]);
+  // The applicant's own boxes stay theirs, wherever they stand.
+  assert.deepEqual(await labels(boxes("Mobile phone", "Address", "City", "Zip code", "Current company", "LinkedIn", "Website")), ["Mobile phone", "Address", "City", "Zip code", "Current company", "LinkedIn", "Website"]);
+  assert.deepEqual(await labels(`<h3>Education</h3>${boxes("School", "Degree")}<h3>Address</h3>${boxes("Street address", "City", "State")}`), ["School", "Degree", "Street address", "City", "State"]);
+  assert.deepEqual(await labels(boxes("Previous employer", "Which days can you start work with us this month?", "City")), ["Previous employer", "Which days can you start work with us this month?", "City"]);
+  // A job title that names a manager or a school says nothing about the boxes.
+  await page.setContent(`<h1>Education Manager</h1><form>${boxes("Name", "Phone")}</form>`);
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Name", "Phone"]);
+  await page.close();
+  const [prior] = await resolveFields([{ rtId: "a", kind: "text", label: "Previous address", required: true, options: [] }], formInputs(examplePool()));
+  assert.equal(prior.status, "needs_human");
+});
+
+test("a page that thanks them and still wants something, or says the job is filled, isn't a sent application", async () => {
+  const { pageState, readOutcome } = await import("../src/forms/fill.ts");
+  const page = await browser.newPage();
+  for (const [text, outcome] of [
+    ["Thank you for your application. One more thing: complete the assessment we emailed you to finalize it.", "unconfirmed"],
+    ["Thank you for your application. This position has been filled.", "unconfirmed"],
+    ["Thank you for your application. We will email you if this position has been filled.", "submitted"],
+  ]) {
+    await page.setContent("<p>Apply</p>");
+    const before = await pageState(page);
+    await page.setContent(`<p>${text}</p>`);
+    assert.equal((await readOutcome(page, before)).outcome, outcome, text);
   }
-  const at = (label: string) => res.find((r) => r.field.label === label);
-  assert.equal(at("Phone")?.status, "fill", "the applicant's own box is still filled in");
-  assert.equal(at("Address")?.status, "fill");
-  assert.equal(at("City")?.status, "fill");
-  assert.deepEqual(fields.filter((f) => f.history).map((f) => f.label), ["Employment history: Phone", "Employment history: Address", "Employment history: Location", "Previous employer 1: Zip code", "Past job or school: City"]);
   await page.close();
 });

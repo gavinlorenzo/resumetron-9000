@@ -183,11 +183,10 @@ export const Goal = z.object({
 });
 export type Goal = z.infer<typeof Goal>;
 
-/** goal.yaml as a person writes it: a misspelled setting is an error, because leaving it out would widen the search without a word. */
+/** goal.yaml as a person writes it, with the mistakes that would change the search without a word. */
 export const GoalFile = Goal.extend({
-  eligibility: z.strictObject(Eligibility.unwrap().shape).prefault({}),
-  minSalary: z.number().refine((n) => n === 0 || n >= 1000, "minSalary is a year's pay: $18 an hour is about 37000").nullable().optional(),
-}).strict();
+  minSalary: z.number().refine((n) => n === 0 || n >= 1000, "this is a year's pay, so $18 an hour is about 37000").nullable().optional(),
+}).refine((g) => g.remoteOk || !g.remoteOnly, "remoteOnly is true and remoteOk is false, so no job would fit");
 
 // ---- Standing answers to form questions. Only you write these facts. ----
 

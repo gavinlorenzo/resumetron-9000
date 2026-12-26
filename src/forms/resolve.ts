@@ -508,6 +508,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   }
   if (AI_CHECK.test(label)) return { field: f, status: "needs_human", reason: "this looks like a check for AI-written applications; answer it yourself" };
   const own = bank.answers.find((a) => a.match === exactMatch(label));
+  if (!own && /^(previous|prior|former|past|old)\b.{0,20}\baddress\b/i.test(label)) return missing(f, "only you know where you lived before");
   if (!own && asksAboutAiUse(label)) return { field: f, status: "needs_human", reason: "only you can say how AI was used in your application" };
   const known = inp.known?.find((k) => sameField(k, f));
   // Your contact details fill a box that names one, unless you answered that very question yourself.

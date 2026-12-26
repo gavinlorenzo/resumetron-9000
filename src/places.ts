@@ -49,15 +49,18 @@ function onlyStates(text: string): boolean {
 
 /** Ways people write a place that job postings don't: "Greater Springfield, IL", "within 30 miles of Peoria", "NYC". */
 function plainPlace(l: string): string {
-  const t = l.trim().replace(/^(the )?(greater|metro|downtown|near|around|anywhere in|all of|state of|within \d+ (miles?|mi|km) of|(north|south|east|west|central)(ern)?(?= (illinois|georgia|texas|ohio|florida|california|new york|pennsylvania|michigan|indiana|iowa)\b))\s+/i, "")
+  const t = l.trim().replace(/\s+\d{5}(-\d{4})?$/, "").replace(/^(the )?(greater|metro|downtown|near|around|anywhere in|all of|state of|within \d+ (miles?|mi|km) of|(north|south|east|west|central)(ern)?(?= (illinois|georgia|texas|ohio|florida|california|new york|pennsylvania|michigan|indiana|iowa)\b))\s+/i, "")
     .replace(/\s+(metro(politan)?( area)?|area|region)(?=,|$)/i, "").replace(/^(nyc|new york city)(,.*)?$/i, "New York, NY").replace(/\bsaint\b/gi, "St");
   return t.replace(/^([^,]+[^,\s])\s+([A-Z]{2})$/, (all, city, code) => (STATES[code] ? `${city}, ${code}` : all));
 }
 
 /** A county or a region: postings name a town instead, so it would match next to nothing. */
-export const tooVague = (l: string) => /\b(county|parish|bay area|tri-?state|valley|midwest|northeast|southeast|southwest|northwest|new england)\b/i.test(l) && !/^(sun|castro|apple|simi|moreno|spring|golden|west) valley\b/i.test(l);
+export const tooVague = (l: string) => /\b(county|parish|bay area|tri-?state|valley|midwest|northeast|southeast|southwest|northwest|new england|\w+land area|chicagoland|dfw|socal|norcal)\b/i.test(l) && !/^(sun|castro|apple|simi|moreno|spring|golden|west) valley\b/i.test(l);
 
 const DC = /\bwashington,? d\.?\s?c\b|\bdistrict of columbia\b|^d\.?c\.?$/i;
+
+/** A location that is a whole state, by its name or code. */
+export const wholeState = (l: string) => statesIn(l).length > 0 && onlyStates(l) && !DC.test(l) && !/^new york, /i.test(l);
 
 type Place = Pick<Goal, "locations" | "remoteOk" | "remoteOnly">;
 export interface Home {
@@ -100,7 +103,7 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
   const text = normalize(loc.replace(new RegExp(`,\\s*(${Object.values(STATES).join("|")})\\b`, "gi"), ",").replace(/\bsaint\b/gi, "St"));
   const states = statesIn(loc);
   const abroad = us && !states.length && !HERE.test(loc) ? abroadIn(loc) : undefined;
-  const near = goal.locations.some((written) => {
+  const near = goal.locations.flatMap((l) => l.split(/\s+or\s+|\s*\/\s*/i)).some((written) => {
     const l = plainPlace(written);
     if (DC.test(l)) return DC.test(loc);
     if (us && HERE.test(l) && !statesIn(l).length) return !abroad; // "United States": anywhere in it
@@ -114,8 +117,7 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
     const here = states.length || !us || !home.state ? states : [fullState(home.state)!];
     if (wanted.length && (named.length || states.length) && !here.includes(wanted[0])) return false;
     const city = normalize(l.replace(/,.*$/, ""));
-    const wholeState = named.length && onlyStates(l) && !/^new york, /i.test(l); // "New York, NY" is the city
-    return wholeState ? states.includes(named[0]) : ` ${text} `.includes(` ${city} `);
+    return wholeState(l) ? states.includes(named[0]) : ` ${text} `.includes(` ${city} `);
   });
   return near ? null : `location "${loc}" not in your list`;
 }

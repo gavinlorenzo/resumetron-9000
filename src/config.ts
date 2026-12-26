@@ -29,6 +29,8 @@ export const ProviderConfig = z.discriminatedUnion("type", [
 ]);
 export type ProviderConfig = z.infer<typeof ProviderConfig>;
 
+const fit = z.number().refine((n) => n === 0 || n > 1, "fit runs from 0 to 100, so write 70 and not 0.7");
+
 export const Config = z.object({
   provider: ProviderConfig,
   /** tailored: a custom resume per job. efficiency: reuse standard resumes, near-zero tokens. */
@@ -48,9 +50,9 @@ export const Config = z.object({
     .object({
       maxAgeDays: z.number().default(30),
       minKeywordScore: z.number().default(0.15),
-      minFit: z.number().default(70),
+      minFit: fit.default(70),
       /** Bar when goal.breadth is "broad": roles you're roughly half-qualified for. */
-      minFitBroad: z.number().default(50),
+      minFitBroad: fit.default(50),
       maxScreenPerRun: z.number().default(150),
       /** How screening's five factor ratings combine into the fit score. Normalized, so they needn't sum to 1. */
       weights: z
@@ -172,7 +174,7 @@ export const Config = z.object({
   outreach: z
     .object({
       enabled: z.boolean().default(true),
-      minFit: z.number().default(70),
+      minFit: fit.default(70),
       maxPerJob: z.number().default(2),
       maxPerDay: z.number().default(10),
       /** Where summaries and employers' replies are sent; defaults to the campaign's own inbox. */

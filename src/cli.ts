@@ -41,7 +41,7 @@ import {
   type Workspace, findProvider, initWorkspace, loadAnswers, loadConfig, loadGoal, loadPool, loadStandards, loadStories, workspaceAt, writeYaml,
 } from "./workspace.ts";
 import { Goal, bullets } from "./schema.ts";
-import { tooVague } from "./places.ts";
+import { tooVague, wholeState } from "./places.ts";
 
 const log = (s: string) => console.log(s);
 const program = new Command()
@@ -997,7 +997,10 @@ program
       try {
         if (what === "pool") loadPool(w);
         if (what === "goal") {
-          const vague = loadGoal(w).locations.filter(tooVague);
+          const { locations } = loadGoal(w);
+          const vague = locations.filter(tooVague);
+          const states = locations.filter(wholeState);
+          if (states.length && states.length < locations.length) log(`note ${states.map((s) => `"${s}"`).join(", ")} in ${path} takes in the whole state. If it belongs to a town, write the two together in quotes: "Springfield, IL"`);
           check(!vague.length, vague.length ? `locations in ${path}: job postings name a town, so list the towns and cities for ${vague.map((v) => `"${v}"`).join(", ")}` : `${what} ${path}`);
           continue;
         }

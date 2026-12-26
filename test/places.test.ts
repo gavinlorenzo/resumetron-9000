@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { placeProblem, tooVague } from "../src/places.ts";
-import { GoalFile } from "../src/schema.ts";
+import { placeProblem, tooVague, wholeState } from "../src/places.ts";
+import { loadAnswers, loadConfig, loadGoal, workspaceAt } from "../src/workspace.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const goal = { locations: ["Springfield", "Cleveland, GA"], remoteOk: true, remoteOnly: false };
 const home = { country: "United States", state: "IL" };
@@ -61,9 +64,31 @@ test("the ways people write a place", () => {
   assert.ok(tooVague("Sangamon County, IL") && tooVague("Bay Area") && !tooVague("Sun Valley, ID") && !tooVague("Springfield, IL"));
 });
 
-test("a misspelled setting in goal.yaml is an error, and so is an hourly wage as a year's pay", () => {
-  assert.throws(() => GoalFile.parse({ location: ["Springfield, IL"] }), /location/);
-  assert.throws(() => GoalFile.parse({ eligibility: { citizen: true } }), /citizen/);
-  assert.throws(() => GoalFile.parse({ minSalary: 18 }), /year/);
-  assert.equal(GoalFile.parse({ locations: ["Springfield, IL"], minSalary: 45000 }).minSalary, 45000);
+test("two places in one line, a ZIP code, and a state on its own", () => {
+  const at = (wanted: string, location: string) => placeProblem({ location, title: "Clerk", remote: false }, { locations: [wanted], remoteOk: true, remoteOnly: false }, { country: "United States", state: "IL" });
+  for (const wanted of ["Chicago or Springfield", "Chicago/Springfield, IL", "Springfield IL 62701", "Springfield, IL 62701"]) assert.equal(at(wanted, "Springfield, IL"), null, wanted);
+  assert.ok(tooVague("Chicagoland"));
+  assert.ok(wholeState("IL") && wholeState("Illinois") && !wholeState("Springfield, IL") && !wholeState("Washington, DC") && !wholeState("New York, NY"));
+});
+
+test("a misspelled setting is an error in every file, and so is a number on the wrong scale", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rt-"));
+  const w = workspaceAt(dir);
+  const provider = "provider: { type: openai, model: test }\n";
+  const config = (text: string) => (writeFileSync(w.config, provider + text), () => loadConfig(w));
+  const goal = (text: string) => (writeFileSync(w.goal, text), () => loadGoal(w));
+  try {
+    assert.throws(config("outreach: { enable: false }"), /"outreach\.enable"/);
+    assert.throws(config("quota: { maxperday: 2 }"), /"quota\.maxperday"/);
+    assert.throws(config("matching: { minFit: 0.7 }"), /0 to 100/);
+    assert.equal(config("quota: { maxPerDay: 2 }")().quota.maxPerDay, 2);
+    assert.throws(goal("location: [Springfield]"), /"location"/);
+    assert.throws(goal("eligibility: { citizen: true }"), /"eligibility\.citizen"/);
+    assert.throws(goal("minSalary: 18"), /year/);
+    assert.throws(goal("remoteOk: false\nremoteOnly: true"), /no job would fit/);
+    writeFileSync(w.answers, "answer:\n  - { match: a, answer: b }\n");
+    assert.throws(() => loadAnswers(w), /"answer"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

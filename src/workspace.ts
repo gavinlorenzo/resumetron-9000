@@ -37,13 +37,30 @@ export function workspaceAt(home?: string): Workspace {
   };
 }
 
+/** Settings in the file that nothing reads. A misspelled "enabled" would leave on what the person meant to turn off. */
+function unknownKeys(written: unknown, read: unknown, at = ""): string[] {
+  if (Array.isArray(written)) return Array.isArray(read) ? written.flatMap((w, i) => unknownKeys(w, read[i], `${at}[${i + 1}]`)) : [];
+  if (!written || !read || typeof written !== "object" || typeof read !== "object") return [];
+  return Object.entries(written).flatMap(([k, v]) => {
+    const path = at ? `${at}.${k}` : k;
+    return k in read ? unknownKeys(v, (read as Record<string, unknown>)[k], path) : v == null ? [] : [path];
+  });
+}
+
 function readYaml<S extends z.ZodType>(path: string, schema: S, hint: string): z.output<S> {
   if (!existsSync(path)) throw new Error(`${path} does not exist. ${hint}`);
+  const refuse = (why: string) => new Error(`${path} has a mistake: ${why}`);
+  let written: unknown;
   try {
-    return schema.parse(YAML.parse(readFileSync(path, "utf8")) ?? {});
+    written = YAML.parse(readFileSync(path, "utf8")) ?? {};
   } catch (e) {
-    throw new Error(`${path} is invalid: ${e instanceof Error ? e.message : e}`);
+    throw refuse(e instanceof Error ? e.message : String(e));
   }
+  const read = schema.safeParse(written);
+  if (!read.success) throw refuse(read.error.issues.map((i) => `${i.path.join(".") || "the file"}: ${i.message}`).join("; "));
+  const unknown = unknownKeys(written, read.data);
+  if (unknown.length) throw refuse(`there is no setting called ${unknown.map((k) => `"${k}"`).join(", ")}. Check the spelling, or remove it`);
+  return read.data;
 }
 
 export function writeYaml(path: string, value: unknown): void {
