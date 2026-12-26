@@ -11,6 +11,7 @@ import { extractFields } from "./forms/extract.ts";
 import { type Sent, asksForCode, declineCookies, enterCode, fillForm, noticeOver, overwritten, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { isPaylocityUrl, nextStep, passResumePopup, stepOf } from "./forms/paylocity.ts";
+import { secondLook } from "./forms/proofread.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, lengthened, openAdvert, personPassed, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, workdayTenant, verificationLinkIn } from "./forms/workday.ts";
 import { unfinished } from "./guard.ts";
@@ -335,6 +336,11 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
       if (changed.length) await fillForm(page, changed);
       failed.push(...(await overwritten(page, changed)).map((r) => r.field.label));
     }
+    if (!unresolved.length && !failed.length) {
+      const here = all.splice(stepStart);
+      unresolved.push(...(await secondLook(ctx.llm, page, here, applicant(ctx))));
+      all.push(...here);
+    }
     writeFields(ctx, job, packet, all);
     await screenshotForm(page, packet);
     if (unresolved.length || failed.length) return { status: "needs_human", detail: needYou(unresolved, failed) };
@@ -440,6 +446,11 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
     }
     const failed = await fillForm(page, resolutions);
     for (const r of resolutions) if (r.status === "fill") answered.push({ label: r.field.label, value: Array.isArray(r.value) ? r.value.join(", ") : String(r.value) });
+    if (!unresolved.length && !failed.length) {
+      const doubts = await secondLook(ctx.llm, page, resolutions, applicant(ctx));
+      for (const d of doubts) all.splice(all.findIndex((r) => r.field.label === d.field.label), 1, d);
+      unresolved.push(...doubts);
+    }
     if (unresolved.length || failed.length) {
       writeFields(ctx, job, packet, all);
       await screenshotForm(page, packet);

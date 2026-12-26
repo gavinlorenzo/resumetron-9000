@@ -542,6 +542,25 @@ test("a place that isn't the applicant's home is never filled with it, on any hi
   await page.close();
 });
 
+test("an answer the last reading finds wrong goes to the person, and their own answer to it stands", async () => {
+  const { secondLook } = await import("../src/forms/proofread.ts");
+  const page = await browser.newPage();
+  await page.setContent('<form><label>Name <input required></label><h3>Seconded by</h3><label>Full name <input required></label></form>');
+  const applicant = formInputs(examplePool()).applicant;
+  const answers = async () => (await extractFields(page)).map((field) => ({ field, status: "fill" as const, value: "Jordan Rivera", source: "identity" as const }));
+  let read = "";
+  const llm = { complete: async (req: any) => ((read = req.messages[0].content), { text: '{"wrong": [{"box": 2, "why": "it asks for the person who seconds you"}]}', usage: { input: 1, output: 1, cached: 0 } }) } as any;
+  const all: any[] = await answers();
+  const [doubt] = await secondLook(llm, page, all, applicant);
+  assert.match(read, /Seconded by\nFull name\n\[\[2: Jordan Rivera\]\]/);
+  assert.equal(all[0].status, "fill");
+  assert.equal(all[1], doubt);
+  assert.match(doubt.reason, /seconds you/);
+  const theirs: any[] = (await answers()).map((a) => ({ ...a, source: "saved" }));
+  assert.deepEqual(await secondLook(llm, page, theirs, applicant), []);
+  await page.close();
+});
+
 test("a name under a heading about somebody else is never the applicant's", async () => {
   const page = await browser.newPage();
   const own = '<label>Name <input name="n" required></label><label>Email <input type="email" required></label>';
