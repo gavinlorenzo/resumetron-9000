@@ -75,7 +75,7 @@ async function screenshotForm(page: Page, packet: Packet): Promise<void> {
   await pin(false).catch(() => {});
 }
 
-interface FormResult {
+export interface FormResult {
   status: "ready" | "needs_human" | "submitted" | "unconfirmed" | "failed" | "rejected" | "skipped";
   detail: string;
   stop?: Stop;

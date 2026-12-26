@@ -86,7 +86,10 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
   if (!goal.locations.length) return null;
   const text = normalize(loc);
   const states = statesIn(loc);
+  const abroad = us && !states.length && !HERE.test(loc) ? abroadIn(loc) : undefined;
   const near = goal.locations.some((l) => {
+    // "Athens, Greece" is not the Athens in Georgia.
+    if (abroad && !abroadIn(l)) return false;
     // A town given without a state is in the seeker's own.
     const named = statesIn(l);
     const wanted = named.length || !us || !home.state ? named : [fullState(home.state)!];
@@ -95,7 +98,7 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
     const here = states.length || !us || !home.state ? states : [fullState(home.state)!];
     if (wanted.length && (named.length || states.length) && !here.includes(wanted[0])) return false;
     const city = normalize(l.replace(/,.*$/, ""));
-    return ` ${text} `.includes(` ${city} `) || Boolean(named.length && onlyStates(l));
+    return named.length && onlyStates(l) ? states.includes(named[0]) : ` ${text} `.includes(` ${city} `);
   });
   return near ? null : `location "${loc}" not in your list`;
 }

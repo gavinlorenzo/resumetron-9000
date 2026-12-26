@@ -37,3 +37,14 @@ test("a remote job is out only when its listing limits it to somewhere else", ()
   assert.equal(remote("Remote - US or Canada"), null);
   assert.match(remote("Remote", { remoteRegions: ["Canada"] })!, /Canada/);
 });
+
+test("a whole state as a location takes that state, and a town never takes its namesake abroad", () => {
+  const at = (location: string, wanted: string[]) => placeProblem({ location, title: "Clerk", remote: false }, { locations: wanted, remoteOk: true, remoteOnly: false }, { country: "United States", state: "GA" });
+  for (const state of ["GA", "Georgia"]) {
+    for (const ok of ["Macon, GA", "Savannah, Georgia, United States"]) assert.equal(at(ok, [state]), null, ok);
+    for (const no of ["London, United Kingdom", "Singapore", "Paris", "Not specified", "Athens, Attica, Greece", "Austin, TX"]) assert.ok(at(no, [state]), no);
+  }
+  assert.equal(at("Athens, GA", ["Athens"]), null);
+  assert.equal(at("Athens", ["Athens"]), null);
+  assert.ok(at("Athens, Attica, Greece", ["Athens"]));
+});

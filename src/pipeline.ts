@@ -1,5 +1,5 @@
 import { availability } from "./forms/judge.ts";
-import { FIRST_STEP, Gone, TurnedAway, applicant, checkForm, processForm } from "./apply.ts";
+import { FIRST_STEP, type FormResult, Gone, TurnedAway, applicant, checkForm, processForm } from "./apply.ts";
 import { addAlerts, type CampaignCtx, FROM_INDEX, applyPlan, discoverBoards, gather, linkForm, matchesExclusion, planCampaign, sweepNewBoards, syncGoal } from "./campaign.ts";
 import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
@@ -16,7 +16,7 @@ import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, pickStandard, pickTitles, relevance, screenJobs, tooOld, worthApplying } from "./match.ts";
 import { findOwnForm } from "./ownform.ts";
 import { followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
-import { packetDir, packetIn, readFields, writeFieldsFile } from "./packets.ts";
+import { type Packet, packetDir, packetIn, readFields, writeFieldsFile } from "./packets.ts";
 import type { Home } from "./places.ts";
 import { preparePacket } from "./prepare.ts";
 import { releaseAnswered } from "./questions.ts";
@@ -324,6 +324,56 @@ async function searchEmployerSites(ctx: Ctx, camp: CampaignCtx, minFit: number, 
   }
 }
 
+/** Applications worked on at once, each on a different site. Only one is ever being sent. */
+const AT_ONCE = 3;
+
+type Prepared = { closed: string } | { blocked: FormResult } | { packet: Packet };
+
+/**
+ * Gets applications ready a few ahead of their turn: is the posting still open, can its form be answered, and
+ * then its documents. What it has to say is kept until the job's turn, so the log reads in order.
+ */
+function workAhead(ctx: Ctx, { mode, rejectIfClosed }: Pick<Run, "mode" | "rejectIfClosed">, queue: Candidate[]) {
+  const started = new Map<string, { host: string; lines: string[]; result: Promise<Prepared> }>();
+  const start = (p: Candidate) => {
+    const lines: string[] = [];
+    const quiet = { ...ctx, log: (s: string) => void lines.push(s) };
+    const result = (async (): Promise<Prepared> => {
+      const closed = await rejectIfClosed(p.job);
+      if (closed) return { closed };
+      const ready = p.row.packet_dir ? packetIn(p.row.packet_dir, ctx.pool.contact.name) : undefined;
+      if (ready) return { packet: ready };
+      // Read the form before writing anything for it: one only you can answer costs no tokens.
+      const blocked = await checkForm(quiet, p.job, packetDir(ctx.ws.applications, p.job), mode);
+      return blocked ? { blocked } : { packet: await preparePacket(quiet, p.job, mode, p.standard) };
+    })();
+    result.catch(() => {}); // reported when its turn comes
+    started.set(p.job.id, { host: new URL(p.job.applyUrl).host, lines, result });
+  };
+  return {
+    async take(p: Candidate, room: number, skip: (p: Candidate) => boolean): Promise<Prepared> {
+      if (!started.has(p.job.id)) start(p);
+      const later = queue.slice(queue.indexOf(p) + 1);
+      for (const next of later) {
+        // Never more than today's free places, so nothing is written that can't go out.
+        if (started.size >= Math.min(AT_ONCE, room)) break;
+        const { host } = new URL(next.job.applyUrl);
+        const busy = [...started.entries()].some(([id, s]) => s.host === host || companyKey(ctx.ledger.must(id).company) === companyKey(next.job.company));
+        if (!started.has(next.job.id) && !busy && !isWorkdayUrl(next.job.applyUrl) && !skip(next)) start(next);
+      }
+      const mine = started.get(p.job.id)!;
+      try {
+        return await mine.result;
+      } finally {
+        started.delete(p.job.id);
+        for (const line of mine.lines) ctx.log(line);
+      }
+    },
+    /** Lets what was started finish, so nothing is still running when the browser closes. */
+    settled: () => Promise.allSettled([...started.values()].map((s) => s.result)),
+  };
+}
+
 /**
  * Prepares and applies within quota: each strategy track gets its share of today's slots,
  * best fit first within a track; slots a track can't use go to the best remaining jobs.
@@ -335,7 +385,10 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
   let finished = false;
   let unwritten: Candidate | undefined; // the best match that stopped before its resume was written
   const refusing = new Map<string, number>(); // site -> its other jobs left for the next run
-  for (const p of orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg)), room, mode)) {
+  const queue = orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg)), room, mode);
+  const ahead = workAhead(ctx, { mode, rejectIfClosed }, queue);
+  const pastLimit = (p: Candidate) => p.row.status !== "ready" && ledger.companyCount30d(p.job.company, true) >= cfg.quota.maxPerCompanyPer30Days;
+  for (const p of queue) {
     if (room <= 0) break;
     const onWorkday = isWorkdayUrl(p.job.applyUrl);
     if (resting(ledger, p.job.applyUrl)) continue;
@@ -344,19 +397,16 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
       refusing.set(host, refusing.get(host)! + 1);
       continue;
     }
-    if (p.row.status !== "ready" && ledger.companyCount30d(p.job.company, true) >= cfg.quota.maxPerCompanyPer30Days) continue;
+    if (pastLimit(p)) continue;
     log(`\n> ${p.job.company} | ${p.job.title}  (fit ${p.row.fit ?? "?"})`);
-    const closed = await rejectIfClosed(p.job);
-    if (closed) {
-      log(`  closed: ${closed}`);
-      continue;
-    }
     try {
-      const dir = packetDir(ctx.ws.applications, p.job);
-      const ready = p.row.packet_dir ? packetIn(p.row.packet_dir, ctx.pool.contact.name) : undefined;
-      // Read the form before writing anything for it: one only you can answer costs no tokens.
-      const blocked = ready ? undefined : await checkForm(ctx, p.job, dir, mode);
-      const result = blocked ?? (await processForm(ctx, p.job, ready ?? (await preparePacket(ctx, p.job, mode, p.standard)), { submit: sending, mode, signIn: !dryRun }));
+      const prepared = await ahead.take(p, room, (next) => pastLimit(next) || resting(ledger, next.job.applyUrl) || refusing.has(new URL(next.job.applyUrl).host));
+      if ("closed" in prepared) {
+        log(`  closed: ${prepared.closed}`);
+        continue;
+      }
+      const blocked = "blocked" in prepared ? prepared.blocked : undefined;
+      const result = "packet" in prepared ? await processForm(ctx, p.job, prepared.packet, { submit: sending, mode, signIn: !dryRun }) : prepared.blocked;
       if (onWorkday && result.stop === "human_check") {
         // Asking again right away only makes it worse. Each job gets one more try after a day, then it's yours.
         ledger.setMeta("workdayPausedUntil", new Date(Date.now() + 86_400_000).toISOString());
@@ -366,7 +416,7 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
           continue;
         }
       }
-      ledger.setStatus(p.job.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: ready?.dir ?? dir });
+      ledger.setStatus(p.job.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: "packet" in prepared ? prepared.packet.dir : packetDir(ctx.ws.applications, p.job) });
       const started = result.status === "ready" && result.detail.includes(FIRST_STEP);
       bump(started ? "started" : result.status);
       log(`  ${started ? "started" : result.status}: ${result.detail}`);
@@ -402,7 +452,10 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
         room--;
         continue;
       }
-      if (await providerDown(ctx.llm)) throw new Outage(e);
+      if (await providerDown(ctx.llm)) {
+        await ahead.settled();
+        throw new Outage(e);
+      }
       if (/^provider (command|returned)/.test(errorMessage(e))) {
         log(`  the AI stopped answering for a moment (${errorMessage(e)}); this one waits for the next run`);
         continue;
@@ -412,6 +465,7 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
       bump("needs_human");
     }
   }
+  await ahead.settled();
   // A trial run should still have something to show for its best match.
   const first = ledger.screened(minFit).find((r) => !r.packet_dir);
   const example = unwritten ?? (first && { row: first, job: ledger.job(first), standard: undefined });
@@ -495,7 +549,7 @@ async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClos
 /** Days of applications to keep screened and waiting. Screening stops there, so no tokens go to jobs that would expire unsent. */
 const STOCK_DAYS = 3;
 /** Model calls screening makes at once. */
-const SCREENERS = 3;
+const SCREENERS = 6;
 /** The same posting can score this many points higher or lower on another reading, so a score this close to the bar is the average of two. */
 const CLOSE_CALL = 5;
 
