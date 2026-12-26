@@ -55,6 +55,8 @@ export async function sendDigest(ctx: DigestCtx, waiting: JobRow[]): Promise<voi
   }
   if (!best.length) return; // nothing to act on is not worth an email
   const sent = ledger.sentApplications().filter((a) => a.submitted_at > (last || new Date(Date.now() - 86_400_000).toISOString()));
+  const named = (a: { company: string; title: string }) => `- ${a.company.trim()}: ${a.title.trim()}`;
+  const [arrived, unsure] = [sent.filter((a) => ledger.must(a.id).status === "submitted"), sent.filter((a) => ledger.must(a.id).status !== "submitted")];
   const attachments = best.flatMap(({ row, packet }) => {
     if (!packet) return [];
     // Five files called "Resume.pdf" can't be told apart.
@@ -68,7 +70,8 @@ export async function sendDigest(ctx: DigestCtx, waiting: JobRow[]): Promise<voi
   const subject = `${best.length} job${best.length === 1 ? "" : "s"} worth applying to: ${best.map((b) => b.row.company.trim()).join(", ")}`.slice(0, 150);
   const text = [
     ...best.map(({ row, packet }, i) => `${i + 1}. ${describe(cfg, ledger, row, packet)}`),
-    ...(sent.length ? [`Already sent for you, so there is nothing to do:\n${sent.map((a) => `- ${a.company.trim()}: ${a.title.trim()}`).join("\n")}`] : []),
+    ...(arrived.length ? [`Already sent for you, so there is nothing to do:\n${arrived.map(named).join("\n")}`] : []),
+    ...(unsure.length ? [`These may not have arrived, because the site never confirmed them. Look for a confirmation email before you apply again:\n${unsure.map(named).join("\n")}`] : []),
   ].join("\n\n----------\n\n");
   await mailbox.send({ to: summaryTo(cfg), subject, text, attachments });
   for (const { row } of best) ledger.setScreen(row.id, { ...screenOf(row), emailed: true });

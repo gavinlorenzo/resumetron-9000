@@ -68,7 +68,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
   if (settle({ rtId: "", label: q.label, kind: q.kind, required: true, options: q.options }, answer, "saved").status !== "fill" || (q.kind === "combobox" && notOffered(q, answer))) {
     throw new Error(`"${answer}" isn't one of the form's choices for "${q.label}": ${q.options.join(" / ")}`);
   }
-  if (!onlyJob && (ABOUT_EMPLOYER.test(q.label) || aboutThisJob(q.label) || bareDate(q.label))) {
+  if (!onlyJob && (theirsAlone(q.label) || aboutThisJob(q.label) || bareDate(q.label))) {
     for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
     return;
   }
@@ -108,7 +108,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
   const judged = new Map<string, Resolved>(); // read against one employer's form and posting
   const at = (row: JobRow, f: Pick<FieldRecord, "label" | "options">) => `${row.id}|${keyOf(f)}`;
   for (const { file } of waiting) {
-    for (const f of file.fields.filter((f) => isOpen(f) && !ABOUT_EMPLOYER.test(f.label) && !aboutThisJob(f.label) && !bareDate(f.label))) {
+    for (const f of file.fields.filter((f) => isOpen(f) && !theirsAlone(f.label) && !aboutThisJob(f.label) && !bareDate(f.label))) {
       const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
       const field = { rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [] };
       const r = own && settle(field, own.answer, "bank", "your answer to this question");
@@ -159,5 +159,8 @@ const isOpen = (f: FieldRecord) => f.status === "needs_human";
 const keyOf = (f: Pick<FieldRecord, "label" | "options">) => `${questionKey(f.label)}|${(f.options ?? []).join("|")}`;
 /** Questions whose honest answer depends on which employer is asking. */
 const ABOUT_EMPLOYER = /\b(work(ed|ing)?|employ(ed|ee|ment)|appl(y|ied)|interviewed|relatives?|related|family|friends?|know|referred|contractor|intern(ed)?)\b.*\b(us|here|(this|our|the) (company|employer|organi[sz]ation|firm|agency|team))\b|\b(our|this) (communit(y|ies)|products?|platform|app|customers?)\b/i;
+/** A history or a tie with an employer. Asked without saying whose, it means the one asking, so its answer is never used for another. */
+const TIES = /\b(former|current|previous(ly)?|past|prior|ever|before|already)\b.*\b(employees?|employed by|contractors?|interns?|interned|interviewed|appl(y|ied)|application)\b|\b(employee|employed by|interned|interviewed|appl(y|ied))\b.*\b(before|previously|ever|already|in the past|past)\b|\bre-?hire\b|\b(terminated|dismissed|discharged|fired|let go|asked to (leave|resign))\b|\brelat(ed|ives?)\b|\breferred\b|\bworked (for|at|in) (one of|any of|a|an|this|these|the)\b.*\b(location|store|branch|office|site|subsidiar\w*|affiliate|compan(y|ies)|organi[sz]ation)/i;
+const theirsAlone = (label: string) => ABOUT_EMPLOYER.test(label) || TIES.test(label);
 /** One entry in the queue: a question asked by several employers, or one that is about this employer or this job. */
-const questionOf = (f: FieldRecord, row: JobRow) => (aboutThisJob(f.label) ? `${row.id}|` : ABOUT_EMPLOYER.test(f.label) ? `${row.company}|` : "") + keyOf(f);
+const questionOf = (f: FieldRecord, row: JobRow) => (aboutThisJob(f.label) ? `${row.id}|` : theirsAlone(f.label) ? `${row.company}|` : "") + keyOf(f);

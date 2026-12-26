@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -665,6 +665,34 @@ test("reading a resume leaves out invented skills and numbers, and points out a 
   const got = await importPool(llm, [{ name: "resume.txt", text }]);
   assert.deepEqual(got.doubtful, ["Senior Policy Director"]);
   assert.deepEqual(got.dropped.map((d) => d.split(" [")[0]), ["GPA: 3.9", "Python"]);
+});
+
+test("an answer about ties to one employer is never saved for the others", async () => {
+  const { openQuestions, answerQuestion } = await import("../src/questions.ts");
+  const { Ledger } = await import("../src/ledger.ts");
+  const { loadAnswers, workspaceAt } = await import("../src/workspace.ts");
+  const { writeFieldsFile, readFields } = await import("../src/packets.ts");
+  const root = mkdtempSync(join(tmpdir(), "rt-ties-"));
+  dirs.push(root);
+  const ws = workspaceAt(root);
+  const ledger = new Ledger(":memory:");
+  const own = ["Are you a former employee?", "Have you applied before?", "Are you related to a current employee?", "Are you eligible for rehire?", "Have you ever been terminated by this organization?", "Have you worked at one of our locations before?"];
+  const general = ["Are you currently employed?", "Do you have a driver's license?"];
+  for (const id of ["acme", "bolt"]) {
+    ledger.addJobs([{ id, source: "x", company: id, title: "Clerk", location: "", url: `https://x.example/${id}`, applyUrl: `https://x.example/${id}`, description: "", remote: true, autoApplicable: true } as any], "q:1");
+    const dir = join(root, id);
+    mkdirSync(dir);
+    writeFieldsFile(dir, { fields: [...own, ...general].map((label) => ({ label, kind: "text", required: true, options: [], status: "needs_human", reason: "ask" })) } as any);
+    ledger.setStatus(id, "matched");
+    ledger.setStatus(id, "needs_human", { packet_dir: dir });
+  }
+  const asked = openQuestions(ledger);
+  for (const label of own) assert.equal(asked.filter((q) => q.label === label).length, 2, label);
+  for (const label of general) assert.equal(asked.filter((q) => q.label === label).length, 1, label);
+  answerQuestion(ws, ledger, asked.find((q) => q.label === own[0] && q.jobs[0].id === "acme")!, "No");
+  assert.equal(loadAnswers(ws).answers.length, 0);
+  assert.equal(readFields(join(root, "bolt"))!.fields[0].status, "needs_human");
+  ledger.close();
 });
 
 test("what longer forms ask is named until an answer covers it, in any words", async () => {

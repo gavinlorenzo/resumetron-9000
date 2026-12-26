@@ -484,7 +484,7 @@ const sameField = (k: Known, f: FormField) => k.label === f.label && k.kind === 
 
 /** A day to start work that has already gone by. */
 const passed = (f: FormField, value: string | string[]) =>
-  (f.kind === "date" || Boolean(f.format)) && !f.history && !f.section && /\b(start|available|availability|begin)\b/i.test(f.label) && Date.parse(String(value)) < Date.now() - 86_400_000;
+  (f.kind === "date" || Boolean(f.format) || /^\s*([a-z]{3,9}\.? \d{1,2}(st|nd|rd|th)?,? \d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d\d-\d\d)\s*$/i.test(String(value))) && !f.history && !f.section && /\b(start|available|availability|begin)\b/i.test(f.label) && Date.parse(String(value).replace(/(\d)(st|nd|rd|th)\b/i, "$1")) < Date.now() - 86_400_000;
 
 /** An email, phone or link box holding something else: never sent, whatever it was read from. */
 export const malformed = (f: FormField, value: string | string[]) => {

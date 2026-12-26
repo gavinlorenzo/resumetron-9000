@@ -486,7 +486,7 @@ const SAYS_NOTHING = /\b(no (results|options|file)|loading|search|select(ed)?|ch
 const ANOTHER_PERSON = /\b(emergency|a person (we|you|who)|someone (we|you|who)|parents?|guardian|spouse|next of kin|your (manager|supervisor))\b/i;
 /** A name asked for again to sign with is the applicant's. */
 const SIGNS = /\b(disabilit(y|ies)|self-?identif\w*|sign(ed|ing|ature)?|certif\w*|acknowledg\w*|consent|agree\w*)\b|\b(applicant|candidate)(['’]s)?\b|\byour (name|details|information|contact)\b/i;
-const SOMEONE_ELSE = /\b(witness\w*|notar\w*|prepare[rd]|interpreter|translator|recommend\w*|refer(red|ral|rer|ence|ee)s?|other than|someone|on behalf|parent|guardian|supervisor|manager|physician|doctor)\b/i;
+const SOMEONE_ELSE = /\b(witness\w*|notar\w*|prepare[rd]|interpreter|translator|recommend\w*|refer(red|ral|rer|ence|ee)s?|other than|someone|on behalf|parent|guardian|supervisor|manager|physician|doctor|contact person|colleagues?|co-?workers?|friend|teacher|instructor|adult|co-?applicant|another|spouse|partner|former)\b/i;
 /** Whether a heading is over a place for the applicant to sign, and nobody else. */
 export const theySign = (heading: string) => SIGNS.test(heading) && !SOMEONE_ELSE.test(heading);
 /** A second name or phone on a page is rarely the applicant's again, unless its label says so. */

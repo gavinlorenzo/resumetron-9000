@@ -74,6 +74,8 @@ const DEGREE: [RegExp, number][] = [
 /** "Currently enrolled in a Bachelor's program" is met by a student, not by a graduate. */
 const STUDYING = /\b(enrolled|enrollment|pursuing|working (on|toward)|student|undergraduates?|sophomore|junior|senior year|in progress|expected graduation|progress toward)\b/i;
 const DEGREE_LEVEL: Record<NonNullable<Eligibility["degree"]>, number> = { none: 0, associate: 1, bachelor: 2, master: 3, doctorate: 4 };
+/** Someone else's degree: "help our MBA students register", "faculty who hold a PhD". */
+const OTHERS_DEGREE = /\b(our|with|for|to|assist|help|support) ([a-z]+ ){0,2}(mba|ph\.?d\.?|doctoral|master'?s|bachelor'?s|degree) (students?|candidates?|programs?|faculty)\b|\b(faculty|professors?|staff|physicians|clients|colleagues|team members|scientists|researchers) (who|that) (hold|have)\b/i;
 const EQUIVALENT = /\b((or|an) equivalent|equivalent combination|equivalent (work |professional )?experience|or (related|relevant) experience|in lieu of)\b/i;
 const LANGUAGES = "spanish french german mandarin chinese cantonese japanese korean portuguese italian arabic russian hindi urdu vietnamese tagalog polish dutch hebrew farsi persian turkish greek swahili haitian creole somali ukrainian bengali punjabi gujarati tamil telugu amharic asl".split(" ").concat("american sign language", "sign language");
 const LANG_REQ = new RegExp(
@@ -124,8 +126,10 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
     if (need >= 2) hits.push({ hit: { gate: "years", quote: years.c.slice(0, 240), detail: `asks for ${need}+ years of experience` }, conflict });
   }
 
-  for (const c of cls) {
-    if (!/\b(degree|diploma)\b|\b(ph\.?d|mba|doctorate)\b/i.test(c) || !REQUIRED.test(c) || NOT_NEEDED.test(c) || SOFT.test(c) || EQUIVALENT.test(c) || STUDYING.test(c)) continue;
+  // "Bachelor's degree required. High school diploma accepted with experience."
+  const lessWillDo = cls.some((c) => /\b(high school|ged)\b.*\b(accepted|considered|sufficient)\b/i.test(c));
+  for (const c of lessWillDo ? [] : cls) {
+    if (!/\b(degree|diploma)\b|\b(ph\.?d|mba|doctorate)\b/i.test(c) || !REQUIRED.test(c) || NOT_NEEDED.test(c) || SOFT.test(c) || EQUIVALENT.test(c) || STUDYING.test(c) || OTHERS_DEGREE.test(c)) continue;
     if (/\bor\b/i.test(c) && YEARS.test(c)) continue; // "a master's degree or 2 years of experience": the model weighs the choice
     // "Bachelor's or Master's degree required" is met by the lower one.
     const level = Math.min(...DEGREE.filter(([re]) => re.test(c)).map(([, n]) => n));

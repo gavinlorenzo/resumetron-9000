@@ -246,7 +246,7 @@ const splitPlaces = (v: unknown) => {
     return v.reduce<unknown[]>((all, one) => (typeof one === "string" && /^[A-Z]{2}$/.test(one.trim()) && fullState(one.trim()) !== one.trim() && typeof all.at(-1) === "string" && !/,|^[A-Z]{2}$/.test(all.at(-1) as string) ? [...all.slice(0, -1), `${all.at(-1)}, ${one.trim()}`] : [...all, one]), []);
   }
   if (typeof v !== "string") return v;
-  return v.split(/[;\n]|\s+and\s+/).flatMap((group) =>
+  return v.split(/[;\n]|\s+(?:and|or)\s+/).flatMap((group) =>
     group.split(",").map((t) => t.trim()).filter(Boolean).reduce<string[]>((all, t) => {
       const last = all.at(-1);
       const state = STATE_NAMES.has((fullState(t) ?? "").toLowerCase());

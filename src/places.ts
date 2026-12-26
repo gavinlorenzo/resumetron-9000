@@ -88,7 +88,7 @@ const placesIn = (loc: string) => (KNOWN_CITY.test(loc) && /,\s*new york\b(?!,? 
 /** Why this job can't be done from where the seeker is or wants to be, or null. */
 export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "remoteRegions">, goal: Place, home: Home): string | null {
   const us = isUs(home.country);
-  const loc = job.location;
+  const loc = job.location.replace(/\bNYC\b/g, "New York, NY");
   if (job.remote && goal.remoteOk) {
     if (job.remoteRegions?.length && home.country) {
       const c = normalize(home.country);
@@ -137,7 +137,7 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
     if (wanted.length && (named.length || states.length) && !here.includes(wanted[0])) return false;
     // "Raleigh-Durham" is two cities, and Winston-Salem is one.
     const city = l.replace(/,.*$/, "");
-    const cities = [city, ...city.split(/\s*[-–]\s*/).filter((c) => c.length > 3)].map(normalize);
+    const cities = [city, ...city.split(/\s*[-–]\s*/).filter((c) => c.length > 3), ...(/^new york( city)?$/i.test(city.trim()) ? ["Manhattan", "Brooklyn", "Queens", "Bronx"] : [])].map(normalize);
     return wholeState(l) ? states.includes(named[0]) : cities.some((c) => ` ${text} `.includes(` ${c} `));
   });
   return near ? null : `location "${loc}" not in your list`;
