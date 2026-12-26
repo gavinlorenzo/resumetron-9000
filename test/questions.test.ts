@@ -508,6 +508,7 @@ test("a question in plain text is read, and one that can't be read is never answ
   };
   assert.deepEqual((await labels(`<h3>Eligibility</h3><p>Are you under 18?</p>${yesNo("age-18")}<h3>Screening</h3><p>Do you object to a check?<br>${yesNo("check")}</p>`)).map((f) => f.label), ["Are you under 18?", "Do you object to a check?"]);
   assert.deepEqual((await labels(`<fieldset><legend>Eligibility</legend><p>Are you under 18?</p>${yesNo("a")}<p>Can you lift 50 pounds?</p>${yesNo("b")}</fieldset>`)).map((f) => f.label), ["Are you under 18?", "Can you lift 50 pounds?"]);
+  assert.deepEqual((await labels(`<div class="field"><input type="hidden" name="consent[marketing]" value="0"><label><input type="checkbox" name="consent[marketing]" value="1">You can contact me about future jobs</label></div>`)).map((f) => f.label), ["You can contact me about future jobs"]);
   const unread = await labels(`<div class="field">${yesNo("over-18")}</div><div><input name="q_17" required></div>`);
   assert.deepEqual(unread.map((f) => f.label), ["Unlabeled question", "Unlabeled question"]);
   const answers = await resolveFields(unread.map((f) => ({ ...f, required: true })), formInputs(examplePool(), [{ match: "18|question", answer: "Yes" }]));

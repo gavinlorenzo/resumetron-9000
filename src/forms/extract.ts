@@ -202,7 +202,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const l = c?.querySelector(".application-label,label,[class*='label']");
       const box = el as HTMLInputElement;
       // A box on its own says what it is itself.
-      if (box.type === "checkbox" && (!box.name || document.getElementsByName(box.name).length === 1)) return c ? textOf(l ?? null) : box.name;
+      if (box.type === "checkbox" && (!box.name || [...document.getElementsByName(box.name)].filter((x) => (x as HTMLInputElement).type === "checkbox").length === 1)) return c ? textOf(l ?? null) : box.name;
       // The first label in the wrapper may be the first answer's own.
       if (l && !l.contains(el) && !((l as HTMLLabelElement).control as HTMLInputElement | null)?.matches("[type=radio],[type=checkbox]")) return textOf(l);
       return asksNearby(el) || (el as HTMLInputElement).name;
