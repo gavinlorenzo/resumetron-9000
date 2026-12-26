@@ -69,7 +69,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
     ...(typeof e?.yearsExperience === "number" ? [`They put their relevant work experience at about ${e.yearsExperience} year${e.yearsExperience === 1 ? "" : "s"}. For one field or one tool, count it from the jobs and dates in their background.`] : []),
     ...(degree ? [`Highest degree they have finished: ${degree === "none" ? "none" : `${degree}'s`.replace("doctorate's", "doctorate")}.`] : []),
     ...(e?.languages.length ? [`Languages they work in: ${e.languages.join(", ")}.`] : []),
-    ...(goal?.minSalary ? [`The least they would accept is $${goal.minSalary.toLocaleString("en-US")} a year for full-time work, which is $${(goal.minSalary / 2080).toFixed(2)} an hour. Pay that reaches this is acceptable to them.`] : []),
+    ...(goal?.minSalary ? [`${FLOOR} $${goal.minSalary.toLocaleString("en-US")} a year for full-time work, which is $${(goal.minSalary / 2080).toFixed(2)} an hour. Pay that reaches this is acceptable to them. It is private: it settles whether a stated pay is enough, and is never given as the pay they want or would accept.`] : []),
     `Their own contact details: full legal name ${c.name}${[["email", c.email], ["mobile phone", c.phone], ["street address", c.address], ["city", c.city], ["state", c.state], ["ZIP code", c.zip], ["country", c.country], ["links", c.links.join(" ")]].map(([k, v]) => (v ? `; ${k} ${v}` : "")).join("")}.`,
     `They live in ${[c.city, c.state, c.country].filter(Boolean).join(", ") || "a place they haven't given"}.`,
     ...(where.length ? [`Where they would like to work: ${where.join("; ")}. This says nothing about relocating, commuting or travel.`] : []),
@@ -94,6 +94,7 @@ const NAMED_EMPLOYER = /\b(worked|employed|employee|work) (by|for|at|of)\b|\bwor
 
 const NO = /^(no\b|0$|none\b|never\b|n\/?a$|not applicable)/i;
 const EMPLOYERS = "Employers on their resume: ";
+const FLOOR = "The least they would accept is";
 /** What they said to do about experience the resume doesn't show. */
 const UNLISTED = /^When a form asks about "[^"]*\bexperience\b[^"]*\b(resume|background)\b/i;
 /** They asked to be asked. "Ask for the average pay" is an answer. */
@@ -212,6 +213,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const quoted = !cited.length && quote.length >= 6 && ` ${normalize(background)} `.includes(` ${quote} `);
     if (cited.some((s) => !s) || (!cited.length && !quoted) || ((personal(f) || (THEIRS.test(f.label) && !quoted)) && (quoted || (cited.every((s) => ASSUMED.includes(s) || NOT_SENT.test(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
     if (provesNothing(f.label, cited, values[0]) || (quoted && NO.test(values[0]) && !lineBacksNo(f.label, quote))) return { verdict: "ask", reason: "your resume doesn't mention it, so only you can say" };
+    if (cited.length && cited.every((s) => s.startsWith(FLOOR)) && !f.options.length && /\d/.test(values[0])) return { verdict: "ask", reason: "the least you'd accept stays private; say what pay to ask for" };
     const from = cited.length ? "bank" : "llm";
     const rulesOut = r.rulesOut ? { rulesOut: true } : {};
     const because = cited.length ? cited.join(" ") : r.basis!;

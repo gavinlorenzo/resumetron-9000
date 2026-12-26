@@ -90,7 +90,7 @@ export interface FormResult {
  * Applies by email when the posting asks for it: the address must come from the posting itself.
  * Drafted first (email.txt in the packet); sent only when submitting is allowed.
  */
-async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: boolean): Promise<FormResult> {
+async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: boolean, insist: boolean): Promise<FormResult> {
   const msg = applicationEmail(job, ctx.pool.contact.name, packet.coverText, packet.resumePath, packet.coverPath);
   const file = join(packet.dir, "email.txt");
   const draft = `To: ${msg.to}\nSubject: ${msg.subject}\nAttachments: ${msg.attachments.map((a) => a.split(/[\\/]/).pop()).join(", ")}\n\n${msg.text}\n`;
@@ -99,6 +99,11 @@ async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: bool
   ctx.ledger.setChannel(job.id, "email");
   if (hasSendInstructions(job)) {
     return { status: "needs_human", detail: `the posting has its own instructions for email applications; check the draft in ${join(packet.dir, "email.txt")}` };
+  }
+  if (!insist) {
+    const { byEmail, deadline } = packet.asks?.byEmail ? packet.asks : await readAsks(ctx.llm, job);
+    if (deadline && deadline < new Date().toISOString().slice(0, 10)) return { status: "rejected", detail: `closed: its last day to apply was ${deadline}` };
+    if (!byEmail?.toLowerCase().includes(msg.to.toLowerCase())) return { status: "needs_human", detail: `the posting names ${msg.to}, which may be for another opening or for questions; check it, then send the draft in ${file} with resumetron apply ${job.id.slice(0, 8)}` };
   }
   if (!submit) return { status: "ready", detail: `email application drafted to ${msg.to}` };
   if (ctx.cfg.submit === "review" && !shown) return { status: "ready", detail: `not sent yet: look over the email to ${msg.to} in ${file}, then run the same command again to send it` };
@@ -238,7 +243,7 @@ export async function processForm(ctx: Ctx, job: Job, packet: Packet, opts: Appl
 async function complete(ctx: Ctx, job: Job, packet: Packet, opts: ApplyOptions): Promise<FormResult> {
   const onWorkday = isWorkdayUrl(job.applyUrl);
   if (!onWorkday && !job.autoApplicable && !opts.handoff) {
-    if (ctx.cfg.email?.send && ownAddress(job)) return emailApplication(ctx, job, packet, opts.submit);
+    if (ctx.cfg.email?.send && ownAddress(job)) return emailApplication(ctx, job, packet, opts.submit, Boolean(opts.insist));
     const to = applyByEmailAddress(job);
     if (to) return { status: "needs_human", detail: `the posting asks for applications at ${to}${ctx.cfg.email?.send ? `, which isn't on ${job.company}'s own domain, so check that it's really theirs` : ""}; your documents are in ${packet.dir}` };
     return { status: "needs_human", detail: `finish on ${new URL(job.applyUrl).host} (resumetron apply ${job.id.slice(0, 8)} --handoff fills what it can); your documents are in ${packet.dir}` };

@@ -5,15 +5,19 @@ const NOT_A_JOB = /volunteer|leadership|activit|extracurricular|\bclubs?\b|proje
 const A_JOB = /\b(work (experience|history|and|or)|work(?= ?[&,\/])|(?<=(and|or|[&,\/]) ?)work|employment|professional|jobs?|career|intern(ship)?s?)\b/i;
 const BOTH = /&|\/|,|\band\b/i;
 
-const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
-/** When a role ended, as a number to sort by. "Present" comes last of all; a year alone counts as its December. */
-export function ended(dates: string): number {
-  if (/present|current|now|ongoing/i.test(dates)) return Infinity;
-  const end = dates.split(/\s*[-–—]\s*|\s+to\s+/).pop() ?? "";
-  const year = Number(end.match(/\b(19|20)\d{2}\b/)?.[0] ?? 0);
-  const month = MONTHS.indexOf(end.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i)?.[1].toLowerCase() ?? "dec");
-  return year * 12 + month;
+/** "2023 - Present", "Since March 2025", "2024 -": it hasn't ended. */
+export const OPEN_ENDED = /\b(present|current(ly)?|now|ongoing|(till|to) date)\b|^\s*since\b|[-–—]\s*$/i;
+/** When a role ended, as a number to sort by, or undefined for a date that can't be read. A year alone counts as its December. */
+export function endOf(dates: string): number | undefined {
+  if (OPEN_ENDED.test(dates)) return Infinity;
+  const iso = /\b((?:19|20)\d{2})-(0[1-9]|1[0-2])\b/g; // "2025-03 - 2025-11", while "2008-12" alone is four years
+  const plain = [...dates.matchAll(iso)].length > 1 ? dates.replace(iso, "$2/$1") : dates;
+  const end = [...plain.matchAll(/(?:\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+|\b(\d{1,2})\/)?\b((?:19|20)\d{2})\b/gi)].pop();
+  if (!end) return undefined;
+  const month = end[1] ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(end[1].toLowerCase()) / 3 + 1 : Number(end[2] ?? 12);
+  return Number(end[3]) * 12 + month;
 }
+export const ended = (dates: string): number => endOf(dates) ?? 0;
 
 type Section = Pool["sections"][number];
 /** Whether a section lists jobs, and not clubs or volunteering: as the pool says, or else by its heading. */

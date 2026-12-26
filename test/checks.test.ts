@@ -179,8 +179,18 @@ test("the cover letter reviewer's edits land, and standing lessons reach every p
 test("an instruction the posting doesn't hold is dropped, and a posting that was cleared away asks for nothing", async () => {
   const { readAsks } = await import("../src/instructions.ts");
   const llm = { complete: async () => ({ text: JSON.stringify({ letter: "Please send a cover letter.", document: "Attach your diploma.", noAi: null }), usage: { input: 1, output: 1, cached: 0 } }) } as any;
-  assert.deepEqual(await readAsks(llm, { title: "Clerk", description: "Great team.\nPlease send a cover letter." }), { letter: "Please send a cover letter." });
+  assert.deepEqual(await readAsks(llm, { title: "Clerk", location: "", description: "Great team.\nPlease send a cover letter." }), { letter: "Please send a cover letter." });
   assert.deepEqual(await readAsks(llm, { title: "Clerk" } as any), {});
+});
+
+test("job dates are read the ways people write them", async () => {
+  const { endOf } = await import("../src/latest.ts");
+  const { inProgress } = await import("../src/forms/resolve.ts");
+  for (const d of ["2023 - Present", "Since March 2025", "2024 - till date", "03/2025 -", "2023 –"]) assert.ok(endOf(d) === Infinity && inProgress(d), d);
+  assert.equal(endOf("2025-03 - 2025-11"), 2025 * 12 + 11);
+  assert.equal(endOf("June 2022 - Aug 2024"), 2024 * 12 + 8);
+  assert.equal(endOf("2008-12"), endOf("Dec 2008"));
+  assert.equal(endOf("a while ago"), undefined);
 });
 
 test("an earlier title at the employer they are still with is no previous job", async () => {

@@ -1,7 +1,7 @@
 import { claimList, inventedIn } from "../claims.ts";
 import { z } from "zod";
 import { checkProse } from "../guard.ts";
-import { ended, latestJob } from "../latest.ts";
+import { OPEN_ENDED, ended, latestJob } from "../latest.ts";
 import { MAY_NOT_HAVE_ARRIVED, companyKey } from "../ledger.ts";
 import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
@@ -204,7 +204,7 @@ export function educationDate(label: string, date?: string): string | undefined 
 
 /** "2023 - Present", "Expected May 2027", or an end that isn't past yet: not finished. A bare year counts once it is over. */
 export const inProgress = (date: string, now = new Date()) => {
-  if (/present|current|now|expected|anticipated|in progress/i.test(date)) return true;
+  if (OPEN_ENDED.test(date) || /expected|anticipated|in progress/i.test(date)) return true;
   const end = date.match(/(?:\b([a-z]{3})[a-z]*\.?,?\s+|\b(\d{1,2})\/)?(\d{4})\s*$/i);
   if (!end) return false;
   const named = MONTHS.findIndex((m) => m.toLowerCase().startsWith(end[1]?.toLowerCase() ?? "-"));

@@ -81,7 +81,7 @@ export function mockLlm(pool: Pool): Llm & { calls: LlmRequest[] } {
           case "instructions": {
             const posting: string = req.messages[0].content;
             if (posting.startsWith("[")) return { preferred: JSON.parse(posting).filter((l: any) => /even better/i.test(l.before)).map((l: any) => l.id) };
-            return { letter: posting.match(/[^.\n]*cover letter[^.\n]*/i)?.[0].trim() ?? null, noAi: posting.match(/[^.\n]*written with AI[^.\n]*/i)?.[0].trim() ?? null };
+            return { byEmail: posting.match(/[^\n]*@[^\n]*/)?.[0].trim() ?? null, letter: posting.match(/[^.\n]*cover letter[^.\n]*/i)?.[0].trim() ?? null, noAi: posting.match(/[^.\n]*written with AI[^.\n]*/i)?.[0].trim() ?? null };
           }
           case "proofread":
             return { wrong: [] };

@@ -1,3 +1,4 @@
+import { endOf } from "../latest.ts";
 import { type GuardIssue, checkBullet } from "../guard.ts";
 import type { Pool, ResumeDoc, Section, TailorPlan } from "../schema.ts";
 
@@ -141,15 +142,6 @@ export function addUnit(doc: ResumeDoc, pool: Pool, id: string): boolean {
     }
   }
   return false;
-}
-
-/** When a job ended, in months, from "June 2022 - Aug 2024" or "2023 - Present"; undefined when it can't be read. */
-function endOf(dates: string): number | undefined {
-  if (/present|current|now|ongoing/i.test(dates)) return Infinity;
-  const end = [...dates.matchAll(/(?:\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+|\b(\d{1,2})\/)?\b((?:19|20)\d{2})\b/gi)].pop();
-  if (!end) return undefined;
-  const month = end[1] ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(end[1].toLowerCase()) / 3 + 1 : Number(end[2] ?? 12);
-  return Number(end[3]) * 12 + month;
 }
 
 /** Jobs in each section newest first, as readers expect. A section with a date it can't read keeps its order. */
