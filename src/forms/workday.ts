@@ -192,7 +192,7 @@ export async function enterWorkday(page: Page, o: EntryOptions): Promise<EntryRe
     if (await atForm(page)) return { reached: "form", detail: "already signed in" };
     return advert === "advert"
       ? { reached: "blocked", detail: "no application form or sign-in appeared; the posting may be closed or the site changed" }
-      : { reached: "blocked", detail: "the posting never rendered; the site is slow or refusing this browser, so whether it's open is unknown" };
+      : { reached: "human_check", detail: "Workday never showed the posting, which is how it turns a browser away" };
   }
   const tenant = workdayTenant(page.url()) ?? "this employer";
   if (!o.account) {

@@ -1,5 +1,5 @@
 import { type Applicant, applicantKey, judge, aboutThisJob, sentStatement } from "./forms/judge.ts";
-import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, bareDate, malformed, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
+import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, bareDate, notOffered, malformed, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import type { JobRow, Ledger } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
@@ -42,7 +42,7 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
 /** "Can you work the hours of this role?": a No here turns the application down. */
 export const turnsDown = (label: string, answer: string) => /^no\b/i.test(answer) && aboutThisJob(label) && TERMS.test(label) && (!NOT_TERMS.test(label) || LIVES_THERE.test(label));
 /** "Do you currently live in Greater Chicago and can you come in three days a week?" */
-const LIVES_THERE = /^(do|are) you (currently )?(live|living|reside|located|based)\b(?!.*\b(ever|previously|unable|not|cannot|sponsor\w*|visa)\b)/i;
+const LIVES_THERE = /(?:^|[.?!:]\s+)(do|are) you (currently )?(live|living|reside|located|based)\b(?!.*\b(ever|previously|unable|not|cannot|sponsor\w*|visa)\b)/i;
 const TERMS = /\b(can|could|will|would|are|do) you\b[^?]{0,120}\b(able|willing|comfortable|available|meet|agree|commit|live|located|reside|commute|work|relocate|travel|attend|start)\b/i;
 const NOT_TERMS = /\b(unable|not|cannot|need|require|restrict\w*|limit\w*|prevent\w*|commitments?|experience|ever|currently|previously|before|sponsor\w*|visa|accommodat\w*|relatives?|conflict)\b/i;
 
@@ -51,7 +51,7 @@ const NOT_TERMS = /\b(unable|not|cannot|need|require|restrict\w*|limit\w*|preven
  * An answer about the employer or the posting ("Have you worked here before?", "Does this schedule suit you?") stays there.
  */
 export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, answer: string, onlyJob?: string): void {
-  if (settle({ rtId: "", label: q.label, kind: q.kind, required: true, options: q.options }, answer, "saved").status !== "fill") {
+  if (settle({ rtId: "", label: q.label, kind: q.kind, required: true, options: q.options }, answer, "saved").status !== "fill" || (q.kind === "combobox" && notOffered(q, answer))) {
     throw new Error(`"${answer}" isn't one of the form's choices for "${q.label}": ${q.options.join(" / ")}`);
   }
   if (!onlyJob && (ABOUT_EMPLOYER.test(q.label) || aboutThisJob(q.label) || bareDate(q.label))) {

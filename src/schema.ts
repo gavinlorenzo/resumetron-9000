@@ -192,7 +192,20 @@ const yesOrNo = (v: unknown) => (typeof v === "string" && /^(yes|no)$/i.test(v.t
 /** "Chase, Walmart" is two entries. A place keeps its state: "Chicago, IL; Peoria, IL". */
 const split = (v: unknown, at: RegExp) => (typeof v === "string" ? v.split(at).map((s) => s.trim()).filter(Boolean) : v);
 const listOf = (v: unknown) => split(v, /[,;\n]/);
-const placesOf = (v: unknown) => split(v, /[;\n]|,(?=[^,;]*,\s*[A-Z]{2}\b)|(?<=,\s*[A-Z]{2})\s*,/);
+const placesOf = (v: unknown) => {
+  if (Array.isArray(v)) {
+    // [Springfield, Chicago, IL] without quotes is read as three places.
+    return v.reduce<unknown[]>((all, one) => (typeof one === "string" && /^[A-Z]{2}$/.test(one.trim()) && fullState(one.trim()) !== one.trim() && typeof all.at(-1) === "string" && !/,|^[A-Z]{2}$/.test(all.at(-1) as string) ? [...all.slice(0, -1), `${all.at(-1)}, ${one.trim()}`] : [...all, one]), []);
+  }
+  if (typeof v !== "string") return v;
+  return v.split(/[;\n]|\s+and\s+/).flatMap((group) =>
+    group.split(",").map((t) => t.trim()).filter(Boolean).reduce<string[]>((all, t) => {
+      const last = all.at(-1);
+      const state = STATE_NAMES.has((fullState(t) ?? "").toLowerCase());
+      return last && state && !last.includes(",") ? [...all.slice(0, -1), `${last}, ${t}`] : [...all, t];
+    }, []),
+  );
+};
 const strings = z.preprocess(listOf, z.array(z.string()).default([]));
 export const GoalFile = Goal.extend({
   breadth: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), Goal.shape.breadth),
@@ -210,7 +223,8 @@ export const GoalFile = Goal.extend({
     const said = Object.fromEntries(Object.entries(e).map(([k, v]) => [k, yesOrNo(v)]));
     return {
       ...said,
-      ...(typeof said.degree === "string" && { degree: said.degree.trim().toLowerCase().replace(/^(associate|bachelor|master|doctor)\b.*$/, "$1").replace(/^doctor$/, "doctorate").replace(/^(ba|bs|b\.a\.?|b\.s\.?)$/, "bachelor").replace(/^(ma|ms|m\.a\.?|m\.s\.?|mba)$/, "master").replace(/^ph\.?d\.?$/, "doctorate") }),
+      ...(typeof said.degree === "string" && { degree: said.degree.trim().toLowerCase().replace(/^.*\b(expected|in progress|pursuing|studying|current\w*)\b.*$/, "none").replace(/^(associate|bachelor|master|doctor)(s|\b).*$/, "$1").replace(/^doctor$/, "doctorate").replace(/^(ba|bs|b\.a\.?|b\.s\.?)$/, "bachelor").replace(/^(ma|ms|m\.a\.?|m\.s\.?|mba)$/, "master").replace(/^ph\.?d\.?$/, "doctorate") }),
+      ...(typeof said.clearance === "string" && { clearance: said.clearance.trim().toLowerCase() }),
       ...("yearsExperience" in said && { yearsExperience: plainNumber(said.yearsExperience) }),
       ...("languages" in said && { languages: listOf(said.languages) }),
     };

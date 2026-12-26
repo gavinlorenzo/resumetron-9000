@@ -4,7 +4,7 @@ targetRoles: [Policy Analyst, Program Coordinator, Legislative Aide]
 titleInclude: []
 titleExclude: [Senior, Director, Principal, Engineer]
 keywords: [policy, research, government, community, program, analysis, briefing, stakeholder]
-locations: [Springfield, Chicago, IL]
+locations: ["Springfield, IL", "Chicago, IL"]
 remoteOk: true
 remoteOnly: false
 minSalary: 45000

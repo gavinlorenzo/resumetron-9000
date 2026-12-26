@@ -340,6 +340,9 @@ function matchOne(answer: string, options: string[]): string | undefined {
   return contains.length === 1 ? contains[0] : undefined;
 }
 
+/** A list shown whole that doesn't hold the answer. One of 100 may have more to show once you type. */
+export const notOffered = (f: Pick<FormField, "options">, answer: string) => f.options.length >= 25 && f.options.length < 100 && !matchOption(answer, f.options);
+
 const isChoice = (f: FormField) => ["select", "radio", "combobox", "checkbox-group"].includes(f.kind) && f.options.length > 0;
 
 export function settle(field: FormField, answer: string | string[], source: AnswerSource, because?: string): Resolution {
@@ -401,7 +404,9 @@ export const declines = (f: Pick<FormField, "label" | "kind" | "required" | "opt
 /** A date in a past job or school entry. "Start date" there is never the day they can start a new job. */
 export const HISTORY_DATE = /^((school|past job): )?(start|end|from|to)( date)? (month|year)\s*\*?$/i;
 /** The same with nothing to say whose date it is, so an answer to it holds for that one form. */
-export const bareDate = (label: string) => HISTORY_DATE.test(label.trim()) && !label.includes(":");
+export const bareDate = (label: string) => (HISTORY_DATE.test(label.trim()) && !label.includes(":")) || (ONE_PLACE.test(label) && !/referenc/i.test(label));
+/** A label that says where on this one form a box stands: the second job, or under some line. */
+const ONE_PLACE = /^(asked again|under "|after ")|\(\d+\)(:|$)|^(employer|employment|company|job|position) #?\d+:/i;
 
 /** Why a job is dropped when an honest answer would turn the application down. */
 export const ruledOutReason = (label: string, answer: string | string[]) => `the form asks "${label.slice(0, 160)}" and your answer is "${answer}"`;
@@ -454,6 +459,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     const f = open[i];
     if (v.verdict === "write" && f.required) toWrite.push(f);
     else if (v.verdict === "answer" && !f.required && !f.options.length && /^(none|n\/?a)$/i.test(String(v.value))) out.set(f, { field: f, status: "skip", reason: "you have none" });
+    else if (v.verdict === "answer" && f.history && f.required && /^(none|n\/?a)\.?$/i.test(String(v.value)) && /^(street|city|location|zip|state|country)$/.test(asksForContact(f.label.replace(/^.+: /, ""))?.kind ?? "")) out.set(f, missing(f, "it isn't clear whose address this is"));
     // The model is told whose box it may be, and is not trusted with the three that would name them as someone else.
     else if (v.verdict === "answer" && f.unclear && !SIGNS.test(f.label) && isTheirs(pool, String(v.value))) out.set(f, missing(f, "this may be asking about someone else"));
     else if (v.verdict === "answer") out.set(f, { ...settle(f, v.value, v.from, v.because), ...(v.rulesOut ? { rulesOut: true } : {}) });

@@ -35,12 +35,16 @@ export class BrowserHost {
     if (!headless) {
       // Handoff windows get their own visible browser.
       const b = await this.launch(false);
-      const page = await b.newPage();
+      const page = await (await b.newContext()).newPage();
       page.on("close", () => void b.close());
       return page;
     }
     this.browser ??= await this.launch(true);
-    return this.browser.newPage();
+    // A page made by browser.newPage() can't open a second tab beside it, which Workday's email link needs.
+    const context = await this.browser.newContext();
+    const page = await context.newPage();
+    page.once("close", () => void context.close().catch(() => {}));
+    return page;
   }
 
   private async launch(headless: boolean): Promise<Browser> {

@@ -63,7 +63,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 | Source | Key | Coverage | How it applies |
 |---|---|---|---|
 | Job index | None | About a million openings on employers' own boards, updated daily by the open-source [job-board-aggregator](https://github.com/Riley-Dorrington/job-board-aggregator). The AI reads the new titles closest to your goals and picks the ones worth opening | On Greenhouse, Lever, Ashby, Paylocity, BambooHR, Workable and Workday |
-| Greenhouse, Lever, Ashby, Paylocity, BambooHR and Workday boards | None | Employers you name or it discovers | Fills in and sends the form |
+| Greenhouse, Lever, Ashby, Paylocity, BambooHR and Workday boards | None | Employers it discovers. You can name ones on Greenhouse, Lever, Ashby and Workday yourself | Fills in and sends the form |
 | Workable boards | None | Employers you name or it discovers | Fills in the form, and you pass its human check with `resumetron finish` |
 | SmartRecruiters and Recruitee boards | None | Employers you name or it discovers | By email, or you finish it |
 | Himalayas | None | Remote jobs | Gets the employer's application link once you connect a free account with `resumetron himalayas`. Otherwise it searches the web for the employer's own form or address |

@@ -739,6 +739,22 @@ test("contact boxes are the applicant's only when nothing above them is about so
   assert.deepEqual(await labels(`<div>Parent or guardian, if you are under 18</div>${boxes("Name", "LinkedIn profile", "What languages do you speak?")}`), ["Parent or guardian, if you are under 18: Name", "LinkedIn profile", "What languages do you speak?"]);
   await page.setContent(`<form>${boxes("First name", "Email")}<div>No results found</div>${boxes("Phone", "Location (City)")}<p>Why us</p>${boxes("Where are you currently located?")}</form>`);
   assert.deepEqual((await extractFields(page)).slice(0, 4).map((f) => f.label), ["First name", "Email", "Phone", "Location (City)"]);
+  // No two boxes share a label, so an answer about one job is never used for the next.
+  const job = boxes("Company", "Supervisor", "Reason for leaving");
+  await page.setContent(`<form>${boxes("Name")}<h3>Employer 1</h3>${job}<h3>Employer 2</h3>${job}</form>`);
+  assert.deepEqual((await extractFields(page)).slice(1).map((f) => f.label), ["Employer 1", "Employer 2"].flatMap((e) => ["Company", "Supervisor", "Reason for leaving"].map((l) => `${e}: ${l}`)));
+  await page.setContent(`<form>${boxes("Name")}<h3>References</h3>${boxes("Name", "Relationship", "Name", "Relationship")}</form>`);
+  assert.deepEqual((await extractFields(page)).slice(1).map((f) => f.label), ["References: Name", "References: Relationship", "References (2): Name", "References (2): Relationship"]);
+  await page.setContent(`<form>${boxes("Name", "Email", "Referred by", "Address", "City")}</form>`);
+  assert.deepEqual((await extractFields(page)).slice(2).map((f) => f.label), ["Referred by", 'After "Referred by": Address', 'After "Referred by": City']);
+  await page.setContent(`<form>${boxes("Name", "Email")}<h3>Professional reference</h3>${boxes("Name")}<p>Last workplace</p>${boxes("Name", "Phone")}</form>`);
+  assert.deepEqual((await extractFields(page)).slice(3).map((f) => f.label), ['Under "Last workplace": Name', 'Under "Last workplace": Phone']);
+  await page.setContent(`<form><table><tr><th>Company</th><th>Supervisor</th></tr><tr><td><input name="ra"></td><td><input name="rb"></td></tr><tr><td><input name="rc"></td><td><input name="rd"></td></tr></table></form>`);
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Company", "Company: Supervisor", "Company (2)", "Company (2): Supervisor"]);
+  await page.setContent(`<form>${boxes("Full name", "Email")}<h3>How do you know if you have a disability?</h3>${boxes("Name")}</form>`);
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Full name", "Email", "Name"]);
+  await page.setContent(`<form>${boxes("Name", "Company")}<p>Where should we post your offer letter?</p>${boxes("Street")}</form>`);
+  assert.equal((await extractFields(page))[2].label, 'Under "Where should we post your offer letter?": Street');
   // Boxes with nothing but placeholder text are told apart by it.
   await page.setContent(`<form><div><input placeholder="Full name"><input placeholder="Email"><input placeholder="Mother or father (if under 18)"></div><button>Submit</button></form>`);
   assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Full name", "Email", "Mother or father (if under 18)"]);

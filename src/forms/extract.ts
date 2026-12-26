@@ -34,7 +34,8 @@ export interface FormField {
  * stay closed: opening an address box again can make it swap the address for its own suggestion.
  */
 export async function extractFields(page: Page, known: ReadonlySet<string> = new Set()): Promise<FormField[]> {
-  const fields: FormField[] = await page.evaluate(() => {
+  const ownSite = hiringSystem(page.url()) === "employer site";
+  const fields: FormField[] = await page.evaluate((ownSite) => {
     // Boxes above the window's top edge count as hidden, so a form that was scrolled down is read from its start.
     for (const e of [document.scrollingElement, ...document.querySelectorAll("*")]) if (e && e.scrollTop > 0) e.scrollTop = 0;
     // Continue from an earlier reading of the page: questions can appear while a form is filled in.
@@ -124,6 +125,10 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const t = textOf(l);
         if (t) return t;
       }
+      // In a table, the head of the column asks and the row says which job or person.
+      const cell = el.closest<HTMLTableCellElement>("td");
+      const head = textOf(cell?.closest("table")?.querySelector("tr")?.children[cell.cellIndex] ?? null);
+      if (cell && head && !cell.closest("tr")!.querySelector("th[scope=col]")) return head;
       if (/^(your |full |first |last |family |given )?(name|e-?mail|phone|city|state|zip)\b/i.test(input.placeholder ?? "")) return input.placeholder;
       // A heading just above the field (Breezy: <div class="section-header"><h3>Cover Letter</h3></div><textarea>).
       const prev = el.previousElementSibling;
@@ -212,7 +217,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
           const ids = (g.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
           const t = bare(g.getAttribute("aria-label") || ids.map((id) => textOf(document.getElementById(id))).join(" ") || textOf(g.querySelector(":scope > legend, :scope > summary")));
           const theirs = aboutOthers(t) || PAST.test(t);
-          title = t !== label && (theirs || (named && t !== "" && t.length <= 80 && !MINE.test(t) && !DETAIL_TITLE.test(t) && !jobTitle.includes(t.toLowerCase()))) ? t : "";
+          title = t !== label && (theirs || (ownSite && named && t !== "" && t.length <= 80 && !MINE.test(t) && !DETAIL_TITLE.test(t) && !jobTitle.includes(t.toLowerCase()))) ? t : "";
           groupTitles.set(g, title);
         }
         nearest ||= title;
@@ -224,8 +229,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     let mine = 0; // which title saying the boxes are the applicant's these stand under; 0 for none
     let mineSoFar = 0;
     let named = false; // the applicant's own name or email has been asked for
-    /** Called for each box in page order: the block it is in when that may not be the applicant's own. `whole` when every box in it is about someone else. */
-    const whoseBlock = (el: Element, rawLabel: string): { block?: string; whole?: boolean; above?: string; mine: number } => {
+    /** Called for each box in page order: the block it is in when that may not be the applicant's own, and `from` when only a box above says so. `whole` when every box in it is about someone else. */
+    const whoseBlock = (el: Element, rawLabel: string): { block?: string; from?: "person" | "org"; whole?: boolean; above?: string; mine: number } => {
       const label = bare(rawLabel);
       const before = (e?: Element) => e && Boolean(e.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
       while (before(titles[0])) {
@@ -236,8 +241,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         else if (MINE.test(t)) [section, near, mine] = ["", "", ++mineSoFar];
         // "Address" under "References" is the reference's.
         else if (DETAIL_TITLE.test(t)) section &&= `${section}: ${t}`;
-        // Once they have given their name, a title nobody foresaw ("People who can vouch for you") may open someone else's block.
-        else if (isHeading(title)) [section, near, mine] = [named && t.length <= 80 && !jobTitle.includes(t.toLowerCase()) ? t : "", "", 0];
+        // On an employer's own site, once they have given their name, a title nobody foresaw ("People who can vouch for you") may open someone else's block.
+        else if (isHeading(title)) [section, near, mine] = [ownSite && named && t.length <= 80 && !jobTitle.includes(t.toLowerCase()) ? t : "", "", 0];
       }
       let above: string | undefined; // the last line of text since the box before
       while (before(lines[0])) {
@@ -249,7 +254,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       // "What languages do you speak?" under "Parent or guardian" is a question for the applicant again.
       const back = aboutOthers(block) && !HIGH_SCHOOL.test(block) && ASKS_APPLICANT.test(label);
       if (back) section = near = "";
-      const found = { block: back ? undefined : block || near || undefined, whole: (aboutOthers(block) && !back) || undefined, above, mine };
+      if (ORG.test(label)) near = ""; // "Company" after "Supervisor" starts the next job
+      const found = { block: back ? undefined : block || near || undefined, from: block || !near ? undefined : aboutOthers(near) ? ("person" as const) : ("org" as const), whole: (aboutOthers(block) && !back) || undefined, above, mine };
       if (aboutOthers(label) || ORG.test(label)) near = label;
       else if (/\?$|linkedin|github|portfolio/i.test(label) || label.split(" ").length > 5) near = "";
       return found;
@@ -379,7 +385,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       }
     }
     return out;
-  });
+  }, ownSite);
 
   // Custom dropdowns only reveal their options when opened.
   for (const f of fields.filter((x) => x.kind === "combobox" && !known.has(x.rtId))) {
@@ -392,13 +398,13 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       f.options = [];
     }
   }
-  return nameBlocks(fields, hiringSystem(page.url()) === "employer site");
+  return nameBlocks(fields, ownSite);
 }
 
 /** A line above the boxes that is about the form, and not about a person. */
 const SAYS_NOTHING = /\b(no (results|options|file)|loading|search|select(ed)?|choose|characters?|required|optional|mandatory|marked|fields?|form|fill|complete|apply|applying|application|upload|attach\w*|resume|cv|step \d|submit|start|welcome|join|privacy|format|e\.?g|example)\b|\*/i;
 /** A name asked for again to sign with is the applicant's. */
-export const SIGNS = /\b(sign(ed|ing|ature)?|certif\w*|acknowledg\w*|consent|agree\w*)\b|\b(applicant|candidate)(['’]s)?\b|\byour (name|details|information|contact)\b/i;
+export const SIGNS = /\b(disabilit(y|ies)|self-?identif\w*|sign(ed|ing|ature)?|certif\w*|acknowledg\w*|consent|agree\w*)\b|\b(applicant|candidate)(['’]s)?\b|\byour (name|details|information|contact)\b/i;
 /** A second name or phone on a page is rarely the applicant's again, unless its label says so. */
 const THEIRS_AGAIN = /\b(confirm|verify|re-?enter|repeat|legal|preferred|alternate|secondary)\b/i;
 
@@ -408,16 +414,24 @@ const THEIRS_AGAIN = /\b(confirm|verify|re-?enter|repeat|legal|preferred|alterna
  * whatever words introduce them. Then only a block that names the applicant is taken to be theirs,
  * and the model or the person says whose the others are.
  */
-function nameBlocks(fields: (FormField & { block?: string; whole?: boolean; above?: string; mine?: number })[], ownSite: boolean): FormField[] {
+function nameBlocks(fields: (FormField & { block?: string; from?: "person" | "org"; whole?: boolean; above?: string; mine?: number })[], ownSite: boolean): FormField[] {
   const asked = new Set<string>();
   const set = { intro: "", again: false, mine: 0 };
   let another = false;
   let last = "";
-  const read = fields.map(({ block, whole, above, mine = 0, ...f }) => {
+  let inside = { block: "", line: "" }; // a line met inside someone else's block, which starts another
+  const read = fields.map(({ block: given, from, whole, above, mine = 0, ...f }) => {
     const contact = f.history ? undefined : asksForContact(f.label);
     const kind = contact?.kind ?? "";
     const mayRepeat = Boolean(contact?.plain && !THEIRS_AGAIN.test(f.label));
-    if (above && !SAYS_NOTHING.test(above) && !asksForContact(above)?.plain) set.intro = above;
+    const line = above && !SAYS_NOTHING.test(above) && !asksForContact(above)?.plain ? above : "";
+    if (line) set.intro = line;
+    if (given !== inside.block) inside = { block: given ?? "", line: from && ownSite ? line : "" };
+    // "Last workplace" under "Professional references" isn't about a reference.
+    else if (given && line && ownSite && !given.endsWith(line)) inside.line = line;
+    // An address after "Referred by" is as likely the applicant's. Only the way to reach that person is surely theirs.
+    const maybe = from === "person" && !/^(first name|last name|name|email|phone)$/.test(kind);
+    const block = inside.line ? `Under "${inside.line}"` : maybe ? `After "${given}"` : given;
     // A new title that names the applicant starts their own set, even after someone else's.
     if (mine && mine !== set.mine) {
       set.again = false;
@@ -439,14 +453,31 @@ function nameBlocks(fields: (FormField & { block?: string; whole?: boolean; abov
     last = kind;
     return { f, block, whole, contact, own: Boolean(mine) && !set.again, mayRepeat, again: set.again, intro: set.intro };
   });
-  return read.map(({ f, block, whole, contact, own, mayRepeat, again, intro }) => {
-    if (block) return contact || whole ? { ...f, label: `${block}: ${f.label}`, ...(contact && { history: true, unclear: true }) } : f;
+  return numberRepeats(read.map(({ f, block, whole, contact, own, mayRepeat, again, intro }): FormField & { block?: string } => {
+    if (block && !whole && SIGNS.test(block) && contact?.kind === "name") return f; // the government's disability form is signed with a name and a date
+    if (block) return contact || whole ? { ...f, label: `${block}: ${f.label}`, ...(contact && { history: true, unclear: true }) } : { ...f, block };
     if (own || !mayRepeat) return f;
     if (again && SIGNS.test(intro) && contact?.kind === "name") return f;
     if (again) return { ...f, label: `${intro ? `Asked again, under "${intro}"` : "Asked again"}: ${f.label}`, history: true, unclear: true };
     // Somebody else may be on this form, and these come under a line that doesn't say whose they are. An employer's own site can
     // introduce them in any words. The forms of the known hiring systems don't.
     return intro && (another || ownSite) ? { ...f, label: `Under "${intro}": ${f.label}`, history: true, ...(another && { unclear: true }) } : f;
+  }));
+}
+
+/** Gives boxes with the same label different ones, by block and by number, so an answer about one job or reference is never used for the next. */
+function numberRepeats(fields: (FormField & { block?: string })[]): FormField[] {
+  const key = (f: FormField) => `${f.label}|${f.kind}|${f.options.join("|")}`;
+  const count = (all: FormField[]) => all.reduce((m, f) => m.set(key(f), (m.get(key(f)) ?? 0) + 1), new Map<string, number>());
+  const times = count(fields);
+  const placed = fields.map(({ block, ...f }) => (block && f.kind !== "checkbox" && times.get(key({ ...f }))! > 1 ? { ...f, label: `${block}: ${f.label}`, history: true } : f));
+  const met = new Map<string, number>();
+  return placed.map((f) => {
+    const n = (met.get(key(f)) ?? 0) + 1;
+    met.set(key(f), n);
+    if (n === 1 || f.kind === "checkbox" || f.kind === "file") return f;
+    const [, block, label] = f.label.match(/^(.+?): (.+)$/) ?? [];
+    return { ...f, label: block ? `${block} (${n}): ${label}` : `${f.label} (${n})`, history: true };
   });
 }
 
