@@ -54,7 +54,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
   const e = goal?.eligibility;
   const c = pool.contact;
   const degree = statedDegree({ pool, goal });
-  const orgs = pool.sections.flatMap((s) => (s.type === "experience" && listsJobs(s) ? s.entries.map((x) => `${x.org} (${x.roles.map((r) => r.dates).join("; ")})`) : []));
+  const orgs = pool.sections.flatMap((s) => (s.type === "experience" && listsJobs(s) ? s.entries.map((x) => `${x.org} (${x.roles.map((r) => `${r.title}, ${r.dates}`).join("; ")})`) : []));
   const clubs = pool.sections.flatMap((s) => (s.type === "experience" && !listsJobs(s) ? s.entries.map((x) => x.org) : []));
   const schools = pool.sections.flatMap((s) => (s.type === "education" ? s.entries.map((x) => `${x.degree}, ${x.school}, ${x.date}`) : []));
   const where = goal ? [...(goal.remoteOk || goal.remoteOnly ? ["remotely, from home"] : []), ...(goal.remoteOnly ? [] : goal.locations)] : [];

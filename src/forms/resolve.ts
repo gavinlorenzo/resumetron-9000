@@ -1,7 +1,7 @@
 import { claimList, inventedIn } from "../claims.ts";
 import { z } from "zod";
 import { checkProse } from "../guard.ts";
-import { latestJob } from "../latest.ts";
+import { ended, latestJob } from "../latest.ts";
 import { MAY_NOT_HAVE_ARRIVED, companyKey } from "../ledger.ts";
 import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
@@ -104,11 +104,13 @@ const studied = (p: Pool) => {
 type Detail = [string, (p: Pool) => string | undefined];
 const BACKGROUND: Detail[] = [
   // The most recent role (pools list newest first) and school.
-  ["(current or (previous|most recent|last)|most recent|previous|last) (job )?title", (p) => latestJob(p)?.title],
-  ["current (job )?title", (p) => latestJob(p, true)?.title],
-  ["(current or (previous|most recent|last)|most recent|previous) (employer|company)( name)?", (p) => latestJob(p)?.org],
+  ["(current or (previous|most recent|last)|most recent) (job )?title", (p) => latestJob(p)?.title],
+  ["(previous|last) (job )?title", (p) => latestJob(p, "left")?.title],
+  ["current (job )?title", (p) => latestJob(p, "current")?.title],
+  ["(current or (previous|most recent|last)|most recent) (employer|company)( name)?", (p) => latestJob(p)?.org],
+  ["previous (employer|company)( name)?", (p) => latestJob(p, "left")?.org],
   ["(who is )?(your )?current or previous employer", (p) => latestJob(p)?.org],
-  ["current (employer|company)( name)?", (p) => latestJob(p, true)?.org],
+  ["current (employer|company)( name)?", (p) => latestJob(p, "current")?.org],
   ["(school|university|college)( name| attended)?|name of (school|university|college)", (p) => school(p)?.school],
   // The degree you're studying for answers a plain "Degree" field; what you've attained answers the rest.
   ["degree", (p) => { const s = school(p); return s && !unfinishedDegree(s) ? degreeLevel(s.degree) : undefined; }],
@@ -246,8 +248,9 @@ export function statedDegree({ pool, goal }: Pick<Applicant, "pool" | "goal">): 
 }
 
 const school = (p: Pool) => {
-  for (const s of p.sections) if (s.type === "education" && s.entries[0]) return s.entries[0];
-  return undefined;
+  // The latest by its dates; of two that can't be told apart, the one listed first.
+  const all = p.sections.flatMap((s) => (s.type === "education" ? s.entries : []));
+  return all.length ? all.reduce((a, b) => (ended(b.date) > ended(a.date) ? b : a)) : undefined;
 };
 
 /**
@@ -619,12 +622,17 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     const isResume = /resume|\bcv\b|curriculum/i.test(label) || (f.required && !another && /attach|upload|^$/i.test(label));
     return isResume ? { field: f, status: "fill", value: inp.resumePath, source: "file" } : missing(f, "only you can provide this file");
   }
+  const known = inp.known?.find((k) => sameField(k, f));
+  // What the person typed for this very form is never replaced by what their resume says.
+  if (known?.status === "fill" && known.source === "saved" && !passed(f, known.value)) {
+    const theirs = settle(f, known.value, "saved", known.because);
+    if (theirs.status === "fill") return theirs;
+  }
   if (label.includes(UNREAD)) return missing(f, "the form doesn't say in a readable way what it asks; open it to see");
   if (AI_CHECK.test(label)) return { field: f, status: "needs_human", reason: "this looks like a check for AI-written applications; answer it yourself" };
   const own = bank.answers.find((a) => a.match === exactMatch(label));
   if (!own && /^(previous|prior|former|past|old)\b.{0,20}\baddress\b/i.test(label)) return missing(f, "only you know where you lived before");
   if (!own && asksAboutAiUse(label)) return { field: f, status: "needs_human", reason: "only you can say how AI was used in your application" };
-  const known = inp.known?.find((k) => sameField(k, f));
   // Your contact details fill a box that names one, unless you answered that very question yourself.
   const detail = f.history ? undefined : fieldFor(label);
   // What they said about their highest degree comes before what their resume seems to say.

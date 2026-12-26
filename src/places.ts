@@ -82,6 +82,8 @@ export interface Home {
 
 /** Cities that need no state, so "Chicago, New York" is two cities and not a Chicago in New York State. */
 const KNOWN_CITY = /\b(chicago|boston|san francisco|los angeles|seattle|denver|dallas|houston|austin|atlanta|miami|philadelphia|phoenix|detroit|minneapolis|nashville|charlotte|san diego|washington,? d\.?c\.?)\b/i;
+/** "New York, NY (Remote)" names the city, where the job is run from, and not the state someone has to live in. */
+const CITY_LIKE_ITS_STATE = /\bnew york( city)?,? (ny|new york)\b/i;
 /** The places in a line that names several: "Boston; Chicago; New York". */
 const placesIn = (loc: string) => (KNOWN_CITY.test(loc) && /,\s*new york\b(?!,? (ny|city))/i.test(loc) ? loc.split(/\s*[;|,]\s*|\s+\/\s+/) : loc.split(/\s*[;|]\s*|\s+\/\s+/)).filter(Boolean);
 
@@ -107,7 +109,7 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
     const states = inTitle && STATES[inTitle] ? [STATES[inTitle]] : statesIn(loc);
     const mine = fullState(home.state);
     const either = /\bor (fully )?remote\b/i.test(loc); // "Washington, DC or Remote"
-    if (mine && states.length && !either && !states.includes(mine) && (inTitle || onlyStates(loc))) return `remote only from ${states.slice(0, 4).join(", ")}`;
+    if (mine && states.length && !either && !states.includes(mine) && (inTitle || (onlyStates(loc) && !DC.test(loc) && !CITY_LIKE_ITS_STATE.test(loc)))) return `remote only from ${states.slice(0, 4).join(", ")}`;
     const abroad = abroadIn(loc);
     if (abroad && !states.length && !HERE.test(loc)) return `remote only from ${abroad}`;
     return null;

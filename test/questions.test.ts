@@ -581,6 +581,27 @@ test("the text above a box goes along with its question, word for word", async (
   await page.close();
 });
 
+test("a box about the previous job never gets the current one, and what the person typed for a form stands", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><label>Current employer <input required></label><label>Previous employer <input required></label><label>Previous job title <input required></label></form>`);
+  const inp = formInputs(examplePool());
+  const { pool } = inp.applicant;
+  const jobs = pool.sections.find((s) => s.type === "experience")!;
+  pool.sections = pool.sections.filter((s) => s.type !== "experience" || s === jobs);
+  const [first] = jobs.entries;
+  const role = first.roles[0];
+  Object.assign(jobs, { jobs: true, entries: [
+    { ...first, org: "Harbor Goods", roles: [{ ...role, title: "Supervisor", dates: "2024 - Present" }] },
+    { ...first, org: "Lakeview Dental", roles: [{ ...role, title: "Receptionist", dates: "2021 - 2023" }] },
+  ] });
+  const fields = await extractFields(page);
+  const values = (rs: any[]) => rs.map((r) => r.value);
+  assert.deepEqual(values(await resolveFields(fields, inp)), ["Harbor Goods", "Lakeview Dental", "Receptionist"]);
+  const known = fields.map((f) => ({ label: f.label, kind: f.kind, options: f.options, status: "fill" as const, source: "saved" as const, value: `typed: ${f.label}` }));
+  assert.deepEqual(values(await resolveFields(fields, { ...inp, known })), known.map((k) => k.value));
+  await page.close();
+});
+
 test("a name under a heading about somebody else is never the applicant's", async () => {
   const page = await browser.newPage();
   const own = '<label>Name <input name="n" required></label><label>Email <input type="email" required></label>';

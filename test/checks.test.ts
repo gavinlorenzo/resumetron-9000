@@ -732,7 +732,7 @@ test("volunteering is never a job, whatever its heading, and military or service
   assert.equal(lists("Outreach", false), false, "the pool's own word counts first");
   assert.equal(lists("Community Work", true), true);
   pool.sections.push({ ...work, key: "vol", heading: "Volunteer Work", entries: [{ ...work.entries[0], id: "v", org: "Food Bank", roles: [{ ...work.entries[0].roles[0], id: "v1", title: "Driver", dates: "2025 - Present" }] }] });
-  assert.equal(latestJob(pool, true), undefined);
+  assert.equal(latestJob(pool, "current"), undefined);
 });
 
 test("the latest job goes by its dates and is never a club, and an answer about it lapses with a newer job", async () => {
@@ -742,7 +742,7 @@ test("the latest job goes by its dates and is never a club, and an answer about 
   const { loadAnswers, workspaceAt, writeYaml } = await import("../src/workspace.ts");
   const pool = examplePool();
   assert.equal(latestJob(pool)!.title, "Policy Intern");
-  assert.equal(latestJob(pool, true), undefined, "none of them is current");
+  assert.equal(latestJob(pool, "current"), undefined, "none of them is current");
   const work = pool.sections.find((s) => s.heading === "Work Experience")!;
   if (work.type !== "experience") throw new Error("the example pool lists jobs");
   work.entries.reverse();

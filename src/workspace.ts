@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
-import type { z } from "zod";
+import { z } from "zod";
 import { Config } from "./config.ts";
 import { jobName } from "./latest.ts";
 import { AnswerBank, GoalFile, Pool, Standard, StoryBank } from "./schema.ts";
@@ -67,7 +67,10 @@ export function writeYaml(path: string, value: unknown): void {
   writeFileSync(path, YAML.stringify(value, { lineWidth: 0 }));
 }
 
-export const loadConfig = (ws: Workspace) => readYaml(ws.config, Config, "Run `resumetron init` first.");
+/** YAML reads "yes" and "no" as words, and people write them for true and false. */
+const yesNo = (v: unknown): unknown =>
+  v === "yes" ? true : v === "no" ? false : v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, yesNo(x)])) : v;
+export const loadConfig = (ws: Workspace) => readYaml(ws.config, z.preprocess(yesNo, Config), "Run `resumetron init` first.");
 export const loadPool = (ws: Workspace) => readYaml(ws.pool, Pool, "Run `resumetron import <files>` first.");
 export const loadGoal = (ws: Workspace) => readYaml(ws.goal, GoalFile, "Run `resumetron interview` first.");
 export function loadAnswers(ws: Workspace): AnswerBank {

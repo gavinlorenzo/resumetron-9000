@@ -7,7 +7,7 @@ const BOTH = /&|\/|,|\band\b/i;
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 /** When a role ended, as a number to sort by. "Present" comes last of all; a year alone counts as its December. */
-function ended(dates: string): number {
+export function ended(dates: string): number {
   if (/present|current|now|ongoing/i.test(dates)) return Infinity;
   const end = dates.split(/\s*[-–—]\s*|\s+to\s+/).pop() ?? "";
   const year = Number(end.match(/\b(19|20)\d{2}\b/)?.[0] ?? 0);
@@ -22,17 +22,17 @@ export const listsJobs = (s: Section): boolean => s.type === "experience" && (s.
 const unpaid = (title: string) => /\bvolunteer\b(?! (coordinator|manager|director|services|program|recruiter|engagement))/i.test(title);
 
 /**
- * The most recent job and its employer, by the dates in the pool. With `stillThere` it counts only
- * a role that hasn't ended, so "current company" is never answered with a job they've left.
+ * The most recent job and its employer, by the dates in the pool. "current" counts only a role that
+ * hasn't ended, and "left" only one that has, so neither box is ever given the other's job.
  */
-export function latestJob(p: Pool, stillThere = false): { org: string; title: string } | undefined {
+export function latestJob(p: Pool, which: "any" | "current" | "left" = "any"): { org: string; title: string } | undefined {
   const roles = p.sections.flatMap((s) =>
     s.type === "experience" && listsJobs(s)
-      ? s.entries.flatMap((e) => e.roles.filter((r) => !unpaid(r.title)).map((r) => ({ org: e.org, title: r.title, ended: ended(r.dates) })))
+      ? s.entries.flatMap((e) => e.roles.filter((r) => !unpaid(r.title)).map((r) => ({ org: e.org, title: r.title, ended: ended(r.dates) })).filter((r) => which === "any" || (r.ended === Infinity) === (which === "current")))
       : [],
   );
   const last = roles.reduce<(typeof roles)[number] | undefined>((a, b) => (a && a.ended >= b.ended ? a : b), undefined);
-  return last && (!stillThere || last.ended === Infinity) ? { org: last.org, title: last.title } : undefined;
+  return last && { org: last.org, title: last.title };
 }
 
 /** A question about one past job ("Your latest job: Reason for Leaving"). Its answer holds only until they have a newer job. */

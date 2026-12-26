@@ -38,6 +38,7 @@ test("a remote job is out only when its listing limits it to somewhere else", ()
   assert.match(remote("Remote", { title: "Help Desk Technician - Arizona or Texas" })!, /Arizona, Texas/);
   assert.equal(remote("Remote", { title: "Support Associate - US and Canada" }), null);
   assert.match(remote("Remote - London, UK")!, /remote only from/);
+  for (const city of ["New York, NY (Remote)", "Remote - New York, NY", "New York, New York", "Washington, DC (Remote)"]) assert.equal(remote(city), null, city);
   assert.equal(remote("Remote - US or Canada"), null);
   assert.match(remote("Remote", { remoteRegions: ["Canada"] })!, /Canada/);
 });
