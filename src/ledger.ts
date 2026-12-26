@@ -71,6 +71,8 @@ export interface ScreenDetail {
   siteSearched?: boolean;
   /** Its form was read ahead of time, and every question seen has an answer. Paylocity shows the later steps only once the first is filled in. */
   formRead?: "all" | "first step";
+  /** The bar its score alone fell short of. With a lower bar it counts again. */
+  under?: number;
   /** It was in a daily email already. */
   emailed?: boolean;
 }
@@ -508,6 +510,13 @@ export class Ledger {
   /** Jobs that scored high enough but were turned down for another reason this past week, best first. */
   turnedDown(minFit: number): JobRow[] {
     return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND screened_at IS NOT NULL AND fit >= ? AND reason LIKE 'screened:%' AND COALESCE(updated_at, discovered_at) >= ? ORDER BY fit DESC").all(minFit, daysAgo(7)) as unknown as JobRow[];
+  }
+
+  /** Puts back this past week's jobs that only fell short of a bar that has since been lowered. */
+  reconsider(minFit: number): number {
+    const back = this.turnedDown(minFit).filter((r) => (screenOf(r).under ?? 0) > minFit && this.job(r).description);
+    for (const r of back) this.setStatus(r.id, "matched", { reason: r.reason ?? undefined, screened: true, force: true });
+    return back.length;
   }
 
   /** Turned down this past week by a rule, before the model read them: a requirement they don't meet, or a warning sign. */

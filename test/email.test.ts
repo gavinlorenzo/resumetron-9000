@@ -111,6 +111,23 @@ test("a reply that names the employer only in a link is matched to its applicati
   assert.equal((await syncInbox(box, ledger, { limit: 50, log: () => {} })).matched, 1);
 });
 
+test("a lower bar brings back the jobs that only fell short of the old one", () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  const add = (id: string, fit: number, under?: number) => {
+    ledger.addJobs([{ id, source: "x", company: id, title: "Clerk", location: "", url: `https://x.example/${id}`, applyUrl: `https://x.example/${id}`, description: "Files things.", remote: true, autoApplicable: true } as Job], "q:1");
+    ledger.setScreen(id, { under });
+    ledger.setStatus(id, "rejected", { fit, reason: "screened: close", screened: true });
+  };
+  add("short", 60, 70);
+  add("far", 40, 70);
+  add("limit", 80); // it broke a limit
+  assert.equal(ledger.reconsider(70), 0);
+  assert.equal(ledger.reconsider(50), 1);
+  assert.equal(ledger.get("short")!.status, "matched");
+  assert.equal(ledger.get("limit")!.status, "rejected");
+});
+
 test("a rejection after an interview is passed on, and the interview still counts", async () => {
   const ledger = new Ledger(":memory:");
   ledgers.push(ledger);

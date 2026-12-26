@@ -247,6 +247,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     /** "Name of business where you last worked", "College or university attended": what follows is about that place. */
     const NAMES_ORG = /\b(name of|where) .{0,30}\b(business|company|employer|firm|school|college|university)\b|\b(business|company|employer|firm|school|college|university)\b.{0,30}\b(attended|worked)\b/i;
     const namesOrg = (t: string) => ORG.test(t) || (t.length <= 70 && NAMES_ORG.test(t) && !/^(have|did|do|are|were|how|why|which|if)\b/i.test(t));
+    /** Titles over the address or details of something other than the applicant, on any site. */
+    const ELSEWHERE = /^(place|city|country) of birth\b|^birth ?place\b|\b(licen[sc]e|licensure|military service|service record)\b|\bwhich (office|store|location|branch|restaurant|site)\b|\b(office|store|branch|restaurant) (you|location|preference)/i;
     const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)|^\s*\d+\.(?=\s*[a-z])/gi, " ").replace(/\s+/g, " ").trim();
     const aboutOthers = (t: string) => t.length <= 80 && ((PERSON.test(t) && (/\b(witness|notary|other than|recommended)\b/i.test(t) || !/\b(position|job|role|apply|application|opening)\b/i.test(t))) || HIGH_SCHOOL.test(t));
     const isHeading = (e: Element) => e.matches("h2,h3,h4,h5,h6,[role=heading]");
@@ -296,7 +298,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         // "Address" under "References" is the reference's.
         else if (DETAIL_TITLE.test(t)) section &&= `${section}: ${t}`;
         // On an employer's own site, once they have given their name, a title nobody foresaw ("People who can vouch for you") may open someone else's block.
-        else if (isHeading(title)) [section, near, mine] = [ownSite && named && t.length <= 80 && !jobTitle.includes(t.toLowerCase()) ? t : "", "", 0];
+        else if (isHeading(title)) [section, near, mine] = [ELSEWHERE.test(t) || (ownSite && named && t.length <= 80 && !jobTitle.includes(t.toLowerCase())) ? t : "", "", 0];
       }
       let above: string | undefined; // the last line of text since the box before
       while (before(lines[0])) {
@@ -481,6 +483,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
 
 /** A line above the boxes that is about the form, and not about a person. */
 const SAYS_NOTHING = /\b(no (results|options|file)|loading|search|select(ed)?|choose|characters?|required|optional|mandatory|marked|fields?|form|fill|complete|apply|applying|application|upload|attach\w*|resume|cv|step \d|submit|start|welcome|join|privacy|format|e\.?g|example)\b|\*/i;
+const ANOTHER_PERSON = /\b(emergency|a person (we|you|who)|someone (we|you|who)|parents?|guardian|spouse|next of kin|your (manager|supervisor))\b/i;
 /** A name asked for again to sign with is the applicant's. */
 const SIGNS = /\b(disabilit(y|ies)|self-?identif\w*|sign(ed|ing|ature)?|certif\w*|acknowledg\w*|consent|agree\w*)\b|\b(applicant|candidate)(['’]s)?\b|\byour (name|details|information|contact)\b/i;
 const SOMEONE_ELSE = /\b(witness\w*|notar\w*|prepare[rd]|interpreter|translator|recommend\w*|refer(red|ral|rer|ence|ee)s?|other than|someone|on behalf|parent|guardian|supervisor|manager|physician|doctor)\b/i;
@@ -505,7 +508,7 @@ function nameBlocks(fields: (FormField & { block?: string; from?: "person" | "or
     const contact = f.history ? undefined : asksForContact(f.label);
     const kind = contact?.kind ?? "";
     const mayRepeat = Boolean(contact?.plain && !THEIRS_AGAIN.test(f.label));
-    const line = above && !SAYS_NOTHING.test(above) && !asksForContact(above)?.plain ? above : "";
+    const line = above && (!SAYS_NOTHING.test(above) || ANOTHER_PERSON.test(above)) && !asksForContact(above)?.plain ? above : "";
     if (line) set.intro = line;
     if (given !== inside.block) inside = { block: given ?? "", line: from && ownSite ? line : "" };
     // "Last workplace" under "Professional references" isn't about a reference.

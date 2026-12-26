@@ -528,6 +528,20 @@ test("an address after a past employer or school is not the applicant's", async 
   await page.close();
 });
 
+test("a place that isn't the applicant's home is never filled with it, on any hiring system", async () => {
+  const page = await browser.newPage();
+  const box = (...labels: string[]) => labels.map((l) => `<div><label>${l} <input required></label></div>`).join("");
+  let html = "";
+  await page.route("**/*", (r) => r.fulfill({ contentType: "text/html", body: html }));
+  for (const heading of ["Place of birth", "Professional license", "Military service", "Which office are you applying to?"]) {
+    html = `<form>${box("First name", "Last name", "Email")}<h3>${heading}</h3>${box("City", "State")}</form>`;
+    await page.goto("https://boards.greenhouse.io/x/jobs/1");
+    const got = await resolveFields(await extractFields(page), formInputs(examplePool()));
+    for (const r of got.slice(3)) assert.notEqual(r.status, "fill", `${heading}: ${r.field.label}`);
+  }
+  await page.close();
+});
+
 test("a name under a heading about somebody else is never the applicant's", async () => {
   const page = await browser.newPage();
   const own = '<label>Name <input name="n" required></label><label>Email <input type="email" required></label>';

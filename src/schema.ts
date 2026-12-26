@@ -156,7 +156,7 @@ export const Goal = z.object({
    * focused: the roles named here. broad: anything the CV makes them roughly half-qualified for;
    * the planner widens the search into adjacent roles and screening accepts stretch roles.
    */
-  breadth: z.enum(["focused", "broad"]).default("focused"),
+  breadth: z.enum(["focused", "broad"]).default("broad"),
   targetRoles: z.array(z.string()).default([]),
   titleInclude: z.array(z.string()).default([]),
   titleExclude: z.array(z.string()).default([]),

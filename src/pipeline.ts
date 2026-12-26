@@ -570,6 +570,8 @@ async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClos
 const STOCK_DAYS = 3;
 /** Postings of one employer judged side by side. When none of them fits, its others wait for a later run: some employers post one job under 200 titles. */
 const PER_EMPLOYER = 5;
+/** Misses in a row after which a run stops judging. The best guesses come first, so the rest would do no better. */
+const GIVE_UP = 60;
 /** Model calls screening makes at once. */
 const SCREENERS = 6;
 /** The same posting can score this many points higher or lower on another reading, so a score this close to the bar is the average of two. */
@@ -591,6 +593,10 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
       return { row, job: ledger.job(row), turn: Math.floor(nth / PER_EMPLOYER) };
     })
     .sort((a, b) => a.turn - b.turn);
+  const back = ledger.reconsider(minFit);
+  if (back) log(`${back} job(s) turned down earlier meet your bar now, so they are back in line.`);
+  let judged = 0;
+  let closest: { row: JobRow; fit: number } | undefined;
   const fits = new Set<string>();
   const misses = new Map<string, number>();
   // Every local opening is considered, whatever its title, so the ones that share nothing with the goal go last.
@@ -612,7 +618,7 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
     });
     return screenJobs(ctx.llm, items, goal, candidate, tracks, cfg.matching.weights, availability(ctx.bank));
   };
-  while (queue.length && short() > 0) {
+  while (queue.length && short() > 0 && (fits.size > 0 || judged < GIVE_UP)) {
     const round: typeof queue = [];
     while (queue.length && round.length < SCREEN_BATCH * SCREENERS) {
       const next = queue.shift()!;
@@ -638,7 +644,10 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
         if (!s) continue;
         const { row } = batches[i][k];
         const passed = worthApplying(s, minFit);
-        ledger.setScreen(row.id, { ...screenOf(row), factors: s.factors, gaps: s.gaps, strengths: s.strengths });
+        judged++;
+        const byScore = !passed && worthApplying(s, 0);
+        if (byScore && s.fit > (closest?.fit ?? 0)) closest = { row, fit: s.fit };
+        ledger.setScreen(row.id, { ...screenOf(row), factors: s.factors, gaps: s.gaps, strengths: s.strengths, under: byScore ? minFit : undefined });
         ledger.setTrack(row.id, tracks.some((t) => t.id === s.track) ? s.track! : originTrack(ledger, row.origin));
         ledger.setStatus(row.id, passed ? "matched" : "rejected", { fit: s.fit, reason: `screened: ${s.reason}`, screened: true });
         ledger.credit(row.origin, passed);
@@ -656,6 +665,10 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
       if (await providerDown(ctx.llm)) return failure;
       log(`  screening a batch failed: ${errorMessage(failure)}`);
     }
+  }
+  if (judged && !fits.size && closest) {
+    log(`None of them reached your bar of ${minFit}. The closest: ${closest.row.company} | ${closest.row.title} (fit ${closest.fit}). To apply to it anyway: resumetron restore ${closest.row.id.slice(0, 8)}`);
+    if (goal.breadth === "focused") log("To take jobs you're about half qualified for, set breadth: broad in goal.yaml.");
   }
   return undefined;
 }

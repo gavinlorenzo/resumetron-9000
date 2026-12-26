@@ -108,6 +108,7 @@ function makeCtx(over: { submit: "review" | "auto"; maxPerRun?: number; answers?
 
 test("a score close to the bar is the average of two readings", async () => {
   const { ctx, llm, ledger } = makeCtx({ submit: "auto" });
+  ctx.goal.breadth = "focused"; // a bar of 70
   const answer = llm.complete;
   let reading = 0;
   llm.complete = async (req) => {
