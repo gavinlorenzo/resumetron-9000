@@ -223,6 +223,8 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     if (!f.options.length) return { verdict: "answer", value: values.join(", "), because, from, ...rulesOut };
     const picked = values.map((v) => f.options.find((o) => normalize(o) === normalize(v)));
     if (picked.some((p) => !p)) return { verdict: "ask", reason: `none of the form's options is your answer (${values.join(", ")})` };
+    // They'd rather not say, and "Other" says something.
+    if (picked.some((p) => /^other\b/i.test(p!)) && cited.some((s) => /\b(decline|prefer not|rather not|not to (say|answer|disclose))\b/i.test(s))) return { verdict: "ask", reason: "you'd rather not say, and the form has no way to" };
     return { verdict: "answer", value: f.kind === "checkbox-group" ? (picked as string[]) : picked[0]!, because, from, ...rulesOut };
   });
 }

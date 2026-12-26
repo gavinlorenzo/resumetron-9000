@@ -7,7 +7,7 @@ import { escapeRegex } from "./util.ts";
 // eligibility (goal.yaml) says they lack. When their side is unknown, the requirement is
 // noted for screening instead. Every decision keeps the sentence it came from.
 
-interface GateHit {
+export interface GateHit {
   gate: "sponsorship" | "citizenship" | "clearance" | "years" | "degree" | "language";
   quote: string;
   detail: string;
@@ -39,23 +39,6 @@ const NEGATED = /\b(no|not|without|n't|never|nor|isn't|aren't|optional)\b/i;
 const NOT_NEEDED = /\b(not|n['’]t|never)\b[^.,]{0,15}\b(required?|requirement|necessary|needed|need|mandatory)\b|\bno\b[^.,]{0,25}\b(degree|diploma|experience)\b[^.,]{0,15}\b(required|necessary|needed)\b/i;
 const SOFT = /\b(prefer(red|ably)?|nice to have|a plus|bonus|ideally|desired|desirable|helpful|(strong|big|huge|definite|major) plus|pluses|advantage(ous)?|beneficial|a benefit|welcomed?|encouraged|an asset|valued|appreciated)\b/i;
 
-/** A line that opens the next part of a posting: "Requirements", "What we offer:". */
-const NEXT_PART = /^(?![-•*·])[^.!?]{1,60}:$|^(?![-•*·])(key |minimum |basic |required |essential |core |your |the |our |job |position )*(requirements?|qualifications?|must.haves?|responsibilities|duties|skills|education|experience|benefits|perks|compensation|pay|salary|schedule|hours|location|what you|who you|what we|why |about |how to apply|additional)\b[^.!?]{0,40}$/i;
-/** The posting without its lists of what would only be nice to have, which say so once, in the title above them. */
-function withoutPreferred(text: string): string {
-  let preferred = false;
-  return text
-    .split("\n")
-    .filter((raw) => {
-      const line = raw.trim();
-      const title = line.length <= 60 && !/^[-•*·]|[.!?]$|\d/.test(line);
-      if (title && SOFT.test(line) && !/\b(minimum|required|requirements? (and|&))\b/i.test(line) && (/:$/.test(line) || /\b(qualifications?|requirements?|skills?|experience|education|nice to haves?|bonus( points)?|pluses)\b/i.test(line) || /^(highly |strongly )?(preferred|desired|desirable|nice to have|a plus|bonus)$/i.test(line))) preferred = true;
-      else if (NEXT_PART.test(line)) preferred = false;
-      return !preferred;
-    })
-    .join("\n");
-}
-
 /** First clause matching `re` that isn't negated (when `neg`) or EEO boilerplate. */
 function find(cls: string[], re: RegExp, opts: { neg?: boolean; soft?: boolean } = {}): string | null {
   for (const c of cls) {
@@ -71,7 +54,7 @@ function find(cls: string[], re: RegExp, opts: { neg?: boolean; soft?: boolean }
 
 const NO_SPONSOR =
   /\b(unable|not able|cannot|can ?not|can't|won't|will not|does not|do not|doesn't|don't|is not able)\b[^.]{0,40}\b(sponsor|sponsorship)\b|\bno (visa )?sponsorship\b|\bsponsorship (is )?not (available|offered|provided)\b|\bwithout (the need for |requiring )?(current or future )?(visa )?sponsorship\b/i;
-const CITIZEN = /\b(u\.?s\.? citizen(ship)?|united states citizen(ship)?|us citizens? only|citizenship (is )?required|must be a citizen)\b/i;
+const CITIZEN = /\b(u\.?s\.? citizen(s|ship)?|united states citizen(s|ship)?|us citizens? only|citizenship (is )?required|must be a citizen)\b/i;
 const CITIZEN_OR_PR = /\b(citizens? or (lawful )?(permanent residents?|green card)|permanent residents?|green card)\b/i;
 const OR_AUTHORIZED = /\bor\b[^.]{0,40}\b(authori[sz]ed|eligible|legally able|authori[sz]ation) to work\b/i;
 const CLEARANCE = /\b(ts\/sci|top secret|secret|security|public trust|dod|government)\s+(security\s+)?clearance\b|\bclearance\b[^.]{0,30}\b(ts\/sci|top secret|secret)\b/i;
@@ -111,14 +94,13 @@ export const withLevels = (languages: string[], background: string): string[] =>
   });
 
 export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibility): GateResult {
-  const cls = clauses(withoutPreferred(job.description));
-  const all = clauses(job.description);
+  const cls = clauses(job.description);
   const hits: { hit: GateHit; conflict: boolean | null }[] = [];
 
-  const noSponsor = find(all.filter((c) => !/\bsponsorships? (from|by|of)\b|\bsponsor (events?|teams?|programs?)\b/i.test(c)), NO_SPONSOR, { neg: false, soft: false });
+  const noSponsor = find(cls.filter((c) => !/\bsponsorships? (from|by|of)\b|\bsponsor (events?|teams?|programs?)\b/i.test(c)), NO_SPONSOR, { neg: false, soft: false });
   if (noSponsor) hits.push({ hit: { gate: "sponsorship", quote: noSponsor, detail: "the employer won't sponsor a visa" }, conflict: el.needsSponsorship });
 
-  const citizen = find(all.filter((c) => !OR_AUTHORIZED.test(c)), CITIZEN);
+  const citizen = find(cls.filter((c) => !OR_AUTHORIZED.test(c)), CITIZEN);
   if (citizen) {
     const prOk = CITIZEN_OR_PR.test(citizen);
     hits.push({

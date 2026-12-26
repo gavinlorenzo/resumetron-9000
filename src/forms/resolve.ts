@@ -650,7 +650,9 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   // Your contact details fill a box that names one, unless you answered that very question yourself.
   // "School" under "Undergraduate education" asks for that one, which the model works out from the title.
   const named = f.history ? undefined : fieldFor(label);
-  const detail = named && ONE_OF_SEVERAL.test(f.under ?? "") && BACKGROUND.some(([, value]) => value === named) ? undefined : named;
+  // Once they have named another employer than the resume's latest, the title beside it isn't the resume's either.
+  const corrected = /\btitle\b/i.test(label) && inp.known?.some((k) => k.status === "fill" && k.source === "saved" && /\b(employer|company)\b/i.test(k.label) && ![latestJob(pool)?.org, latestJob(pool, "left")?.org].includes(String(k.value)));
+  const detail = named && corrected && BACKGROUND.some(([, value]) => value === named) ? undefined : named && ONE_OF_SEVERAL.test(f.under ?? "") && BACKGROUND.some(([, value]) => value === named) ? undefined : named;
   // What they said about their highest degree comes before what their resume seems to say.
   const degree = statedDegree(inp.applicant);
   const stated = detail === attained && degree ? { none: attained(pool) === "Some College" ? "Some College" : undefined, associate: "Associate's Degree", bachelor: "Bachelor's Degree", master: "Master's Degree", doctorate: "Doctor of Philosophy (Ph.D.)" }[degree] : detail?.(pool);

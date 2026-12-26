@@ -26,11 +26,14 @@ const unpaid = (title: string) => /\bvolunteer\b(?! (coordinator|manager|directo
  * hasn't ended, and "left" only one that has, so neither box is ever given the other's job.
  */
 export function latestJob(p: Pool, which: "any" | "current" | "left" = "any"): { org: string; title: string } | undefined {
-  const roles = p.sections.flatMap((s) =>
+  const jobs = p.sections.flatMap((s) =>
     s.type === "experience" && listsJobs(s)
-      ? s.entries.flatMap((e) => e.roles.filter((r) => !unpaid(r.title)).map((r) => ({ org: e.org, title: r.title, ended: ended(r.dates) })).filter((r) => which === "any" || (r.ended === Infinity) === (which === "current")))
+      ? s.entries.flatMap((e) => e.roles.filter((r) => !unpaid(r.title)).map((r) => ({ org: e.org, title: r.title, ended: ended(r.dates) })))
       : [],
   );
+  // An earlier title at the employer they are still with is no previous job.
+  const still = new Set(jobs.filter((r) => r.ended === Infinity).map((r) => r.org));
+  const roles = which === "any" ? jobs : jobs.filter((r) => (which === "current" ? r.ended === Infinity : !still.has(r.org)));
   const last = roles.reduce<(typeof roles)[number] | undefined>((a, b) => (a && a.ended >= b.ended ? a : b), undefined);
   return last && { org: last.org, title: last.title };
 }

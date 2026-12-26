@@ -183,6 +183,26 @@ test("an instruction the posting doesn't hold is dropped, and a posting that was
   assert.deepEqual(await readAsks(llm, { title: "Clerk" } as any), {});
 });
 
+test("an earlier title at the employer they are still with is no previous job", async () => {
+  const { latestJob } = await import("../src/latest.ts");
+  const { examplePool } = await import("./helpers.ts");
+  const pool = examplePool();
+  const jobs = pool.sections.find((s) => s.type === "experience")!;
+  const [entry] = jobs.entries;
+  const role = (title: string, dates: string) => ({ ...entry.roles[0], title, dates });
+  Object.assign(jobs, { jobs: true, entries: [{ ...entry, org: "Lakeview", roles: [role("Lead", "2024 - Present"), role("Receptionist", "2022 - 2024")] }, { ...entry, org: "Harbor Tools", roles: [role("Cashier", "2019 - 2021")] }] });
+  pool.sections = [jobs];
+  assert.deepEqual(latestJob(pool, "left"), { org: "Harbor Tools", title: "Cashier" });
+  assert.deepEqual(latestJob(pool, "current"), { org: "Lakeview", title: "Lead" });
+});
+
+test("a line that would drop a job is read with the heading above it first", async () => {
+  const { onlyPreferred } = await import("../src/instructions.ts");
+  const { examplePool, mockLlm } = await import("./helpers.ts");
+  const posting = (id: string, heading: string) => ({ id, quote: "- Fluent in Spanish", job: { title: "Clerk", description: `${heading}\n- Fluent in Spanish` } });
+  assert.deepEqual([...(await onlyPreferred(mockLlm(examplePool()), [posting("a", "Even better if you have"), posting("b", "Requirements")]))], ["a"]);
+});
+
 test("what someone answers on forms reaches their letters, except matters of record, status and health", async () => {
   const { withAnswers } = await import("../src/forms/judge.ts");
   const { examplePool } = await import("./helpers.ts");
@@ -697,14 +717,6 @@ test("an answer about ties to one employer is never saved for the others", async
   assert.equal(loadAnswers(ws).answers.length, 0);
   assert.equal(readFields(join(root, "bolt"))!.fields[0].status, "needs_human");
   ledger.close();
-});
-
-test("what a posting lists as preferred never turns someone away, whatever the lines under that title say", () => {
-  const el = Eligibility.parse({ languages: ["English"], yearsExperience: 1 });
-  const quote = (description: string) => checkGates({ title: "Clerk", description }, el).reject?.quote;
-  for (const soft of ["Nice to have\n- Minimum 5 years of experience", "Highly Preferred\n- Fluent in Spanish", "Spanish language fluency is a strong plus."]) assert.equal(quote(soft), undefined, soft);
-  assert.match(quote("Preferred Qualifications:\n- Fluent in French\nRequirements\n- Fluent in Spanish")!, /Spanish/);
-  assert.match(quote("Minimum Qualifications & Preferred Skills\n- Fluent in Spanish")!, /Spanish/);
 });
 
 test("a language someone speaks a little doesn't meet a call for a bilingual person", async () => {

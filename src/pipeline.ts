@@ -10,8 +10,9 @@ import { sendDigest } from "./digest.ts";
 import { fullState } from "./places.ts";
 import { isPaylocityUrl } from "./forms/paylocity.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
-import { checkGates, withLevels } from "./gates.ts";
-import { ASKED_FOR, companyKey, type JobRow, type Ledger, screenOf } from "./ledger.ts";
+import { type GateHit, checkGates, withLevels } from "./gates.ts";
+import { onlyPreferred } from "./instructions.ts";
+import { ASKED_FOR, companyKey, type JobRow, type Ledger, screenOf, type ScreenDetail } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, isBlocked, pickStandard, pickTitles, relevance, screenJobs, tooOld, worthApplying } from "./match.ts";
@@ -102,7 +103,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   await widenSearch(ctx, r);
   try {
     await search(ctx, r);
-    filterNew(ctx, r);
+    await filterNew(ctx, r);
     await apply(ctx, r, await choose(ctx, r));
     await readAhead(ctx, r);
   } catch (e) {
@@ -196,7 +197,7 @@ async function search({ ledger, log, llm, goal, pool }: Ctx, { camp, mode, tally
 }
 
 /** Free filters on everything not yet judged. Broad campaigns rank instead of rejecting on keywords. */
-function filterNew(ctx: Ctx, { home, bump }: Run): void {
+async function filterNew(ctx: Ctx, { home, bump }: Run): Promise<void> {
   const { cfg, goal, ledger } = ctx;
   const broad = goal.breadth === "broad";
   const exclusions = ledger.exclusions();
@@ -215,6 +216,7 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
   const placeInLine = (score: number, job: Job) => Math.round(score * (canSend(job, cfg) ? 100 : 75));
   const keywords = broad ? [...new Set([...goalKeywords(goal), ...poolTags(ctx.pool)])] : goalKeywords(goal);
   const hits = new Map<number, number>();
+  const unmet: { row: JobRow; job: Job; hit: GateHit; screen: ScreenDetail }[] = [];
   ledger.batch(() => {
     // What they've blocked or changed since a job was found counts for every application not sent yet.
     const unwanted = (job: Job) => (isBlocked(job, goal) ? "blocked company" : exclusions.filter((e) => matchesExclusion(e, job)).map((e) => `excluded (${e.kind}: ${e.pattern})`)[0]);
@@ -254,10 +256,14 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
         // Requirements and warning signs that code can read for itself, each with the sentence it came from.
         const gates = checkGates(job, { ...goal.eligibility, languages });
         const signals = postingSignals(job, row.reposts ?? 0);
-        if (gates.reject) why = `gate: ${gates.reject.detail} ("${gates.reject.quote}")`;
-        else if (signals.severe.length) why = `scam signal: ${signals.severe[0]}`;
+        if (signals.severe.length) why = `scam signal: ${signals.severe[0]}`;
+        else if (gates.reject && ["years", "degree", "language"].includes(gates.reject.gate)) {
+          const screen = { gates: [...gates.unknown, gates.reject].map(said), warnings: [...signals.warn, ...(job.flags ?? [])] };
+          unmet.push({ row, job, hit: gates.reject, screen });
+          continue;
+        } else if (gates.reject) why = unmetReason(gates.reject);
         else if (gates.unknown.length || signals.warn.length || job.flags?.length) {
-          ledger.setScreen(row.id, { gates: gates.unknown.map((h) => `${h.detail}: "${h.quote}"`), warnings: [...signals.warn, ...(job.flags ?? [])] });
+          ledger.setScreen(row.id, { gates: gates.unknown.map(said), warnings: [...signals.warn, ...(job.flags ?? [])] });
         }
       }
       const score = scoreOf(row, job);
@@ -271,7 +277,24 @@ function filterNew(ctx: Ctx, { home, bump }: Run): void {
     }
     for (const [id, n] of hits) ledger.hitExclusion(id, n);
   });
+  if (!unmet.length) return;
+  // Employers head their lists of wishes in endless ways, so a model reads those lines before a job is dropped over one.
+  const wishes = await onlyPreferred(ctx.llm, unmet.map(({ row, job, hit }) => ({ id: row.id, quote: hit.quote, job }))).catch(() => undefined);
+  if (!wishes) return; // the next run asks again
+  ledger.batch(() => {
+    for (const { row, job, hit, screen } of unmet) {
+      if (wishes.has(row.id)) {
+        ledger.setScreen(row.id, screen);
+        ledger.setStatus(row.id, "matched", { fit: placeInLine(scoreOf(row, job), job), reason: "keyword match" });
+      } else {
+        ledger.setStatus(row.id, "rejected", { reason: unmetReason(hit) });
+        bump("rejected");
+      }
+    }
+  });
 }
+const said = (h: GateHit) => `${h.detail}: "${h.quote}"`;
+const unmetReason = (h: GateHit) => `gate: ${h.detail} ("${h.quote}")`;
 
 /** The jobs worth applying to now. Tailored mode asks the model; efficiency mode matches standards. */
 async function choose(ctx: Ctx, run: Run): Promise<Candidate[]> {
