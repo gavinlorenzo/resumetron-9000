@@ -736,6 +736,9 @@ test("contact boxes are the applicant's only when nothing above them is about so
   assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Name", "Email", 'Under "Last place you worked": Phone', 'Under "Last place you worked": City']);
   await page.setContent(`<form>${boxes("First name", "Last name", "Phone")}<p>I certify that this is true</p>${boxes("Full name")}</form>`);
   assert.deepEqual((await extractFields(page)).map((f) => f.label), ["First name", "Last name", "Phone", "Full name"], "signing is the applicant's to do");
+  assert.deepEqual(await labels(`<div>Parent or guardian, if you are under 18</div>${boxes("Name", "LinkedIn profile", "What languages do you speak?")}`), ["Parent or guardian, if you are under 18: Name", "LinkedIn profile", "What languages do you speak?"]);
+  await page.setContent(`<form>${boxes("First name", "Email")}<div>No results found</div>${boxes("Phone", "Location (City)")}<p>Why us</p>${boxes("Where are you currently located?")}</form>`);
+  assert.deepEqual((await extractFields(page)).slice(0, 4).map((f) => f.label), ["First name", "Email", "Phone", "Location (City)"]);
   // Boxes with nothing but placeholder text are told apart by it.
   await page.setContent(`<form><div><input placeholder="Full name"><input placeholder="Email"><input placeholder="Mother or father (if under 18)"></div><button>Submit</button></form>`);
   assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Full name", "Email", "Mother or father (if under 18)"]);

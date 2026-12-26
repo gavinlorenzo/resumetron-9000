@@ -568,7 +568,10 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   // "Start date year", "End date month": a date inside an education or work-history entry, not when you can start.
   if (HISTORY_DATE.test(label.trim())) {
     const date = f.section === "education" ? educationDate(label, education?.date) : undefined;
-    return date ? settle(f, date, "identity") : missing(f, "a date in an education or work history entry");
+    if (date) return settle(f, date, "identity");
+    // Dates they gave as an answer ("August 2021 to May 2025") are read by the model.
+    if (f.section === "education" && bank.answers.some((a) => a.answer.trim() && /\b(school|college|university|degree|enrol\w*|education)\b/i.test(a.match) && /\b(19|20)\d{2}\b/.test(a.answer))) return undefined;
+    return missing(f, "a date in an education or work history entry");
   }
   // A list may word it its own way ("Cybersecurity" under "Computer Science"): worth a closer look.
   if (!detail || value) return undefined;

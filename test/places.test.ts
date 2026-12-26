@@ -95,7 +95,7 @@ test("a misspelled setting is an error in every file, and so is a number on the 
 
 test("a posting in several cities counts when one of them is wanted", () => {
   const at = (location: string) => placeProblem({ location, title: "Clerk", remote: false }, { locations: ["Chicago, IL"], remoteOk: true, remoteOnly: false }, { country: "United States", state: "IL" });
-  for (const ok of ["Chicago, New York", "Boston; Chicago; Dallas; New York", "Austin, TX | Chicago, IL"]) assert.equal(at(ok), null, ok);
+  for (const ok of ["New York / Chicago / Denver", "Chicago, New York", "Boston; Chicago; Dallas; New York", "Austin, TX | Chicago, IL"]) assert.equal(at(ok), null, ok);
   for (const no of ["Boston; Dallas; New York", "Buffalo, New York", "Austin, TX; Boston, MA"]) assert.ok(at(no), no);
   for (const wanted of ["Chicago suburbs", "within an hour of Chicago"]) assert.equal(placeProblem({ location: "Chicago, IL", title: "Clerk", remote: false }, { locations: [wanted], remoteOk: true, remoteOnly: false }, { country: "United States", state: "IL" }), null, wanted);
   assert.ok(tooVague("60601"));
@@ -104,8 +104,8 @@ test("a posting in several cities counts when one of them is wanted", () => {
 
 test("an employer to avoid is avoided under a longer or shorter name", async () => {
   const { namesEmployer } = await import("../src/ledger.ts");
-  for (const [said, posted] of [["Acme", "Acme Foods, Inc."], ["Walmart", "Walmart Stores, Inc."], ["Solaris Health", "Solaris Health Holdings"], ["JP Morgan", "JPMorgan Chase & Co."], ["Acme Foods Group", "Acme"]]) assert.ok(namesEmployer(said, posted), `${said} / ${posted}`);
-  for (const [said, posted] of [["Target", "Targeted Solutions"], ["Acme", "Beta Acme"], ["Acme Foods", "Acme Paper"], ["", "Acme"]]) assert.ok(!namesEmployer(said, posted), `${said} / ${posted}`);
+  for (const [said, posted] of [["Acme", "Acme Foods, Inc."], ["Walmart", "Walmart Stores, Inc."], ["Solaris Health", "Solaris Health Holdings"], ["JP Morgan", "JPMorgan Chase & Co."], ["Acme Foods Group", "Acme"], ["Chase", "JPMorgan Chase & Co."], ["Springfield", "City of Springfield"]]) assert.ok(namesEmployer(said, posted), `${said} / ${posted}`);
+  for (const [said, posted] of [["Target", "Targeted Solutions"], ["Acme Foods", "Acme Paper"], ["", "Acme"]]) assert.ok(!namesEmployer(said, posted), `${said} / ${posted}`);
 });
 
 test("goal.yaml understands the ways people write a setting", async () => {
@@ -113,4 +113,8 @@ test("goal.yaml understands the ways people write a setting", async () => {
   const g = GoalFile.parse({ breadth: "Broad", locations: "Springfield, IL", minSalary: "$45,000", remoteOk: "yes", eligibility: { yearsExperience: "1", degree: "Bachelor of Arts", languages: "Spanish", usCitizen: "yes" } });
   assert.deepEqual([g.breadth, g.locations, g.minSalary, g.remoteOk], ["broad", ["Springfield, IL"], 45000, true]);
   assert.deepEqual([g.eligibility.yearsExperience, g.eligibility.degree, g.eligibility.languages, g.eligibility.usCitizen], [1, "bachelor", ["Spanish"], true]);
+  const lists = GoalFile.parse({ blockedCompanies: "Chase, Walmart", titleExclude: "Senior; Director", locations: "Chicago, IL; Peoria, IL", minSalary: "$45,000 per year" });
+  assert.deepEqual([lists.blockedCompanies, lists.titleExclude, lists.locations, lists.minSalary], [["Chase", "Walmart"], ["Senior", "Director"], ["Chicago, IL", "Peoria, IL"], 45000]);
+  assert.deepEqual(GoalFile.parse({ locations: "Chicago, IL, Peoria, IL" }).locations, ["Chicago, IL", "Peoria, IL"]);
+  assert.deepEqual(GoalFile.parse({ locations: "Springfield, Illinois" }).locations, ["Springfield, Illinois"]);
 });

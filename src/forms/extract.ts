@@ -181,7 +181,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
 
     // Whose block a box is in. A bare "Phone" is the applicant's only while nothing above it is about someone or somewhere else.
     const PERSON = /\b(contact at|references?|referees?|referred|referral|referrer|emergency|next of kin|supervisor|manager'?s?|spouse|partner|parent|guardian|dependents?|relatives?|relationship)\b/i;
-    const PAST = /^(your |list (your )?)?((employment|work|job|career|educational?|academic) (history|background|record|experience)|(previous|past|prior|former|current|recent|most recent|last) (employ\w*|jobs?|positions?|schools?)|(employer|employment|job|position|school) #?\d+|education$|education #?\d)/i;
+    const PAST = /^(your |list (your )?)?((employment|work|job|career|educational?|academic) (history|background|record|experience)|(previous|past|prior|former|current|recent|most recent|last) (employ\w*|jobs?|positions?|schools?)|(employer|employment|job|position|school) #?\d+|(education|college|university)$|education #?\d)/i;
+    const ASKS_APPLICANT = /\b(you|your)\b(?!.{0,30}\b(relationship|relat(ed|ive)|know))|linked ?in|github|portfolio|website|languages?|skills?|tools|software|salary|resume|cover letter/i;
     const HIGH_SCHOOL = /\b(high|secondary) (school|education)\b/i;
     const MINE = /^(your|personal|applicant|candidate|basic) (contact )?(info\w*|details?|data)\b|^(the )?(applicant|candidate)$|^(tell us )?about you(rself)?$|^your (profile|address|name)$|^(submit your|job) application$|^apply\b/i;
     /** Names a detail and not whose it is. */
@@ -199,7 +200,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     });
     const jobTitle = `${document.title} ${textOf(document.querySelector("h1"))}`.toLowerCase();
     // Any line of text standing on its own, to say what a second set of contact boxes is about.
-    const lines = [...scope.querySelectorAll("h2,h3,h4,h5,h6,div,p,span,b,strong,legend,summary")].filter((e) => !e.childElementCount && !e.closest("label,button,a,option,li,nav") && /\w{3}/.test(textOf(e)) && textOf(e).length <= 120);
+    const lines = [...scope.querySelectorAll("h2,h3,h4,h5,h6,div,p,span,b,strong,legend,summary")].filter((e) => !e.childElementCount && visible(e) && !e.closest("label,button,a,option,li,nav,[role=listbox],[role=alert]") && /\w{3}/.test(textOf(e)) && textOf(e).length <= 120);
     /** Titles of the fieldset, group or section a box stands in, kept from the first box read there. */
     const groupTitles = new Map<Element, string>();
     const groupTitle = (el: Element, label: string): string => {
@@ -245,7 +246,10 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       }
       const block = groupTitle(el, label) || section;
       if (!block && /\b(name|e-?mail)\b/i.test(label)) named = true;
-      const found = { block: block || near || undefined, whole: aboutOthers(block) || undefined, above, mine };
+      // "What languages do you speak?" under "Parent or guardian" is a question for the applicant again.
+      const back = aboutOthers(block) && !HIGH_SCHOOL.test(block) && ASKS_APPLICANT.test(label);
+      if (back) section = near = "";
+      const found = { block: back ? undefined : block || near || undefined, whole: (aboutOthers(block) && !back) || undefined, above, mine };
       if (aboutOthers(label) || ORG.test(label)) near = label;
       else if (/\?$|linkedin|github|portfolio/i.test(label) || label.split(" ").length > 5) near = "";
       return found;
@@ -392,7 +396,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
 }
 
 /** A line above the boxes that is about the form, and not about a person. */
-const SAYS_NOTHING = /\b(required|optional|mandatory|marked|fields?|form|fill|complete|apply|applying|application|upload|attach\w*|resume|cv|step \d|submit|start|welcome|join|privacy|format|e\.?g|example)\b|\*/i;
+const SAYS_NOTHING = /\b(no (results|options|file)|loading|search|select(ed)?|choose|characters?|required|optional|mandatory|marked|fields?|form|fill|complete|apply|applying|application|upload|attach\w*|resume|cv|step \d|submit|start|welcome|join|privacy|format|e\.?g|example)\b|\*/i;
 /** A name asked for again to sign with is the applicant's. */
 export const SIGNS = /\b(sign(ed|ing|ature)?|certif\w*|acknowledg\w*|consent|agree\w*)\b|\b(applicant|candidate)(['’]s)?\b|\byour (name|details|information|contact)\b/i;
 /** A second name or phone on a page is rarely the applicant's again, unless its label says so. */
@@ -425,7 +429,8 @@ function nameBlocks(fields: (FormField & { block?: string; whole?: boolean; abov
       // "Phone" right after "Mobile phone" is still about them.
       if (asked.has(kind) && !(kind === last && /phone|email/.test(kind))) {
         set.again = true;
-        another ||= !SIGNS.test(set.intro);
+        // "Location" and "City" can both be asked of the applicant. A second name can't.
+        another ||= !SIGNS.test(set.intro) && /name|email|phone|street/.test(kind);
       }
       if (kind === "name") for (const n of ["first name", "last name", "name"]) asked.add(n);
       else if (/ name$/.test(kind)) asked.add(kind).add("name");

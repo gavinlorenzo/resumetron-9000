@@ -74,7 +74,7 @@ export interface Home {
 /** Cities that need no state, so "Chicago, New York" is two cities and not a Chicago in New York State. */
 const KNOWN_CITY = /\b(chicago|boston|san francisco|los angeles|seattle|denver|dallas|houston|austin|atlanta|miami|philadelphia|phoenix|detroit|minneapolis|nashville|charlotte|san diego|washington,? d\.?c\.?)\b/i;
 /** The places in a line that names several: "Boston; Chicago; New York". */
-const placesIn = (loc: string) => (KNOWN_CITY.test(loc) && /,\s*new york\b(?!,? (ny|city))/i.test(loc) ? loc.split(/\s*[;|,]\s*/) : loc.split(/\s*[;|]\s*/)).filter(Boolean);
+const placesIn = (loc: string) => (KNOWN_CITY.test(loc) && /,\s*new york\b(?!,? (ny|city))/i.test(loc) ? loc.split(/\s*[;|,]\s*|\s+\/\s+/) : loc.split(/\s*[;|]\s*|\s+\/\s+/)).filter(Boolean);
 
 /** Why this job can't be done from where the seeker is or wants to be, or null. */
 export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "remoteRegions">, goal: Place, home: Home): string | null {

@@ -185,11 +185,14 @@ export type Goal = z.infer<typeof Goal>;
 
 /** goal.yaml as a person writes it, with the mistakes that would change the search without a word. */
 const plainNumber = (v: unknown) => {
-  const [, n, k] = (typeof v === "string" && v.trim().match(/^\$?\s*([\d,]+(?:\.\d+)?)\s*(k)?$/i)) || [];
+  const [, n, k] = (typeof v === "string" && v.trim().match(/^\$?\s*([\d,]+(?:\.\d+)?)\s*(k)?( ?(a|per|\/) ?(year|yr)| yearly| annually)?$/i)) || [];
   return n ? Number(n.replace(/,/g, "")) * (k ? 1000 : 1) : v;
 };
 const yesOrNo = (v: unknown) => (typeof v === "string" && /^(yes|no)$/i.test(v.trim()) ? /^yes$/i.test(v.trim()) : v);
-const listOf = (v: unknown) => (typeof v === "string" && v.trim() ? [v] : v);
+/** "Chase, Walmart" is two entries. A place keeps its state: "Chicago, IL; Peoria, IL". */
+const split = (v: unknown, at: RegExp) => (typeof v === "string" ? v.split(at).map((s) => s.trim()).filter(Boolean) : v);
+const listOf = (v: unknown) => split(v, /[,;\n]/);
+const placesOf = (v: unknown) => split(v, /[;\n]|,(?=[^,;]*,\s*[A-Z]{2}\b)|(?<=,\s*[A-Z]{2})\s*,/);
 const strings = z.preprocess(listOf, z.array(z.string()).default([]));
 export const GoalFile = Goal.extend({
   breadth: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), Goal.shape.breadth),
@@ -197,7 +200,7 @@ export const GoalFile = Goal.extend({
   titleInclude: strings,
   titleExclude: strings,
   keywords: strings,
-  locations: strings,
+  locations: z.preprocess(placesOf, Goal.shape.locations),
   dealbreakers: strings,
   blockedCompanies: strings,
   remoteOk: z.preprocess(yesOrNo, Goal.shape.remoteOk),
@@ -207,7 +210,7 @@ export const GoalFile = Goal.extend({
     const said = Object.fromEntries(Object.entries(e).map(([k, v]) => [k, yesOrNo(v)]));
     return {
       ...said,
-      ...(typeof said.degree === "string" && { degree: said.degree.trim().toLowerCase().replace(/^(associate|bachelor|master|doctor)\b.*$/, "$1").replace(/^doctor$/, "doctorate") }),
+      ...(typeof said.degree === "string" && { degree: said.degree.trim().toLowerCase().replace(/^(associate|bachelor|master|doctor)\b.*$/, "$1").replace(/^doctor$/, "doctorate").replace(/^(ba|bs|b\.a\.?|b\.s\.?)$/, "bachelor").replace(/^(ma|ms|m\.a\.?|m\.s\.?|mba)$/, "master").replace(/^ph\.?d\.?$/, "doctorate") }),
       ...("yearsExperience" in said && { yearsExperience: plainNumber(said.yearsExperience) }),
       ...("languages" in said && { languages: listOf(said.languages) }),
     };

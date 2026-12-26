@@ -178,14 +178,14 @@ export const FINISHED = `('rejected','skipped','submitted','unconfirmed','failed
 
 const COMPANY_SUFFIX = /\b(inc|llc|ltd|limited|corp|corporation|co|company|pbc|plc|gmbh|sa|ag|the)\b/g;
 export const companyKey = (c: string) => normalize(c).replace(COMPANY_SUFFIX, " ").replace(/\s+/g, " ").trim();
-/** Whether two names start alike, word by word: "Acme" and "Acme Foods, Inc.", or "JP Morgan" and "JPMorgan Chase". For an employer someone wants to avoid, one job too many left out beats one application too many. */
+/** Whether one name holds the other, in whole words: "Acme" and "Acme Foods, Inc.", or "JP Morgan" and "JPMorgan Chase". For an employer someone wants to avoid, one job too many left out beats one application too many. */
 export const namesEmployer = (said: string, company: string): boolean => {
-  const starts = (long: string, short: string) => {
+  const holds = (long: string, short: string) => {
     const words = long.split(" ");
-    return words.some((_, i) => words.slice(0, i + 1).join("") === short.replace(/ /g, ""));
+    return words.some((_, from) => words.some((_, to) => to >= from && words.slice(from, to + 1).join("") === short.replace(/ /g, "")));
   };
   const [a, b] = [companyKey(said), companyKey(company)];
-  return a !== "" && b !== "" && (starts(b, a) || starts(a, b));
+  return a !== "" && b !== "" && (holds(b, a) || holds(a, b));
 };
 /** A form Resumetron can fill itself: a fillable board, or Workday. */
 export const employerForm = (j: Pick<Job, "autoApplicable" | "applyUrl">) => j.autoApplicable || isWorkdayUrl(j.applyUrl);

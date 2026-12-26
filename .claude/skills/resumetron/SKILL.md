@@ -105,7 +105,7 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - Most forms make you accept a privacy notice, certify that your answers are true, and agree to texts about the application. Should I accept those for you, or show you each one?
 - Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
 - What is your LinkedIn address? It's fine if you don't have one.
-- For your last job or two: what is the street address with its ZIP code, why did you leave, and may we contact them? If we may, what are your supervisor's name, title, phone and email? Many forms won't go on without these.
+- For your last job or two: what is the street address with its ZIP code and county, why did you leave, and may we contact them? If we may, what are your supervisor's name, title, phone and email? Many forms won't go on without these.
 - When did you start and finish your last school? If you are still a student, when do you graduate, and what year are you in? For summer jobs, where will you be and between which dates?
 
 If they want remote work, offer to connect Himalayas while the run works. It is a remote job board that gives employers' application links only to people who are signed in, and many of the best remote matches come from it. They create a free account at himalayas.app. Then run `resumetron himalayas` in the background and give them the link it prints, so they can sign in and approve.
