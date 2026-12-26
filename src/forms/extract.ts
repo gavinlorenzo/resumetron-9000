@@ -244,6 +244,9 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     /** Names a detail and not whose it is. */
     const DETAIL_TITLE = /^((legal|preferred|home|mailing|current|permanent|contact) )?(name|address|phone( number)?|e-?mail( address)?|location|contact|info\w*|details?|links|profile|resume)( (info\w*|details?))?$/i;
     const ORG = /^((name of )?(your |the )?(current|present|previous|last|most recent)( or (current|previous|last|most recent))? (employer|company|organi[sz]ation)( name)?|(employer|company|organi[sz]ation|school|work)('s)? (address|name|location)|(company|employer) you (last )?work(ed)? (for|at)|(name of )?(the )?(company|employer|firm|business|organi[sz]ation|school|college|university|institution)( name| attended)?( #?\d+)?|employer'?s name|(previous|past|prior|former|last|most recent) (employer|company|workplace|job|position|school)|(job|position) title|(position|title) held|reason for leaving|degree( earned)?)$/i;
+    /** "Name of business where you last worked", "College or university attended": what follows is about that place. */
+    const NAMES_ORG = /\b(name of|where) .{0,30}\b(business|company|employer|firm|school|college|university)\b|\b(business|company|employer|firm|school|college|university)\b.{0,30}\b(attended|worked)\b/i;
+    const namesOrg = (t: string) => ORG.test(t) || (t.length <= 70 && NAMES_ORG.test(t) && !/^(have|did|do|are|were|how|why|which|if)\b/i.test(t));
     const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)|^\s*\d+\.(?=\s*[a-z])/gi, " ").replace(/\s+/g, " ").trim();
     const aboutOthers = (t: string) => t.length <= 80 && ((PERSON.test(t) && (/\b(witness|notary|other than|recommended)\b/i.test(t) || !/\b(position|job|role|apply|application|opening)\b/i.test(t))) || HIGH_SCHOOL.test(t));
     const isHeading = (e: Element) => e.matches("h2,h3,h4,h5,h6,[role=heading]");
@@ -305,9 +308,9 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       // "What languages do you speak?" under "Parent or guardian" is a question for the applicant again.
       const back = aboutOthers(block) && !HIGH_SCHOOL.test(block) && ASKS_APPLICANT.test(label);
       if (back) section = near = "";
-      if (ORG.test(label)) near = ""; // "Company" after "Supervisor" starts the next job
+      if (namesOrg(label)) near = ""; // "Company" after "Supervisor" starts the next job
       const found = { block: back ? undefined : block || near || undefined, from: block || !near ? undefined : aboutOthers(near) ? ("person" as const) : ("org" as const), whole: (aboutOthers(block) && !back) || undefined, above, mine };
-      if (aboutOthers(label) || ORG.test(label)) near = label;
+      if (aboutOthers(label) || namesOrg(label)) near = label;
       else if (/\?$|linkedin|github|portfolio/i.test(label) || label.split(" ").length > 5) near = "";
       return found;
     };

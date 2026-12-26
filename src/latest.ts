@@ -1,8 +1,9 @@
 import type { Pool } from "./schema.ts";
 
 /** Clubs, volunteering and projects are listed like jobs, but a form that asks for an employer doesn't mean them. */
-const NOT_A_JOB = /volunteer|leadership|activit|extracurricular|club|project|community|service|campus|affiliation|membership/i;
-const A_JOB = /\b(work|employment|professional|jobs?|career|intern(ship)?s?)\b/i;
+const NOT_A_JOB = /volunteer|leadership|activit|extracurricular|\bclubs?\b|project|community|campus|affiliation|membership|societ|athletic|\bsports?\b|student org|organi[sz]ations|^service$/i;
+const A_JOB = /\b(work (experience|history|and|or)|work(?= ?[&,\/])|(?<=(and|or|[&,\/]) ?)work|employment|professional|jobs?|career|intern(ship)?s?)\b/i;
+const BOTH = /&|\/|,|\band\b/i;
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 /** When a role ended, as a number to sort by. "Present" comes last of all; a year alone counts as its December. */
@@ -15,8 +16,10 @@ function ended(dates: string): number {
 }
 
 type Section = Pool["sections"][number];
-/** Whether a section lists jobs, and not clubs or volunteering. */
-export const listsJobs = (s: Section): boolean => s.type === "experience" && (A_JOB.test(s.heading) || !NOT_A_JOB.test(`${s.heading} ${s.key}`));
+/** Whether a section lists jobs, and not clubs or volunteering: as the pool says, or else by its heading. */
+export const listsJobs = (s: Section): boolean => s.type === "experience" && (s.jobs ?? (!NOT_A_JOB.test(s.heading) || (A_JOB.test(s.heading) && (BOTH.test(s.heading) || !/volunteer/i.test(s.heading)))));
+/** One line of a section that mixes the two. */
+const unpaid = (title: string) => /\bvolunteer\b(?! (coordinator|manager|director|services|program|recruiter|engagement))/i.test(title);
 
 /**
  * The most recent job and its employer, by the dates in the pool. With `stillThere` it counts only
@@ -25,7 +28,7 @@ export const listsJobs = (s: Section): boolean => s.type === "experience" && (A_
 export function latestJob(p: Pool, stillThere = false): { org: string; title: string } | undefined {
   const roles = p.sections.flatMap((s) =>
     s.type === "experience" && listsJobs(s)
-      ? s.entries.flatMap((e) => e.roles.map((r) => ({ org: e.org, title: r.title, ended: ended(r.dates) })))
+      ? s.entries.flatMap((e) => e.roles.filter((r) => !unpaid(r.title)).map((r) => ({ org: e.org, title: r.title, ended: ended(r.dates) })))
       : [],
   );
   const last = roles.reduce<(typeof roles)[number] | undefined>((a, b) => (a && a.ended >= b.ended ? a : b), undefined);

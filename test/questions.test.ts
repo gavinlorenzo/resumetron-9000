@@ -516,6 +516,18 @@ test("a question in plain text is read, and one that can't be read is never answ
   await page.close();
 });
 
+test("an address after a past employer or school is not the applicant's", async () => {
+  const page = await browser.newPage();
+  const box = (...labels: string[]) => labels.map((l) => `<div><label>${l} <input required></label></div>`).join("");
+  for (const place of ["Name of business where you last worked", "College or university attended"]) {
+    await page.setContent(`<form>${box("First name", "City", place, "City", "State")}</form>`);
+    const got = await resolveFields(await extractFields(page), formInputs(examplePool()));
+    assert.equal(got[1].status, "fill", "their own");
+    for (const r of got.slice(3)) assert.notEqual(r.status, "fill", `${place}: ${r.field.label}`);
+  }
+  await page.close();
+});
+
 test("a name under a heading about somebody else is never the applicant's", async () => {
   const page = await browser.newPage();
   const own = '<label>Name <input name="n" required></label><label>Email <input type="email" required></label>';

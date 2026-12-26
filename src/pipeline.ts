@@ -568,6 +568,8 @@ async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClos
 
 /** Days of applications to keep screened and waiting. Screening stops there, so no tokens go to jobs that would expire unsent. */
 const STOCK_DAYS = 3;
+/** Postings of one employer judged side by side. When none of them fits, its others wait for a later run: some employers post one job under 200 titles. */
+const PER_EMPLOYER = 5;
 /** Model calls screening makes at once. */
 const SCREENERS = 6;
 /** The same posting can score this many points higher or lower on another reading, so a score this close to the bar is the average of two. */
@@ -580,7 +582,17 @@ const CLOSE_CALL = 5;
  */
 async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClosed: (j: Job) => Promise<string | undefined>, bump: (k: string) => void): Promise<unknown> {
   const { cfg, goal, ledger, log } = ctx;
-  const waiting = ledger.byStatus("matched").filter((r) => !r.screened_at).map((row) => ({ row, job: ledger.job(row) }));
+  const perEmployer = new Map<string, number>();
+  // Everyone's best few come before anyone's sixth.
+  const waiting = ledger.byStatus("matched").filter((r) => !r.screened_at)
+    .map((row) => {
+      const nth = perEmployer.get(companyKey(row.company)) ?? 0;
+      perEmployer.set(companyKey(row.company), nth + 1);
+      return { row, job: ledger.job(row), turn: Math.floor(nth / PER_EMPLOYER) };
+    })
+    .sort((a, b) => a.turn - b.turn);
+  const fits = new Set<string>();
+  const misses = new Map<string, number>();
   // Every local opening is considered, whatever its title, so the ones that share nothing with the goal go last.
   const related = (w: { row: JobRow }) => (w.row.fit ?? 0) >= cfg.matching.minKeywordScore * 100;
   // Jobs that can go out without a person come first, in the order they already have.
@@ -601,7 +613,13 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
     return screenJobs(ctx.llm, items, goal, candidate, tracks, cfg.matching.weights, availability(ctx.bank));
   };
   while (queue.length && short() > 0) {
-    const round = queue.splice(0, SCREEN_BATCH * SCREENERS);
+    const round: typeof queue = [];
+    while (queue.length && round.length < SCREEN_BATCH * SCREENERS) {
+      const next = queue.shift()!;
+      const employer = companyKey(next.row.company);
+      if (fits.has(employer) || (misses.get(employer) ?? 0) < PER_EMPLOYER) round.push(next);
+    }
+    if (!round.length) break;
     const open = (await Promise.all(round.map(async (w) => ((await rejectIfClosed(w.job)) ? null : w)))).filter((w) => w !== null);
     const batches = Array.from({ length: Math.ceil(open.length / SCREEN_BATCH) }, (_, i) => open.slice(i * SCREEN_BATCH, (i + 1) * SCREEN_BATCH));
     const results = await Promise.allSettled(batches.map(judge));
@@ -624,6 +642,9 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
         ledger.setTrack(row.id, tracks.some((t) => t.id === s.track) ? s.track! : originTrack(ledger, row.origin));
         ledger.setStatus(row.id, passed ? "matched" : "rejected", { fit: s.fit, reason: `screened: ${s.reason}`, screened: true });
         ledger.credit(row.origin, passed);
+        const employer = companyKey(row.company);
+        if (passed) fits.add(employer);
+        else misses.set(employer, (misses.get(employer) ?? 0) + 1);
         if (!passed) bump("rejected");
       }
     }

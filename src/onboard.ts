@@ -110,6 +110,7 @@ Rules:
 - Copy facts exactly as written: names, titles, dates, numbers. Light cleanup of grammar and bullet style is fine; adding or inflating claims is not.
 - If the same role appears in several documents, merge it and keep every distinct bullet.
 - Use sections with these types: "education" (degree, date, school, location, left: detail lines like majors and GPA, right: honors), "experience" (org, location, roles with title, dates, optional meta like hours, bullets), "inline" (labeled lists such as awards, skills, coursework; items may carry a short note such as a term or year). Use layout "role-first" for ordinary jobs and "org-first" for organizations where someone held several positions, when that reads better.
+- For each "experience" section set "jobs": true when it lists work done for an employer, including internships, military service and self-employment, and false for volunteering, clubs, student organizations, athletics and personal projects. Go by what the entries are, whatever the heading says. When one section of a resume mixes the two, split it into two sections.
 - Give every section a short key, every entry, role, bullet, and item a short unique kebab-case id, and 2-5 lowercase tags per bullet.
 - Put loose true statements that don't fit a resume line (motivations, context, availability) in "facts".
 - Contact details go in contact; links as full URLs.`;
@@ -117,7 +118,7 @@ Rules:
 const POOL_SHAPE = `{"contact": {"name": "", "phone": "", "email": "", "links": [], "address": "", "city": "", "state": "", "zip": "", "country": ""},
  "sections": [
    {"key": "education", "heading": "Education", "type": "education", "entries": [{"id": "", "degree": "", "date": "", "school": "", "location": "", "left": [], "right": []}]},
-   {"key": "work", "heading": "Work Experience", "type": "experience", "layout": "role-first", "entries": [{"id": "", "org": "", "location": "", "roles": [{"id": "", "title": "", "dates": "", "meta": "", "bullets": [{"id": "", "text": "", "tags": []}]}]}]},
+   {"key": "work", "heading": "Work Experience", "type": "experience", "jobs": true, "layout": "role-first", "entries": [{"id": "", "org": "", "location": "", "roles": [{"id": "", "title": "", "dates": "", "meta": "", "bullets": [{"id": "", "text": "", "tags": []}]}]}]},
    {"key": "skills", "heading": "Skills", "type": "inline", "entries": [{"id": "", "label": "", "items": [{"id": "", "text": "", "note": ""}]}]}
  ],
  "facts": []}`;

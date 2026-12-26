@@ -59,6 +59,8 @@ export const Section = z.discriminatedUnion("type", [
   z.object({
     ...sectionBase,
     type: z.literal("experience"),
+    /** Whether these are jobs, which forms ask about as employers, and not volunteering, clubs or projects. Read from the heading when it isn't given. */
+    jobs: z.boolean().optional(),
     layout: z.enum(["org-first", "role-first"]).default("org-first"),
     entries: z.array(ExperienceEntry),
   }),
@@ -80,7 +82,7 @@ export const Contact = z
     address: maybe,
     city: maybe,
     state: maybe,
-    zip: maybe,
+    zip: z.preprocess((v) => (typeof v === "number" ? String(v).padStart(5, "0") : v), maybe),
     country: maybe,
   })
   // US resumes rarely name the country; a US state does.
@@ -184,7 +186,12 @@ export const Goal = z.object({
 export type Goal = z.infer<typeof Goal>;
 
 /** goal.yaml as a person writes it, with the mistakes that would change the search without a word. */
-const plainNumber = (v: unknown) => {
+const plainNumber = (v: unknown): unknown => {
+  if (typeof v === "string" && /^(none|no|any|no (minimum|limit))$/i.test(v.trim())) return null;
+  if (typeof v === "string" && /^(around|about|roughly|approximately|at least|~)\s*/i.test(v.trim())) return plainNumber(v.trim().replace(/^(around|about|roughly|approximately|at least|~)\s*/i, ""));
+  // "$18-22/hr" is taken at its lower end.
+  const byTheHour = typeof v === "string" && v.trim().match(/^\$?\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*\$?\s*\d+(?:\.\d+)?\s*((?:\/|an?|per)\s*(?:hr|hour)|hourly)$/i);
+  if (byTheHour) return plainNumber(`${byTheHour[1]} ${byTheHour[2]}`);
   const hourly = typeof v === "string" && v.trim().match(/^\$?\s*(\d+(?:\.\d+)?)\+?\s*(?:(?:\/|an?|per)\s*(?:hr|hour)|hourly)$/i);
   if (hourly) return Math.round(Number(hourly[1]) * 2080);
   const monthly = typeof v === "string" && v.trim().match(/^\$?\s*([\d,]+(?:\.\d+)?)\+?\s*(?:(?:\/|an?|per)\s*(?:mo|month)|monthly)$/i);
@@ -197,7 +204,7 @@ const plainNumber = (v: unknown) => {
 const yesOrNo = (v: unknown) => (typeof v === "string" && /^(yes|no)$/i.test(v.trim()) ? /^yes$/i.test(v.trim()) : v);
 /** "Chase, Walmart" is two entries. A place keeps its state: "Chicago, IL; Peoria, IL". */
 const split = (v: unknown, at: RegExp) => (typeof v === "string" ? v.split(at).map((s) => s.trim()).filter(Boolean) : v);
-const listOf = (v: unknown) => split(v, /[,;\n]/);
+const listOf = (v: unknown) => split(v, /[,;\n]|\s\/\s/);
 const DEGREES: [string, RegExp][] = [
   ["associate", /^(an? )?(associate('?s)?|a\.?a\.?s?|a\.?s\.?)\b/],
   ["bachelor", /^(an? )?(bachelor('?s)?|b\.?a\.?|b\.?s\.?c?\.?|b\.?b\.?a\.?)(?=\W|$)/],
@@ -277,7 +284,7 @@ export const GoalFile = Goal.extend({
 
 export const AnswerEntry = z.object({
   match: z.string(), // what the answer is about; `^...` is one exact question
-  answer: z.string(),
+  answer: z.preprocess((v) => (typeof v === "number" ? String(v) : v), z.string()),
   note: z.string().optional(),
   /** For an answer about a past job: the latest job when it was given. The answer is left out once there is a newer one. */
   latestJob: z.string().optional(),

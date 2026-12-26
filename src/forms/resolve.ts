@@ -74,7 +74,7 @@ const PARTICLE = /^(de|del|de la|da|di|du|la|le|van|von|der|den|ter|bin|ibn|al|e
 /** First and last name without titles and credentials. How three plain words split ("Mary Ann Smith") is theirs to say. */
 export function nameParts(c: { name: string; lastName?: string }): { first?: string; last?: string } {
   // "Smith, John" could be read either way round.
-  if (!c.lastName && c.name.split(",").slice(1).some((p) => p.trim() && !/^\s*((jr|sr|esq|ph\.?d)\.?|[A-Z][A-Z.]{1,6})\s*$/i.test(p.replace(/^\s*[A-Z][a-z]{3,}.*$/, "not letters after a name")))) return {};
+  if (!c.lastName && c.name.split(",").slice(1).some((p) => p.trim() && !/^\s*((jr|sr|esq|ph\.?d)\.?|i{2,3}|iv)\s*$/i.test(p) && !/^\s*[A-Z][A-Za-z]?[A-Z.]{1,6}\s*$/.test(p))) return {};
   const words = c.name.split(",")[0].trim().split(/\s+/).filter((w) => !/^(dr|mr|mrs|ms|mx|miss|prof)\.?$|^(jr|sr|ii|iii|iv|phd|md|mba|cpa|rn|pmp|esq)\.?$/i.test(w) && !/^[a-z]\.?$/i.test(w));
   if (c.lastName) return { first: c.name.replace(c.lastName, " ").trim().split(/,/)[0].split(/\s+/).filter((w) => words.includes(w)).join(" ") || words[0], last: c.lastName };
   const particle = words.findIndex((w, i) => i > 0 && PARTICLE.test(w));
@@ -303,7 +303,7 @@ function sameMeaning(answer: string, options: string[]): string | undefined {
   return same.length === 1 ? same[0] : undefined;
 }
 
-const QUALIFIED = /\b(in progress|not completed|incomplete|pursuing|enrolled|expected|to|with|and|but|except|unless)\b/;
+const QUALIFIED = /\b(in progress|not completed|incomplete|pursuing|enrolled|expected|to|with|and|but|except|unless|nights?|evenings?|weekends?|overnight|virgin islands)\b/;
 /** "University of North Georgia (UNG)": only the school's initials are added. */
 const ABBREVIATED = /^[^()]+\(\s*[A-Z][A-Z&. -]{1,8}\)\s*$/;
 const NEGATIVE = /\b(no|not|non|never|none|neither|nor|without|cannot|(don|doesn|isn|aren|wasn|haven|can|won) t)\b/;
@@ -383,7 +383,9 @@ function matchOne(answer: string, options: string[]): string | undefined {
   // "Veteran" must never pick "I am not a protected veteran".
   // "Virginia" isn't "West Virginia".
   const states = Object.values(STATES).map(normalize);
-  const contains = options.filter((o) => !(states.includes(a) && states.includes(normalize(o))) && ` ${normalize(o)} `.includes(` ${a} `) && NEGATIVE.test(normalize(o)) === NEGATIVE.test(a));
+  // In a long list, one more word in front makes another thing: "Home Economics" isn't "Economics".
+  const another = (o: string) => options.length >= 15 && /^[a-z]+ /i.test(o) && normalize(o).split(" ").slice(1).join(" ") === a;
+  const contains = options.filter((o) => !another(o) && !(states.includes(a) && states.includes(normalize(o))) && ` ${normalize(o)} `.includes(` ${a} `) && NEGATIVE.test(normalize(o)) === NEGATIVE.test(a));
   return contains.length === 1 ? contains[0] : undefined;
 }
 

@@ -1029,7 +1029,7 @@ program
         }
         if (what === "answers") {
           const said = loadAnswers(w).answers.map((a) => a.match).join("\n");
-          const left = [["why they left their last job", /leaving|left/i], ["their last employer's street address, ZIP code and county", /(employer|job|work).*address|address.*(employer|job|work)/i], ["the month and year they started and finished at their school", /(school|college|university|enroll|education).*(start|began|date|from)|(start|began|dates?).*(school|college|university|education)/i]].filter(([, re]) => !(re as RegExp).test(said)).map(([what]) => what);
+          const left = [["why they left their last job", /leaving|left/i], ["their last employer's street address, ZIP code and county", /(employer|job|work).*address|address.*(employer|job|work)/i], ["their last supervisor's name, title, phone and email", /supervisor|manager/i], ["the month and year they started and finished at their school", /(school|college|university|enroll|education).*(start|began|date|from)|(start|began|dates?).*(school|college|university|education)/i]].filter(([, re]) => !(re as RegExp).test(said)).map(([what]) => what);
           if (left.length) log(`note many forms ask for ${left.join("; ")}. Adding ${left.length === 1 ? "it" : "them"} to ${path} lets more applications go out without stopping`);
         }
         check(true, `${what} ${path}`);

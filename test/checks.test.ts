@@ -667,6 +667,21 @@ test("reading a resume leaves out invented skills and numbers, and points out a 
   assert.deepEqual(got.dropped.map((d) => d.split(" [")[0]), ["GPA: 3.9", "Python"]);
 });
 
+test("volunteering is never a job, whatever its heading, and military or service work is", async () => {
+  const { latestJob, listsJobs } = await import("../src/latest.ts");
+  const { examplePool } = await import("./helpers.ts");
+  const pool = examplePool();
+  const work = pool.sections.find((s) => s.heading === "Work Experience")!;
+  if (work.type !== "experience") throw new Error("the example pool lists jobs");
+  const lists = (heading: string, jobs?: boolean) => listsJobs({ ...work, heading, jobs });
+  for (const h of ["Volunteer Work", "Volunteer Work Experience", "Community Work", "Student Organizations", "Honor Societies", "Athletics", "Projects"]) assert.equal(lists(h), false, h);
+  for (const h of ["Customer Service Experience", "Military Service", "Work Experience", "Experience", "Work and Volunteer Experience", "Employment"]) assert.equal(lists(h), true, h);
+  assert.equal(lists("Outreach", false), false, "the pool's own word counts first");
+  assert.equal(lists("Community Work", true), true);
+  pool.sections.push({ ...work, key: "vol", heading: "Volunteer Work", entries: [{ ...work.entries[0], id: "v", org: "Food Bank", roles: [{ ...work.entries[0].roles[0], id: "v1", title: "Driver", dates: "2025 - Present" }] }] });
+  assert.equal(latestJob(pool, true), undefined);
+});
+
 test("the latest job goes by its dates and is never a club, and an answer about it lapses with a newer job", async () => {
   const { latestJob } = await import("../src/latest.ts");
   const { examplePool } = await import("./helpers.ts");
