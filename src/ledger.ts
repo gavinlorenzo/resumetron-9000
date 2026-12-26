@@ -71,6 +71,8 @@ export interface ScreenDetail {
   siteSearched?: boolean;
   /** Its form was read ahead of time, and every question seen has an answer. Paylocity shows the later steps only once the first is filled in. */
   formRead?: "all" | "first step";
+  /** It was in a daily email already. */
+  emailed?: boolean;
 }
 
 export const screenOf = (row: Pick<JobRow, "screen">): ScreenDetail => (row.screen ? JSON.parse(row.screen) : {});

@@ -713,9 +713,13 @@ test("contact boxes are the applicant's only when nothing above them is about so
   assert.deepEqual(await labels(boxes("Previous employer", "Phone", "Address", "City")), ["Previous employer", "Previous employer: Phone", "Previous employer: Address", "Previous employer: City"]);
   assert.deepEqual(await labels(`<h3>High School</h3>${boxes("Name", "Degree")}${pick("Did you graduate?")}`), ["High School: Name", "High School: Degree", "High School: Did you graduate?"]);
   assert.deepEqual(await labels(`<h3>Company</h3>${boxes("Company", "Location")}`), ["Company", "Company: Location"]);
+  assert.deepEqual(await labels(`<h3>Employment History</h3>${boxes("Street", "State/Province")}`), ["Employment History: Street", "Employment History: State/Province"]);
+  assert.deepEqual(await labels(`<h3>People who can vouch for you</h3>${boxes("Name", "Phone")}`), ["People who can vouch for you: Name", "People who can vouch for you: Phone"]);
+  assert.deepEqual(await labels(`<h3>Who should we call if something happens?</h3>${boxes("Phone", "Address")}`), ["Who should we call if something happens?: Phone", "Who should we call if something happens?: Address"]);
+  assert.deepEqual(await labels(`<div>Former Workplaces</div>${boxes("Phone")}`), ["Asked a second time: Phone"]);
   // The applicant's own boxes stay theirs, wherever they stand.
   assert.deepEqual(await labels(boxes("Mobile phone", "Address", "City", "Zip code", "Current company", "LinkedIn", "Website")), ["Mobile phone", "Address", "City", "Zip code", "Current company", "LinkedIn", "Website"]);
-  assert.deepEqual(await labels(`<h3>Education</h3>${boxes("School", "Degree")}<h3>Address</h3>${boxes("Street address", "City", "State")}`), ["School", "Degree", "Street address", "City", "State"]);
+  assert.deepEqual(await labels(`<h3>Education</h3>${boxes("School", "Degree")}<h3>Address</h3>${boxes("Street address", "City", "State")}`), ["School", "Degree", "Address: Street address", "Address: City", "Address: State"]);
   assert.deepEqual(await labels(boxes("Previous employer", "Which days can you start work with us this month?", "City")), ["Previous employer", "Which days can you start work with us this month?", "City"]);
   // A job title that names a manager or a school says nothing about the boxes.
   await page.setContent(`<h1>Education Manager</h1><form>${boxes("Name", "Phone")}</form>`);
@@ -731,6 +735,9 @@ test("a page that thanks them and still wants something, or says the job is fill
   for (const [text, outcome] of [
     ["Thank you for your application. One more thing: complete the assessment we emailed you to finalize it.", "unconfirmed"],
     ["Thank you for your application. This position has been filled.", "unconfirmed"],
+    ["Thank you for applying to Acme. Check your answers below and press Submit. <button>Submit</button>", "unconfirmed"],
+    ["Thank you for applying. This one was not accepted.", "unconfirmed"],
+    ["Thank you for applying to Acme. <button>View more jobs</button>", "submitted"],
     ["Thank you for your application. We will email you if this position has been filled.", "submitted"],
   ]) {
     await page.setContent("<p>Apply</p>");

@@ -95,7 +95,7 @@ Put an app password (Google Account → Security → App passwords) in that envi
 
 - **Contacts.** This part needs Claude Code, or another command with web search, as `sources.lookup`. After a strong application goes out, a web search looks for the hiring manager and recruiters. An address is used only when it appears on a public page about that employer. Addresses are never guessed, and nobody gets a second first email.
 - **Follow-ups.** One goes out after 7 quiet days and another 7 days later, in the same email thread. Any reply stops them.
-- **A summary to forward.** You get one short email for each of these jobs: what was sent, other places to apply, and each contact's email, phone and LinkedIn. Interview requests and offers are passed on the same way. Set `outreach.summaryTo` to send them to another address.
+- **One email a day to forward.** It has the five best jobs that need you to apply yourself, each with the link, pay, why it fits, what to prepare for, people to contact, and a resume written for it. It ends with what was sent for you that day. Interview requests and offers are passed on the same way. Set `outreach.summaryTo` to send them to another address.
 - **Privacy.** Only messages about your applications, and LinkedIn job alerts, are opened. See [PRIVACY.md](PRIVACY.md).
 
 With `submit: review`, nothing is emailed to an employer unless you send it.

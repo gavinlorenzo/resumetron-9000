@@ -343,42 +343,39 @@ test("after a promising application: a note to a published address, a summary to
     channels: [{ label: "City job board", url: "https://jobs.example.org/1" }],
   });
   await run(ctx);
-  assert.deepEqual(sent.map((m) => m.to), ["ada@civic.example.org", "jordan@example.com"]);
+  assert.deepEqual(sent.map((m) => m.to), ["ada@civic.example.org"], "an application already sent needs no email of its own");
   assert.match(sent[0].attachments[0], /Resume\.pdf$/);
   assert.doesNotMatch(sent[0].text, /Nobel/, "an unsupported claim is cut");
   assert.match(sent[0].text, /^Hello Ada,\n\nI'm writing about my application for the [A-Z][^.]+ position\. I just/, "and the email still says what it is about");
   assert.match(sent[0].text, /convenient\.\n\nBest regards,\nJordan Rivera/, "the software signs it, whatever the model wrote");
-  assert.match(sent[1].text, /Other channels:\n- City job board: https:\/\/jobs\.example\.org\/1/);
-  assert.match(sent[1].text, /Policy Director: Ada Park; Email: ada@civic\.example\.org \(we wrote to them\); LinkedIn: /);
-  assert.match(sent[1].text, /Recruiter: Lee Moss; Phone: 555-010-2222/);
 
   ctx.sources!.sweep = async () => [];
   ctx.cfg.quota.maxPerDay = 0;
   await run(ctx);
-  assert.equal(sent.length, 2, "nothing is sent twice");
+  assert.equal(sent.length, 1, "nothing is sent twice");
 
   const sentDaysAgo = (d: number) => ledger.db.prepare("UPDATE jobs SET submitted_at = ? WHERE status = 'submitted'").run(new Date(Date.now() - d * 86_400_000).toISOString());
   sentDaysAgo(8);
   await run(ctx);
-  assert.equal(sent.length, 2, "someone written to today isn't followed up with today, however old the application is");
+  assert.equal(sent.length, 1, "someone written to today isn't followed up with today, however old the application is");
   const weekAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
   ledger.db.prepare("UPDATE outreach SET sent_at = ?").run(weekAgo);
   const { fetchHeaders } = ctx.mailbox;
   ctx.mailbox.fetchHeaders = async () => { throw new Error("the mail server didn't answer"); };
   await run(ctx);
-  assert.equal(sent.length, 2, "no follow-up while the inbox can't be read: they may have answered");
+  assert.equal(sent.length, 1, "no follow-up while the inbox can't be read: they may have answered");
   ctx.mailbox.fetchHeaders = fetchHeaders;
   await run(ctx);
-  assert.equal(sent.length, 3);
-  assert.equal(sent[2].to, "ada@civic.example.org");
-  assert.equal(sent[2].inReplyTo, "<m1@example.com>");
-  assert.match(sent[2].subject, /^Re: /);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].to, "ada@civic.example.org");
+  assert.equal(sent[1].inReplyTo, "<m1@example.com>");
+  assert.match(sent[1].subject, /^Re: /);
 
   sentDaysAgo(15);
   ledger.db.prepare("UPDATE followups SET sent_at = ?, drafted_at = ?").run(weekAgo, weekAgo);
   inbox.push({ uid: 1, messageId: "<r1>", inReplyTo: ["<m1@example.com>"], from: "ada@civic.example.org", subject: "Re: hello", date: "", text: "Thanks, I passed this on." });
   await run(ctx);
-  assert.equal(sent.length, 3, "a reply ends the follow-ups");
+  assert.equal(sent.length, 2, "a reply ends the follow-ups");
   ledger.close();
 });
 
@@ -394,9 +391,17 @@ test("a promising match with no usable form is applied for by email when the emp
   assert.equal(ledger.get("job6")!.status, "submitted");
   assert.equal(ledger.get("job6")!.reason, "emailed to Careers team at careers@listing.example.org");
   assert.equal(ledger.get("job7")!.status, "matched", "still there for you to apply to");
-  assert.deepEqual(sent.map((m) => m.subject.split(":")[0]).sort(), ["Applied", "Policy Analyst application - Jordan Rivera", "Worth applying"]);
+  assert.deepEqual(sent.map((m) => m.subject.split(":")[0]).sort(), ["1 job worth applying to", "Policy Analyst application - Jordan Rivera"]);
+  const daily = sent.find((m) => /worth applying/.test(m.subject))!;
+  assert.match(daily.text, /^1\. Policy Analyst at Listing Org 7\n/);
+  assert.match(daily.text, /Apply here: https?:\/\//);
+  assert.match(daily.text, /Why it fits:\n- /);
+  assert.match(daily.text, /About the job:\n/);
+  assert.match(daily.text, /Already sent for you, so there is nothing to do:\n- Listing Org 6: Policy Analyst/);
+  assert.match(daily.attachments[0], /Listing_Org_7_Resume\.pdf$/, "a resume written for that job");
+  assert.equal(screenOf(ledger.get("job7")!).emailed, true);
   await run(ctx);
-  assert.equal(sent.length, 3, "nothing is sent twice");
+  assert.equal(sent.length, 2, "nothing is sent twice");
   ledger.close();
 });
 

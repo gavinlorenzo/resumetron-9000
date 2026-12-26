@@ -13,7 +13,6 @@ import { checkProse, unfinished } from "./guard.ts";
 import { type JobRow, type Ledger, SENT, companyKey, employerForm, screenOf } from "./ledger.ts";
 import { type Llm, type Meter, completeJson, createLlm } from "./llm/index.ts";
 import { hiringSystem } from "./lookup.ts";
-import { knownAt } from "./network.ts";
 import { asksNoContact } from "./posting.ts";
 import { type Packet, packetDir, packetIn } from "./packets.ts";
 
@@ -181,7 +180,7 @@ export function unproven(ledger: Ledger, row: JobRow): string | undefined {
 /**
  * Works through promising jobs whose employer hasn't been researched: applications that went out,
  * and good matches it couldn't send through a form, which are applied for by email when the employer
- * publishes an address. Each one ends with a summary you can forward. Returns emails sent.
+ * publishes an address. What it finds goes into the daily email (digest.ts). Returns emails sent.
  */
 export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ notes: number; applied: number }> {
   const { cfg, ledger, mailbox, log } = ctx;
@@ -250,8 +249,6 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
       }
       if (!row.packet_dir && (!wrote.length || purpose === "interest")) ledger.setStatus(row.id, row.status, { reason: row.reason ?? undefined, stop: row.stop ?? undefined, packet_dir: dir });
       log(`  ${row.company} | ${row.title}: ${wrote.length ? `wrote to ${wrote.map((c) => c.name).join(", ")}` : "no published address to write to"}`);
-      const now = ledger.must(row.id);
-      await mailbox.send({ to: summaryTo(cfg), subject: `${SENT.has(now.status) ? "Applied" : "Worth applying"}: ${row.title} at ${row.company}`, text: summary(ledger, now, job, research, wrote), attachments: [] });
     } catch (e) {
       log(`  ${row.company} | ${row.title}: nothing sent: ${errorMessage(e)}`);
     }
@@ -322,30 +319,7 @@ async function writeTo(ctx: OutreachCtx, row: JobRow, job: Job, packet: Packet, 
   writeFileSync(join(packet.dir, `note-${to.email.replace(/[^\w.@-]/g, "_")}.txt`), `To: ${to.email}\nSubject: ${message.subject}\n\n${body}\n`);
 }
 
-const summaryTo = (cfg: Config) => cfg.outreach.summaryTo ?? cfg.email!.address;
-
-/** The email you can forward: what was done, where else to apply, and who to contact. */
-export function summary(ledger: Ledger, row: JobRow, job: Job, r: Research, wrote: Contact[]): string {
-  const people = r.contacts.map((c) =>
-    [`${c.title || "Contact"}: ${c.name}`, c.email && `Email: ${c.email}${wrote.includes(c) ? " (we wrote to them)" : ""}`, c.linkedin && `LinkedIn: ${c.linkedin}`, c.phone && `Phone: ${c.phone}`].filter(Boolean).join("; "),
-  );
-  const known = knownAt(ledger, row.company).map((c) => `You know ${c.name}${c.position ? `, ${c.position}` : ""}${c.url ? `: ${c.url}` : ""}`);
-  // An application made by writing to someone is already in the list of emails.
-  const wroteFirst = row.channel !== "form" && wrote.length > 0 && row.reason?.startsWith("emailed to");
-  const done = [
-    ...(row.submitted_at && !wroteFirst ? [`${row.channel === "email" ? "Application emailed" : "Application submitted"} on ${row.submitted_at.slice(0, 10)}`] : []),
-    ...wrote.map((c) => `Email with the resume sent to ${c.name}${c.title ? `, ${c.title}` : ""}`),
-  ];
-  const list = (title: string, items: string[]) => (items.length ? `${title}:\n${items.map((i) => `- ${i}`).join("\n")}` : "");
-  return [
-    `${row.title}\n${row.company}${job.location ? `, ${job.location}` : ""}\n${row.url}`,
-    done.length ? list("Done", done) : `Not sent: ${row.status === "needs_human" ? row.reason : "no form or address Resumetron can use was found"}. Apply at ${row.status === "needs_human" ? row.apply_url : "the link above"}`,
-    list("Other channels", r.channels.map((c) => `${c.label}: ${c.url}`)),
-    list("Contacts", [...people, ...known]),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-}
+export const summaryTo = (cfg: Config) => cfg.outreach.summaryTo ?? cfg.email!.address;
 
 const NEWS = { offer: "Offer", interview: "Interview request", action: "They need something from you", unclear: "A reply to read", rejected: "They chose someone else" };
 

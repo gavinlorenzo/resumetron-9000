@@ -93,18 +93,8 @@ const studied = (p: Pool) => {
   const s = school(p);
   return fieldOfStudy(s?.degree) ?? s?.left?.map((l) => l.match(/^\s*(?:major(?:ed)? in\s|(?:major|field of study)\s*:)\s*([^,;()]+)/i)?.[1].trim()).find(Boolean);
 };
-const FIELDS: [string, (p: Pool) => string | undefined][] = [
-  ["(full |legal |full legal |first and last |first last |candidate |applicant )?name|name first and last|first (and )?last", (p) => p.contact.name],
-  ["(legal |preferred )?(first|given) name( legal| preferred)?|preferred name", (p) => nameParts(p.contact).first],
-  ["(legal )?(last|family) name( legal)?|surname", (p) => nameParts(p.contact).last],
-  ["(primary |personal |contact |preferred )?e ?mail( address| id)?", EMAIL],
-  ["country phone code|phone country code|country code", (p) => p.contact.country],
-  ["(primary |personal |contact |preferred |best |home )?(phone|telephone|mobile|cell|cell phone|mobile phone|contact)( phone)? number|(primary |personal |home )?(phone|telephone|mobile|mobile phone|cell phone)", PHONE],
-  ["(link to |url (of|to|for) )?linked ?in(( or)? (profile|url|link|address|page|account))*", linkTo(/linkedin/i)],
-  ["(the )?(link|url|address) (of|to|for) (the |your )?linked ?in\\b.{0,60}", linkTo(/linkedin/i)],
-  ["(please )?(provide|enter|share|include|add|paste|what is|what s)\\b.{0,40}\\blinked ?in\\b.{0,60}", linkTo(/linkedin/i)],
-  ["(link to |url (of|to|for) )?github( profile)?( url| link| address| page)?", linkTo(/github/i)],
-  ["(online )?portfolio( or website| website)?( url| link)?|(personal )?(website|site)( or portfolio)?( url| link)?|other (website|link)s?( url)?", (p) => p.contact.links.find((l) => !/linkedin/i.test(l))],
+type Detail = [string, (p: Pool) => string | undefined];
+const BACKGROUND: Detail[] = [
   // The most recent role (pools list newest first) and school.
   ["(current or (previous|most recent|last)|most recent|previous|last) (job )?title", (p) => latestJob(p)?.title],
   ["current (job )?title", (p) => latestJob(p, true)?.title],
@@ -116,6 +106,19 @@ const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["degree", (p) => { const s = school(p); return s && !unfinishedDegree(s) ? degreeLevel(s.degree) : undefined; }],
   ["discipline|major|(field|area) of study", studied],
   ["(highest )?((level of )?education|education level|level of education)( completed| attained| achieved| obtained)?|highest (degree|education)( level)?( completed| earned| obtained| attained)?|(what )?degree (have you |you have )?(earned|obtained|completed)", attained],
+];
+const CONTACT: Detail[] = [
+  ["(full |legal |full legal |first and last |first last |candidate |applicant )?name|name first and last|first (and )?last", (p) => p.contact.name],
+  ["(legal |preferred )?(first|given) name( legal| preferred)?|preferred name", (p) => nameParts(p.contact).first],
+  ["(legal )?(last|family) name( legal)?|surname", (p) => nameParts(p.contact).last],
+  ["(primary |personal |contact |preferred )?e ?mail( address| id)?", EMAIL],
+  ["country phone code|phone country code|country code", (p) => p.contact.country],
+  ["(primary |personal |contact |preferred |best |home )?(phone|telephone|mobile|cell|cell phone|mobile phone|contact)( phone)? number|(primary |personal |home )?(phone|telephone|mobile|mobile phone|cell phone)", PHONE],
+  ["(link to |url (of|to|for) )?linked ?in(( or)? (profile|url|link|address|page|account))*", linkTo(/linkedin/i)],
+  ["(the )?(link|url|address) (of|to|for) (the |your )?linked ?in\\b.{0,60}", linkTo(/linkedin/i)],
+  ["(please )?(provide|enter|share|include|add|paste|what is|what s)\\b.{0,40}\\blinked ?in\\b.{0,60}", linkTo(/linkedin/i)],
+  ["(link to |url (of|to|for) )?github( profile)?( url| link| address| page)?", linkTo(/github/i)],
+  ["(online )?portfolio( or website| website)?( url| link)?|(personal )?(website|site)( or portfolio)?( url| link)?|other (website|link)s?( url)?", (p) => p.contact.links.find((l) => !/linkedin/i.test(l))],
   ["city and state|city state|(current )?location( city)?|where are you (currently )?(located|based)", placeOf],
   ["(current |home )?city", CITY],
   // Split address forms: line 1 is the street; line 2 (apartment, suite) only if your address has one.
@@ -126,12 +129,20 @@ const FIELDS: [string, (p: Pool) => string | undefined][] = [
   ["zip|(zip|postal|zip postal|zip or postal) code", (p) => p.contact.zip],
   ["country( of residence)?", (p) => p.contact.country],
 ];
-const WHOLE = FIELDS.map(([re, value]) => [new RegExp(`^(${re})$`), value] as const);
+const WHOLE = [...BACKGROUND, ...CONTACT].map(([re, value]) => [new RegExp(`^(${re})$`), value] as const);
 
 /** What a field that only names a detail asks for: "What is your full legal name? *" is "full legal name". */
 function fieldFor(label: string): ((p: Pool) => string | undefined) | undefined {
   const name = normalize(label.replace(/\([^)]*\)/g, " ")).replace(/^(please )?((enter|provide|type|add|select) )?(what is |what s )?(the |your )?/, "").replace(/ (required|optional)$/, "");
   return WHOLE.find(([re]) => re.test(name))?.[1];
+}
+
+/** Whether a box wants someone's name, phone, address or the like. Whose it is depends on the block it stands in. */
+export function asksForContact(label: string): boolean {
+  if (/linked ?in|github|portfolio/i.test(label)) return false;
+  const detail = fieldFor(label);
+  if (detail) return CONTACT.some(([, value]) => value === detail);
+  return label.split(" ").length <= 4 && /\b(name|phone|telephone|mobile|e-?mail|address|street|city|state|zip|postal|contact)\b/i.test(label);
 }
 
 /** A question as the model reads it. "Your latest job: Position" names the job, so every box about it describes the same one. */

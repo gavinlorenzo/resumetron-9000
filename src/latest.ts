@@ -14,13 +14,17 @@ function ended(dates: string): number {
   return year * 12 + month;
 }
 
+type Section = Pool["sections"][number];
+/** Whether a section lists jobs, and not clubs or volunteering. */
+export const listsJobs = (s: Section): boolean => s.type === "experience" && (A_JOB.test(s.heading) || !NOT_A_JOB.test(`${s.heading} ${s.key}`));
+
 /**
  * The most recent job and its employer, by the dates in the pool. With `stillThere` it counts only
  * a role that hasn't ended, so "current company" is never answered with a job they've left.
  */
 export function latestJob(p: Pool, stillThere = false): { org: string; title: string } | undefined {
   const roles = p.sections.flatMap((s) =>
-    s.type === "experience" && (A_JOB.test(s.heading) || !NOT_A_JOB.test(`${s.heading} ${s.key}`))
+    s.type === "experience" && listsJobs(s)
       ? s.entries.flatMap((e) => e.roles.map((r) => ({ org: e.org, title: r.title, ended: ended(r.dates) })))
       : [],
   );

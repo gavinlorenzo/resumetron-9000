@@ -49,13 +49,13 @@ function onlyStates(text: string): boolean {
 
 /** Ways people write a place that job postings don't: "Greater Springfield, IL", "within 30 miles of Peoria", "NYC". */
 function plainPlace(l: string): string {
-  const t = l.trim().replace(/\s+\d{5}(-\d{4})?$/, "").replace(/^(the )?(greater|metro|downtown|near|around|anywhere in|all of|state of|within \d+ (miles?|mi|km) of|(north|south|east|west|central)(ern)?(?= (illinois|georgia|texas|ohio|florida|california|new york|pennsylvania|michigan|indiana|iowa)\b))\s+/i, "")
-    .replace(/\s+(metro(politan)?( area)?|area|region)(?=,|$)/i, "").replace(/^(nyc|new york city)(,.*)?$/i, "New York, NY").replace(/\bsaint\b/gi, "St");
+  const t = l.trim().replace(/\s+\d{5}(-\d{4})?$/, "").replace(/^(the )?(greater|metro|downtown|suburban|near|around|anywhere in|all of|state of|within .{1,20} of|commutable to|(north|south|east|west|central)(ern)?(?= (illinois|georgia|texas|ohio|florida|california|new york|pennsylvania|michigan|indiana|iowa)\b))\s+/i, "")
+    .replace(/\s+(metro(politan)?( area)?|area|region|suburbs)(?=,|$)/i, "").replace(/^(nyc|new york city)(,.*)?$/i, "New York, NY").replace(/\bsaint\b/gi, "St");
   return t.replace(/^([^,]+[^,\s])\s+([A-Z]{2})$/, (all, city, code) => (STATES[code] ? `${city}, ${code}` : all));
 }
 
 /** A county or a region: postings name a town instead, so it would match next to nothing. */
-export const tooVague = (l: string) => /\b(county|parish|bay area|tri-?state|valley|midwest|northeast|southeast|southwest|northwest|new england|\w+land area|chicagoland|dfw|socal|norcal)\b/i.test(l) && !/^(sun|castro|apple|simi|moreno|spring|golden|west) valley\b/i.test(l);
+export const tooVague = (l: string) => /^\d{5}$/.test(l.trim()) || (/\b(county|parish|bay area|tri-?state|valley|midwest|northeast|southeast|southwest|northwest|new england|\w+land area|chicagoland|dfw|socal|norcal)\b/i.test(l) && !/^(sun|castro|apple|simi|moreno|spring|golden|west) valley\b/i.test(l));
 
 const DC = /\bwashington,? d\.?\s?c\b|\bdistrict of columbia\b|^d\.?c\.?$/i;
 
@@ -67,6 +67,11 @@ export interface Home {
   country?: string;
   state?: string;
 }
+
+/** Cities that need no state, so "Chicago, New York" is two cities and not a Chicago in New York State. */
+const KNOWN_CITY = /\b(chicago|boston|san francisco|los angeles|seattle|denver|dallas|houston|austin|atlanta|miami|philadelphia|phoenix|detroit|minneapolis|nashville|charlotte|san diego|washington,? d\.?c\.?)\b/i;
+/** The places in a line that names several: "Boston; Chicago; New York". */
+const placesIn = (loc: string) => (KNOWN_CITY.test(loc) && /,\s*new york\b(?!,? (ny|city))/i.test(loc) ? loc.split(/\s*[;|,]\s*/) : loc.split(/\s*[;|]\s*/)).filter(Boolean);
 
 /** Why this job can't be done from where the seeker is or wants to be, or null. */
 export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "remoteRegions">, goal: Place, home: Home): string | null {
@@ -99,6 +104,8 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
   if (goal.remoteOk && home.country && (normalize(loc) === normalize(home.country) || (us && /^(the )?(united states( of america)?|u\.?s\.?(a\.?)?)$/i.test(loc.trim())))) return null;
   if (goal.remoteOnly) return "not remote";
   if (!goal.locations.length) return null;
+  const several = placesIn(loc);
+  if (several.length > 1) return several.some((one) => !placeProblem({ ...job, location: one }, goal, home)) ? null : `location "${loc}" not in your list`;
   // "Buffalo, New York" is in the state, not the city, and "Seattle, Washington" is not in DC.
   const text = normalize(loc.replace(new RegExp(`,\\s*(${Object.values(STATES).join("|")})\\b`, "gi"), ",").replace(/\bsaint\b/gi, "St"));
   const states = statesIn(loc);

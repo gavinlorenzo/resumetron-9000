@@ -4,6 +4,7 @@ import { docToText } from "../resume/compose.ts";
 import type { AnswerBank, Goal, Job, Pool } from "../schema.ts";
 import { collapse, normalize, shortHash } from "../util.ts";
 import type { FormField } from "./extract.ts";
+import { listsJobs } from "../latest.ts";
 import { statedDegree } from "./resolve.ts";
 
 // Forms ask the same things in endless wordings, and a small difference turns a true answer into
@@ -53,7 +54,8 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
   const e = goal?.eligibility;
   const c = pool.contact;
   const degree = statedDegree({ pool, goal });
-  const orgs = pool.sections.flatMap((s) => (s.type === "experience" ? s.entries.map((x) => `${x.org} (${x.roles.map((r) => r.dates).join("; ")})`) : []));
+  const orgs = pool.sections.flatMap((s) => (s.type === "experience" && listsJobs(s) ? s.entries.map((x) => `${x.org} (${x.roles.map((r) => r.dates).join("; ")})`) : []));
+  const clubs = pool.sections.flatMap((s) => (s.type === "experience" && !listsJobs(s) ? s.entries.map((x) => x.org) : []));
   const schools = pool.sections.flatMap((s) => (s.type === "education" ? s.entries.map((x) => `${x.degree}, ${x.school}, ${x.date}`) : []));
   const where = goal ? [...(goal.remoteOk || goal.remoteOnly ? ["remotely, from home"] : []), ...(goal.remoteOnly ? [] : goal.locations)] : [];
   return [
@@ -72,6 +74,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
     `They live in ${[c.city, c.state, c.country].filter(Boolean).join(", ") || "a place they haven't given"}.`,
     ...(where.length ? [`Where they would like to work: ${where.join("; ")}. This says nothing about relocating, commuting or travel.`] : []),
     `${EMPLOYERS}${orgs.join("; ") || "none given"}.`,
+    ...(clubs.length ? [`Not employers but clubs, volunteering or projects, so never the answer to a question about a job: ${clubs.join("; ")}.`] : []),
     ...(schools.length ? [`Their education: ${schools.join("; ")}. "Present" or a year still ahead means they are studying there now.`] : []),
     ...pool.facts,
     ...ASSUMED,

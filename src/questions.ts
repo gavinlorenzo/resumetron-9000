@@ -40,7 +40,9 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
 }
 
 /** "Can you work the hours of this role?": a No here turns the application down. */
-export const turnsDown = (label: string, answer: string) => /^no\b/i.test(answer) && aboutThisJob(label) && TERMS.test(label) && !NOT_TERMS.test(label);
+export const turnsDown = (label: string, answer: string) => /^no\b/i.test(answer) && aboutThisJob(label) && TERMS.test(label) && (!NOT_TERMS.test(label) || LIVES_THERE.test(label));
+/** "Do you currently live in Greater Chicago and can you come in three days a week?" */
+const LIVES_THERE = /^(do|are) you (currently )?(live|living|reside|located|based)\b(?!.*\b(ever|previously|unable|not|cannot|sponsor\w*|visa)\b)/i;
 const TERMS = /\b(can|could|will|would|are|do) you\b[^?]{0,120}\b(able|willing|comfortable|available|meet|agree|commit|live|located|reside|commute|work|relocate|travel|attend|start)\b/i;
 const NOT_TERMS = /\b(unable|not|cannot|need|require|restrict\w*|limit\w*|prevent\w*|commitments?|experience|ever|currently|previously|before|sponsor\w*|visa|accommodat\w*|relatives?|conflict)\b/i;
 

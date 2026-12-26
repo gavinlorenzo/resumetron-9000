@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import { asksForContact } from "./resolve.ts";
 
 export type FieldKind =
   | "text" | "email" | "tel" | "url" | "number" | "date" | "textarea"
@@ -179,8 +180,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     const PAST = /^(your |list (your )?)?((employment|work|job|career|educational?|academic) (history|background|record|experience)|(previous|past|prior|former|current|recent|most recent|last) (employ\w*|jobs?|positions?|schools?)|(employer|employment|job|position|school) #?\d+|education$|education #?\d)/i;
     const HIGH_SCHOOL = /\b(high|secondary) school\b/i;
     const MINE = /^(your|personal|contact|applicant|candidate|basic) (info\w*|details?|data)\b/i;
-    const ORG = /^((name of )?(the )?(company|employer|business|organi[sz]ation|school|college|university|institution)( name| attended)?|employer'?s name|(previous|past|prior|former|last|most recent) \w+|(job|position) title|(position|title) held|reason for leaving|degree( earned)?)$/i;
-    const CONTACT = /^((first |last |full |legal )?name|((street|company|employer) )?address( line [12])?|((company|employer|work|business|mobile|cell|home|contact|daytime) )?(phone|telephone|mobile|cell|contact)( number)?|(mobile|cell|home) phone( number)?|city|state|province|zip|(zip|postal|zip\/postal) code|country|location|city,? state.*|website|url|e-?mail( address)?)$/i;
+    const ORG = /^((name of )?(the )?(company|employer|business|organi[sz]ation|school|college|university|institution)( name| attended)?|employer'?s name|(previous|past|prior|former|last|most recent) (employer|company|workplace|job|position|school)|(job|position) title|(position|title) held|reason for leaving|degree( earned)?)$/i;
     const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)/gi, " ").replace(/\s+/g, " ").trim();
     const aboutOthers = (t: string) => t.length <= 80 && ((PERSON.test(t) && !/\b(position|job|role|apply|application|opening)\b/i.test(t)) || HIGH_SCHOOL.test(t));
     const isHeading = (e: Element) => e.matches("h2,h3,h4,h5,h6,[role=heading]");
@@ -191,29 +191,28 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const t = bare(textOf(e));
       return t !== "" && t.length <= 60 && !/[.?]$/.test(t) && (aboutOthers(t) || PAST.test(t) || MINE.test(t));
     });
+    const jobTitle = `${document.title} ${textOf(document.querySelector("h1"))}`.toLowerCase();
     let section = ""; // the block a title opened
     let near = ""; // what the boxes just above are about, when no title says
-    const asked = new Set<string>();
-    /** Called for each box in page order: the block it is in when that isn't the applicant's own, or "". */
-    const whoseBlock = (el: Element, rawLabel: string): string => {
+    let named = false; // the applicant's own name or email has been asked for
+    /** Called for each box in page order: the block it is in when that may not be the applicant's own. `whole` when every box in it is about someone else. */
+    const whoseBlock = (el: Element, rawLabel: string): { block?: string; whole?: boolean } => {
       const label = bare(rawLabel);
       while (titles.length && titles[0].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) {
         const title = titles.shift()!;
         const t = bare(textOf(title));
         if (t === label) continue; // the box's own question
         if (aboutOthers(t) || PAST.test(t)) [section, near] = [t, ""];
-        else if (isHeading(title) || MINE.test(t)) [section, near] = ["", ""];
+        // Once they have given their name, a title nobody foresaw ("People who can vouch for you") may open someone else's block.
+        else if (isHeading(title) || MINE.test(t)) [section, near] = [named && !MINE.test(t) && t.length <= 80 && !jobTitle.includes(t.toLowerCase()) ? t : "", ""];
       }
       const legend = bare(textOf(el.closest("fieldset")?.querySelector("legend") ?? null));
       const block = legend !== label && (aboutOthers(legend) || PAST.test(legend)) ? legend : section;
-      if (CONTACT.test(label)) {
-        const again = asked.has(label.toLowerCase());
-        asked.add(label.toLowerCase());
-        return block || near || (again ? "Asked a second time" : "");
-      }
+      if (!block && /\b(name|e-?mail)\b/i.test(label)) named = true;
+      const found = { block: block || near || undefined, whole: aboutOthers(block) || undefined };
       if (aboutOthers(label) || ORG.test(label)) near = label;
       else if (/\?$|linkedin|github|portfolio/i.test(label) || label.split(" ").length > 5) near = "";
-      return aboutOthers(block) ? block : "";
+      return found;
     };
 
     const out: any[] = [];
@@ -261,8 +260,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         let g = groups.get(key);
         if (!g) {
           const raw = groupLabel(el) || optionLabel(input);
-          const whose = whoseBlock(el, raw);
-          g = { rtId: tag(el), kind: type, label: clean(whose ? `${whose}: ${raw}` : raw), required: requiredOf(el, raw), options: [], optionIds: {} };
+          g = { ...whoseBlock(el, raw), rtId: tag(el), kind: type, label: clean(raw), required: requiredOf(el, raw), options: [], optionIds: {} };
           groups.set(key, g);
           out.push(g);
         }
@@ -280,8 +278,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       // Paylocity repeats "City" and "Zip Code" for each past job and school, and only the box's id says which.
       const [, past, nth] = el.id.match(/(work-?history|educationHistory)\D*(\d+)/i) ?? [];
       const about = past ? `${/^edu/i.test(past) ? (nth === "0" ? "Your latest school" : `School ${Number(nth) + 1}`) : nth === "0" ? "Your latest job" : `Job ${Number(nth) + 1}, counting back from the latest`}: ` : "";
-      const other = about ? "" : whoseBlock(el, questionLabel(el));
-      const raw = pay ?? `${about || (other && `${other}: `)}${questionLabel(el)}${beside}`;
+      const whoseIs = about ? {} : whoseBlock(el, questionLabel(el));
+      const raw = pay ?? `${about}${questionLabel(el)}${beside}`;
       const isPrompt = el.getAttribute("data-uxi-widget-type") === "selectinput" || Boolean(el.closest('[data-automation-id="multiselectInputContainer"]'));
       const list = el.getAttribute("aria-autocomplete") === "list" ? el.closest('[aria-haspopup="listbox"]') : null; // a typing box inside a custom list
       const isCombo = el.getAttribute("role") === "combobox" || el.tagName === "BUTTON" || Boolean(list);
@@ -309,7 +307,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const block = /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined;
       // "Start date year" is asked once about a school and once about a job, and one answer never fits both.
       const whose = block && /^(start|end|from|to)( date)? (month|year)\b/i.test(clean(raw)) ? (block === "education" ? "School: " : "Past job: ") : "";
-      out.push({ rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past || other) || undefined, section: block });
+      out.push({ ...whoseIs, rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: block });
     }
     // "If yes, please explain" can stand under two questions, and each belongs to the one above it.
     const DETAIL = /^(if (yes|so|no|not|other|applicable)\b|(please )?(explain|specify|describe|elaborate|provide details)\b)/i;
@@ -354,7 +352,20 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       f.options = [];
     }
   }
-  return fields;
+  return nameBlocks(fields);
+}
+
+/** Says in a contact box's label whose block it is in ("Reference 1: Phone"), so it isn't answered as the applicant's own. */
+function nameBlocks(fields: (FormField & { block?: string; whole?: boolean })[]): FormField[] {
+  const asked = new Set<string>();
+  return fields.map(({ block, whole, ...f }) => {
+    const contact = asksForContact(f.label);
+    const key = f.label.toLowerCase();
+    const again = contact && ["text", "email", "tel"].includes(f.kind) && asked.has(key);
+    if (contact && !block) asked.add(key);
+    const title = block ?? (again ? "Asked a second time" : undefined);
+    return title && (contact || whole) ? { ...f, label: `${title}: ${f.label}`, ...(contact && { history: true }) } : f;
+  });
 }
 
 /** Opens a custom list. Some lay their placeholder text over the box, which takes an ordinary click. */

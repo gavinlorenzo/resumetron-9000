@@ -92,3 +92,11 @@ test("a misspelled setting is an error in every file, and so is a number on the 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a posting in several cities counts when one of them is wanted", () => {
+  const at = (location: string) => placeProblem({ location, title: "Clerk", remote: false }, { locations: ["Chicago, IL"], remoteOk: true, remoteOnly: false }, { country: "United States", state: "IL" });
+  for (const ok of ["Chicago, New York", "Boston; Chicago; Dallas; New York", "Austin, TX | Chicago, IL"]) assert.equal(at(ok), null, ok);
+  for (const no of ["Boston; Dallas; New York", "Buffalo, New York", "Austin, TX; Boston, MA"]) assert.ok(at(no), no);
+  for (const wanted of ["Chicago suburbs", "within an hour of Chicago"]) assert.equal(placeProblem({ location: "Chicago, IL", title: "Clerk", remote: false }, { locations: [wanted], remoteOk: true, remoteOnly: false }, { country: "United States", state: "IL" }), null, wanted);
+  assert.ok(tooVague("60601"));
+});

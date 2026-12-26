@@ -6,6 +6,7 @@ import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
 import { canSend, formsRead, resting, wantsPerson } from "./sendable.ts";
+import { sendDigest } from "./digest.ts";
 import { fullState } from "./places.ts";
 import { isPaylocityUrl } from "./forms/paylocity.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
@@ -510,7 +511,7 @@ async function readAhead(ctx: Ctx, { mode, sendable, bump }: Run): Promise<void>
   }
 }
 
-/** Around each application: people to write to, follow-ups that are due, and a summary for you. */
+/** Around each application: people to write to, follow-ups that are due, and one email a day for you. */
 async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClosed }: Run, mailRead: boolean): Promise<void> {
   const { cfg, ledger } = ctx;
   const lookup = cfg.sources.lookup;
@@ -539,6 +540,8 @@ async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClos
     },
     formless,
   );
+  const yours = [...ledger.byStatus("needs_human").filter((r) => r.stop === "human_check"), ...ledger.screened(minFit).filter((r) => !canSend(ledger.job(r), cfg))];
+  await sendDigest({ ...ctx, name: ctx.pool.contact.name, prepare: (job) => preparePacket(ctx, job, mode), rejectIfClosed }, yours).catch((e) => ctx.log(`  daily email not sent: ${errorMessage(e)}`));
   // An employer may have answered in mail that couldn't be read, so a follow-up waits until it can.
   const followups = mailRead ? await followUp(ctx) : 0;
   if (sent.applied) tally.submitted = (tally.submitted ?? 0) + sent.applied;
