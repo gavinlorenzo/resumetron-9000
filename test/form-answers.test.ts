@@ -154,6 +154,26 @@ test("a degree still in progress is never given as a plain \"Degree\"", async ()
   for (const other of ["Expected start date", "Employer 1: End date", "Are you able to work until the end of the year?", "Are you a high school graduate?", "Training completion date"]) assert.equal(await status("Degree", other), "needs_human", other);
 });
 
+test("a degree nobody finished is never given as finished", async () => {
+  const { formInputs, examplePool } = await import("./helpers.ts");
+  const { resolveFields } = await import("../src/forms/resolve.ts");
+  const { Goal } = await import("../src/schema.ts");
+  const answers = async (degree: string, left: string[], stated: "none" | "bachelor" | "master" | null) => {
+    const pool = examplePool();
+    for (const s of pool.sections) if (s.type === "education") s.entries = [{ ...s.entries[0], degree, date: "2019 - 2024", left, right: [] }];
+    const inp = formInputs(pool, []);
+    inp.applicant.goal = Goal.parse({ eligibility: { degree: stated } });
+    const got = await resolveFields(["Degree", "Highest level of education completed"].map((label) => ({ rtId: label, kind: "text" as const, label, required: true, options: [] })), inp);
+    return got.map((r) => (r.status === "fill" ? r.value : null));
+  };
+  assert.deepEqual(await answers("Ph.D. Candidate, History", [], "master"), [null, "Master's Degree"]);
+  assert.deepEqual(await answers("Ph.D., History (ABD)", [], null), [null, null]);
+  assert.deepEqual(await answers("Bachelor of Arts", ["60 credits completed"], null), [null, null]);
+  assert.equal((await answers("Bachelor of Arts", [], "none"))[0], null, "they say they have none");
+  assert.deepEqual(await answers("Bachelor of Arts, American Studies, minor in History", [], null), ["Bachelor's Degree", "Bachelor's Degree"]);
+  assert.deepEqual(await answers("Bachelor of Arts", ["30 graduate credits in statistics"], "bachelor"), ["Bachelor's Degree", "Bachelor's Degree"]);
+});
+
 test("New Mexico is not Mexico", async () => {
   const { placeProblem } = await import("../src/places.ts");
   const at = (title: string) => placeProblem({ title, location: "Remote", remote: true }, { locations: [], remoteOk: true, remoteOnly: true }, { country: "United States", state: "NM" });

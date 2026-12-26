@@ -5,7 +5,7 @@ import { latestJob } from "../latest.ts";
 import { MAY_NOT_HAVE_ARRIVED, companyKey } from "../ledger.ts";
 import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
-import type { Job, Pool } from "../schema.ts";
+import { type Job, type Pool, UNFINISHED } from "../schema.ts";
 import { coverRequested } from "../posting.ts";
 import { STATES, fullState, statesIn } from "../places.ts";
 import { escapeRegex, normalize } from "../util.ts";
@@ -208,9 +208,15 @@ export const inProgress = (date: string, now = new Date()) => {
 };
 
 /** "Coursework toward a B.A. (90 credits)": they left without the degree. */
-const unfinishedDegree = (e: { degree: string; date: string; left?: string[]; right?: string[] }) =>
+interface Studies { degree: string; date: string; left?: string[]; right?: string[] }
+const detailsOf = (e: Studies) => [...(e.left ?? []), ...(e.right ?? [])].join(" ");
+const unfinishedDegree = (e: Studies) =>
+  UNFINISHED.test(e.degree.replace(/\bstud(y|ies)\b|\bstudent (affairs|development|services|personnel)\b/gi, "")) || /\babd\b|\ball but dissertation\b|\b(doctoral|ph\.?d\.?) candidate\b/i.test(detailsOf(e)) ||
   /\b(not (completed?|finished|awarded|conferred|earned)|incomplete|unfinished|did not (finish|complete|graduate)|didn['’]t (finish|complete|graduate)|no degree|non-?degree|withdr[ae]w\w*|left (school|early)|courses?|coursework|credits?|toward|studied|studies toward|attended|some college|partial)\b/i.test([e.degree, e.date].join(" ")) ||
-  /\b(not (completed|finished|awarded|earned)|did not (finish|complete|graduate)|no degree|withdr[ae]w\w*|(degree|program) (incomplete|unfinished))\b/i.test([...(e.left ?? []), ...(e.right ?? [])].join(" "));
+  /\b(not (completed|finished|awarded|earned)|did not (finish|complete|graduate)|no degree|withdr[ae]w\w*|(degree|program) (incomplete|unfinished))\b/i.test(detailsOf(e));
+
+/** "60 credits completed" beside a degree: it may be all they did there, so only they can say whether they finished. */
+const maybeUnfinished = (e: Studies) => /\b\d{1,2} (\w+ )?credits?\b/i.test(detailsOf(e));
 
 const LEVELS = [/^associate/i, /^bachelor/i, /^master/i, /^(doctor|juris)/i];
 
@@ -221,8 +227,10 @@ export function attained(p: Pool, now = new Date()): string | undefined {
   const done = entries.filter((e) => !inProgress(e.date, now) && !unfinishedDegree(e)).map((e) => degreeLevel(e.degree)!);
   // A degree it can't place could be the highest, so it doesn't guess.
   if (done.some((d) => level(d) < 0 && !/certificat|diploma|high school|\bged\b/i.test(d))) return undefined;
+  if (entries.some((e) => !inProgress(e.date, now) && !unfinishedDegree(e) && maybeUnfinished(e))) return undefined;
   if (done.length) return done.reduce((best, d) => (level(d) > level(best) ? d : best));
-  return entries.length ? "Some College" : undefined;
+  // Someone studying for a higher degree has one already, which their background leaves out.
+  return entries.length && !entries.some((e) => level(degreeLevel(e.degree) ?? "") >= 2) ? "Some College" : undefined;
 }
 
 /** The highest finished degree they gave, unless their own background shows it is still unfinished: people name the one they are studying for. */
@@ -625,6 +633,9 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   const currency = / \(currency\)\*?$/.test(label) && /^(united states|usa?)\b/i.test(pool.contact.country ?? "") ? matchOption("US Dollar", f.options) : undefined;
   if (currency) return { field: f, status: "fill", value: currency, source: "identity" };
   // A whole list of fields of study without theirs: the closest one is picked by reading it. Longer lists show only their first 100.
+  // What they said about their own degree comes before what an entry looks like.
+  const beyond = degree && LEVELS.findIndex((re) => re.test(value ?? "")) > ["associate", "bachelor", "master", "doctorate"].indexOf(degree);
+  if (!own && value && /^degree\b/i.test(label.trim()) && detail !== attained && s && !inProgress(s.date) && (beyond || (!degree && maybeUnfinished(s)))) return missing(f, `it isn't clear whether you finished your ${value}`);
   if (value && !own && detail === studied && f.options.length > 0 && f.options.length < 100 && !matchOption(value, f.options)) return undefined;
   if (value && !own && !(known?.status === "fill" && known.source === "bank")) {
     const settled = settle(f, value, "identity");

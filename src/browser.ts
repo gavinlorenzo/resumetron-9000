@@ -22,6 +22,7 @@ interface BrowserOptions {
 export class BrowserHost {
   private browser?: Browser;
   /** Browsers a page crashed in. Their other pages may still be working, so they close with the rest. */
+  private starting: Promise<Browser> | undefined;
   private worn: Browser[] = [];
   private opts: BrowserOptions;
 
@@ -41,7 +42,11 @@ export class BrowserHost {
       page.on("close", () => void b.close());
       return page;
     }
-    if (!this.browser?.isConnected()) this.browser = await this.launch(true);
+    if (!this.browser?.isConnected()) {
+      // Pages opened side by side share the browser the first of them starts.
+      this.starting ??= this.launch(true).finally(() => (this.starting = undefined));
+      this.browser = await this.starting;
+    }
     const browser = this.browser;
     // A page made by browser.newPage() can't open a second tab beside it, which Workday's email link needs.
     const context = await browser.newContext();

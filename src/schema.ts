@@ -225,7 +225,8 @@ const degreeHeld = (said: string): string => {
   if (UNFINISHED.test(rest)) return at ? DEGREES[at - 1][0].replace("associate", "none") : "none";
   return rest === "" || /^\(?(finished|completed|earned|done)?[, ]*((19|20)\d\d)?\)?$/.test(rest) && !(Number(rest.match(/\d{4}/)?.[0]) > new Date().getFullYear()) ? DEGREES[at][0] : text;
 };
-const UNFINISHED = /\b(expected|in progress|pursuing|studying|stud(y|ies)|student|candidate|current\w*|not (yet )?(finished|completed?|done|earned)|unfinished|incomplete|partial|dropped|working (on|towards?))\b/;
+/** Words beside a degree that say it isn't finished. */
+export const UNFINISHED = /\b(expected|in progress|pursuing|studying|stud(y|ies)|student|candidate|candidacy|abd|all but dissertation|current\w*|not (yet )?(finished|completed?|done|earned)|unfinished|incomplete|partial|dropped|working (on|towards?))\b/i;
 
 /** "Chicago, Illinois, USA" and "The Loop, Chicago, IL" are both Chicago. */
 const cityOf = (v: unknown) => {
