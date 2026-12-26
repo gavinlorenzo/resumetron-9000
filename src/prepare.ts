@@ -4,6 +4,7 @@ import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { type Packet, packetDir, resumePathIn } from "./packets.ts";
 import { coverRequested } from "./posting.ts";
+import { withAnswers } from "./forms/judge.ts";
 import { compose, docToText } from "./resume/compose.ts";
 import { checkReadability, keywordCoverage, pdfText } from "./resume/verify.ts";
 import { type Job, type Pool, type ResumeDoc, type Standard, TailorPlan, bullets } from "./schema.ts";
@@ -72,14 +73,14 @@ export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], st
 export async function addCoverLetter(ctx: Ctx, job: Job, packet: Packet, mode: Config["mode"]): Promise<Packet> {
   const { pool, cfg } = ctx;
   let removed: string[] = [];
-  let coverCheck: { hooks: string[]; problems: string[] } | undefined;
+  let coverCheck: { hooks: string[]; problems: string[]; unanswered?: string } | undefined;
   const coverMode = mode === "efficiency" ? cfg.coverLetter.efficiency : cfg.coverLetter.tailored;
   let paragraphs: string[] | undefined;
   if (coverMode === "generated") {
-    const letter = await writeCoverLetter(ctx.llm, pool, ctx.goal, job, packet.resumeText, { review: cfg.coverLetter.review });
+    const letter = await writeCoverLetter(ctx.llm, withAnswers(pool, ctx.bank), ctx.goal, job, packet.resumeText, { review: cfg.coverLetter.review });
     paragraphs = letter.paragraphs;
     removed = letter.removed;
-    coverCheck = { hooks: letter.hooks, problems: letter.problems };
+    coverCheck = { hooks: letter.hooks, problems: letter.problems, unanswered: letter.unanswered };
     // A doubtful sentence is cut. Too little left, or one that couldn't be found, and your own template goes instead.
     const unsound = letter.invented.length > 0 || letter.paragraphs.join(" ").split(/\s+/).length < 60;
     if (unsound) paragraphs = undefined;
@@ -99,7 +100,7 @@ export async function addCoverLetter(ctx: Ctx, job: Job, packet: Packet, mode: C
     writeFileSync(meta, JSON.stringify(data, null, 2));
   }
   if (removed.length) ctx.log(`  guard: removed ${removed.length} cover sentence(s)`);
-  return { ...packet, coverPath, coverText: `${paragraphs.join("\n\n")}\n\nSincerely,\n${pool.contact.name}` };
+  return { ...packet, coverPath, unanswered: coverCheck?.unanswered, coverText: `${paragraphs.join("\n\n")}\n\nSincerely,\n${pool.contact.name}` };
 }
 
 /**

@@ -16,10 +16,13 @@ export const Bullet = z.object({
   metric: z.string().optional(),
 });
 
+/** Words that may be written as a bare number, such as the year "2019". */
+const text = z.preprocess((v) => (typeof v === "number" ? String(v) : v), z.string());
+
 export const Role = z.object({
   id: z.string(),
   title: z.string(),
-  dates: z.string(),
+  dates: text,
   meta: z.string().optional(), // e.g. "20hr/wk"
   bullets: z.array(Bullet).default([]),
 });
@@ -34,7 +37,7 @@ const ExperienceEntry = z.object({
 const EducationEntry = z.object({
   id: z.string(),
   degree: z.string(),
-  date: z.string(),
+  date: text,
   school: z.string(),
   location: z.string().optional(),
   left: z.array(z.string()).default([]),

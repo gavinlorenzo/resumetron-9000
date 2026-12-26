@@ -227,9 +227,11 @@ export async function processForm(ctx: Ctx, job: Job, packet: Packet, opts: Appl
   const mine = opts.insist || opts.handoff;
   const word = mine ? undefined : asksForAWord(job.description);
   const document = mine ? undefined : asksForDocument(job.description);
-  if (!word && !document) return await pastCrash(ctx, job, () => complete(ctx, job, packet, opts));
+  const unanswered = mine ? undefined : packet.unanswered;
+  if (!word && !document && !unanswered) return await pastCrash(ctx, job, () => complete(ctx, job, packet, opts));
   const result = await pastCrash(ctx, job, () => complete(ctx, job, packet, { ...opts, submit: false }));
   if (result.status === "ready" && document) return { status: "needs_human", detail: `the posting asks for a document only you have: "${document.slice(0, 200)}". Send it from the form with resumetron apply ${job.id.slice(0, 8)} --handoff` };
+  if (result.status === "ready" && unanswered) return { status: "needs_human", detail: `the posting tells applicants to write about this in the letter, and nothing you've said answers it: "${unanswered.slice(0, 200)}". Add it to the facts in pool.yaml and run resumetron repack ${job.id.slice(0, 8)}, or send it as it is with resumetron apply ${job.id.slice(0, 8)}` };
   return result.status === "ready" ? { status: "needs_human", detail: `the posting asks for something to show you read it: "${word!.slice(0, 160)}". Add it, then send it yourself` } : result;
 }
 

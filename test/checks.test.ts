@@ -177,6 +177,15 @@ test("the cover letter reviewer's edits land, and standing lessons reach every p
   }
 });
 
+test("what someone answers on forms reaches their letters, except matters of record, status and health", async () => {
+  const { withAnswers } = await import("../src/forms/judge.ts");
+  const { examplePool } = await import("./helpers.ts");
+  const pool = examplePool();
+  const said = withAnswers(pool, { answers: [{ match: "salary|pay", answer: "$45,000" }, { match: "convicted", answer: "No" }, { match: "portfolio", answer: "" }] }).facts.slice(pool.facts.length);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /45,000/);
+});
+
 test("form answers pick the right option and the right part of an address", async () => {
   const { matchOption, streetParts, resolveFields, SENSITIVE } = await import("../src/forms/resolve.ts");
   const { fullState } = await import("../src/places.ts");

@@ -85,7 +85,15 @@ const KNOWN_CITY = /\b(chicago|boston|san francisco|los angeles|seattle|denver|d
 /** "New York, NY (Remote)" names the city, where the job is run from, and not the state someone has to live in. */
 const CITY_LIKE_ITS_STATE = /\bnew york( city)?,? (ny|new york)\b/i;
 /** The places in a line that names several: "Boston; Chicago; New York". */
-const placesIn = (loc: string) => (KNOWN_CITY.test(loc) && /,\s*new york\b(?!,? (ny|city))/i.test(loc) ? loc.split(/\s*[;|,]\s*|\s+\/\s+/) : loc.split(/\s*[;|]\s*|\s+\/\s+/)).filter(Boolean);
+const placesIn = (loc: string) => (KNOWN_CITY.test(loc) && /,\s*new york\b(?!,? (ny|city))/i.test(loc) ? loc.split(/\s*[;|,]\s*|\s+\/\s+/) : oneByOne(loc)).filter(Boolean);
+/** "Chicago/New York", "Dallas/Fort Worth, TX": a state at the end holds for the cities before it. */
+function oneByOne(loc: string): string[] {
+  return loc.split(/\s*[;|]\s*/).flatMap((part) => {
+    const cities = part.split(/\s*\/\s*|\s+or\s+/);
+    const state = part.match(/,\s*([A-Z]{2})$/)?.[1];
+    return cities.map((c) => (state && !statesIn(c).length ? `${c}, ${state}` : c));
+  });
+}
 
 /** Why this job can't be done from where the seeker is or wants to be, or null. */
 export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "remoteRegions">, goal: Place, home: Home): string | null {

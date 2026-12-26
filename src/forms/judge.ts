@@ -167,6 +167,12 @@ const asList = (a: string | string[]) => (Array.isArray(a) ? a : [a]);
 export const NEVER_DRAFTED =
   /\b(convict\w*|felon\w*|misdemeanou?rs?|arrest(ed|s)?|criminal (history|record|offen[sc]es?|charges?|background)|plead(ed)?|probation|parole|sponsor(ship|ed)?|visa|citizenship|right to work|(work|employment) authori[sz]ation|authori[sz]ed to work|security clearance|drug (test|screen|use)\w*|bankrupt\w*|terminated|fired|dismissed|asked to resign|social security|date of birth|your (gender|race|ethnicity|religion|age|disability|veteran status)|do you have a disability|reasonable accommodations?)\b/i;
 
+/** The pool with what they've said in answers.yaml among its facts, for writing in their words. Matters of record, status and health stay out. */
+export const withAnswers = (pool: Pool, bank: AnswerBank): Pool => ({
+  ...pool,
+  facts: [...pool.facts, ...bank.answers.filter((a) => a.answer.trim() && !NEVER_DRAFTED.test(`${topic(a.match).about} ${a.answer}`)).map((a) => `Only when an employer asks about "${topic(a.match).about}", they say: ${a.answer}`)],
+});
+
 /**
  * Decides each question in one call. `personal` marks questions that only the applicant's own
  * statements may settle, never something read out of their resume.

@@ -113,7 +113,7 @@ Then write the letter around them:
 
 Use the company's name in the body, not only in the greeting. Keep it under 350 words, warm and plain-spoken. Skip stock phrases ("I am writing to", "excited to apply", "passionate", "great fit", "fast-paced", "unique opportunity", "leverage my skills"): they mark a letter as boilerplate.
 
-When the posting tells applicants what to put in the letter ("tell us why parks matter to you", "include your salary expectations"), the letter answers it from what the candidate has said. When they have said nothing that answers it, leave it out and name it in "unanswered", so they can add it themselves.
+When the posting tells applicants what to put in the letter ("tell us why parks matter to you", "include your salary expectations"), the letter answers it from what the candidate has said. When they have said nothing that answers it, leave it out and name it in "unanswered", so they can add it themselves. "unanswered" is only for something the posting tells applicants to write, never for a requirement of the job.
 
 Facts about the candidate come only from the resume and facts provided. Facts about the company come only from the posting and the candidate's own notes about the company. That includes time: describe durations and sequence ("for years", "before college", "since") only as the resume's dates show them. When you'd like a detail you don't have, write around it.
 
@@ -173,7 +173,7 @@ export async function writeCoverLetter(
   job: Job,
   resumeText: string,
   opts: { review?: boolean } = {},
-): Promise<{ paragraphs: string[]; removed: string[]; hooks: string[]; problems: string[]; invented: Claim[] }> {
+): Promise<{ paragraphs: string[]; removed: string[]; hooks: string[]; problems: string[]; unanswered?: string; invented: Claim[] }> {
   const notes = companyNotes(goal, job);
   const messages: { role: "user" | "assistant"; content: string }[] = [
     {
@@ -290,7 +290,7 @@ export async function writeCoverLetter(
   if (removed.length && paragraphs.length > 1 && !opens && !normalize(paragraphs.join(" ")).includes(normalize(job.title))) {
     paragraphs[1] = `I'm applying for the ${job.title} position. ${paragraphs[1]}`;
   }
-  return { paragraphs, removed, hooks: check.used.map((h) => h.quote), problems: [...check.problems, ...(letter.unanswered ? [`the posting asks for this in the letter, and nothing you've said answers it: ${letter.unanswered}`] : [])], invented: check.invented.filter((c) => !cut.has(c)) };
+  return { paragraphs, removed, hooks: check.used.map((h) => h.quote), problems: check.problems, unanswered: letter.unanswered?.trim() || undefined, invented: check.invented.filter((c) => !cut.has(c)) };
 }
 
 export function templateCoverLetter(template: string, job: Job, pool: Pool): string[] {

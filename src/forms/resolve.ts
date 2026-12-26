@@ -10,7 +10,7 @@ import { coverRequested } from "../posting.ts";
 import { STATES, fullState, statesIn } from "../places.ts";
 import { escapeRegex, normalize } from "../util.ts";
 import { type FormField, UNREAD, theySign } from "./extract.ts";
-import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutThisJob, sentStatement } from "./judge.ts";
+import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutThisJob, sentStatement, withAnswers } from "./judge.ts";
 
 /** bank: something you said settles it. identity: your contact details, jobs and schools. llm: written or read from your background. saved: your answer to this one form. */
 export type AnswerSource = "file" | "bank" | "identity" | "cover" | "llm" | "saved";
@@ -608,6 +608,9 @@ const appliedToThem = (label: string, company: string) =>
   new RegExp(`\\bapplied (to|at|with|for (a |any )?(job|position|role|work|employment) (at|with)) ${escapeRegex(companyKey(company))}\\b`).test(normalize(label));
 const DATED = /\b(month|year|week|day)s?\b|\bwhen\b|\bwhich\b|\bif (so|yes)\b/i;
 
+/** A title that picks out one of their schools or jobs, which need not be the latest. */
+const ONE_OF_SEVERAL = /\b((under)?graduate|high school|secondary|previous|prior|past|former|before|earlier|other|additional|second|third)\b/i;
+
 /** What needs no judgment: files, contact details, and questions you have answered word for word. */
 function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | undefined): Resolution | undefined {
   const { pool, bank } = inp.applicant;
@@ -634,7 +637,9 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   if (!own && /^(previous|prior|former|past|old)\b.{0,20}\baddress\b/i.test(label)) return missing(f, "only you know where you lived before");
   if (!own && asksAboutAiUse(label)) return { field: f, status: "needs_human", reason: "only you can say how AI was used in your application" };
   // Your contact details fill a box that names one, unless you answered that very question yourself.
-  const detail = f.history ? undefined : fieldFor(label);
+  // "School" under "Undergraduate education" asks for that one, which the model works out from the title.
+  const named = f.history ? undefined : fieldFor(label);
+  const detail = named && ONE_OF_SEVERAL.test(f.under ?? "") && BACKGROUND.some(([, value]) => value === named) ? undefined : named;
   // What they said about their highest degree comes before what their resume seems to say.
   const degree = statedDegree(inp.applicant);
   const stated = detail === attained && degree ? { none: attained(pool) === "Some College" ? "Some College" : undefined, associate: "Associate's Degree", bachelor: "Bachelor's Degree", master: "Master's Degree", doctorate: "Doctor of Philosophy (Ph.D.)" }[degree] : detail?.(pool);
@@ -682,7 +687,7 @@ const Answers = z.object({ answers: z.array(z.object({ id: z.string(), answer: z
 /** Writes the answers that are asked for in the applicant's own words. */
 async function writeAnswers(llm: Llm, fields: FormField[], inp: ResolveInputs): Promise<Resolution[]> {
   if (!fields.length) return [];
-  const { pool } = inp.applicant;
+  const pool = withAnswers(inp.applicant.pool, inp.applicant.bank);
   const own = `${inp.resumeText}\n${docToText(pool)}\n${pool.facts.join("\n")}`;
   const req = {
     purpose: "form",

@@ -62,6 +62,8 @@ test("the ways people write a place", () => {
   for (const [wanted, location] of [["Paris, IL", "Paris, France"], ["Washington, DC", "Seattle, Washington"], ["New York, NY", "Buffalo, New York"], ["Greater Springfield, IL", "Springfield, MA"], ["United States", "London, United Kingdom"]]) assert.ok(at(wanted, location), `${wanted} is not ${location}`);
   assert.equal(at("Washington, DC", "Washington, DC"), null);
   assert.equal(at("New York, NY", "New York, New York"), null);
+  for (const loc of ["Chicago/New York", "Chicago or New York", "Chicago/Springfield, IL"]) assert.equal(at("Chicago, IL", loc), null, loc);
+  assert.ok(at("Dallas, GA", "Dallas/Fort Worth, TX"));
   assert.ok(tooVague("Sangamon County, IL") && tooVague("Bay Area") && !tooVague("Sun Valley, ID") && !tooVague("Springfield, IL"));
 });
 
