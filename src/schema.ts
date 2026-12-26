@@ -187,7 +187,9 @@ export type Goal = z.infer<typeof Goal>;
 const plainNumber = (v: unknown) => {
   const hourly = typeof v === "string" && v.trim().match(/^\$?\s*(\d+(?:\.\d+)?)\s*(?:\/|an?|per)\s*(?:hr|hour)$/i);
   if (hourly) return Math.round(Number(hourly[1]) * 2080);
-  const [, n, k] = (typeof v === "string" && v.trim().match(/^\$?\s*([\d,]+(?:\.\d+)?)\s*(k)?( ?(a|per|\/) ?(year|yr)| yearly| annually)?$/i)) || [];
+  // "$45k-55k" and "1-2 years" are taken at their lower end.
+  const low = typeof v === "string" ? v.trim().replace(/^(\$?\s*[\d,.]+)\s*(k?)\s*(?:-|–|to)\s*\$?\s*[\d,.]+\s*(k?)/i, (_, from, k1, k2) => `${from}${k1 || k2}`).replace(/^(\d{1,2})\+?\s*(years?|yrs?)( of experience)?$/i, "$1") : "";
+  const [, n, k] = low.match(/^\$?\s*([\d,]+(?:\.\d+)?)\s*(k)?( ?(a|per|\/) ?(year|yr)| yearly| annually)?$/i) ?? [];
   return n ? Number(n.replace(/,/g, "")) * (k ? 1000 : 1) : v;
 };
 const yesOrNo = (v: unknown) => (typeof v === "string" && /^(yes|no)$/i.test(v.trim()) ? /^yes$/i.test(v.trim()) : v);
@@ -225,7 +227,7 @@ export const GoalFile = Goal.extend({
     const said = Object.fromEntries(Object.entries(e).map(([k, v]) => [k, yesOrNo(v)]));
     return {
       ...said,
-      ...(typeof said.degree === "string" && { degree: said.degree.trim().toLowerCase().replace(/^.*\b(expected|in progress|pursuing|studying|current\w*)\b.*$/, (t) => (/master/.test(t) ? "bachelor" : /doctor|ph\.?d/.test(t) ? "master" : "none")).replace(/^(associate|bachelor|master|doctor)(s|\b).*$/, "$1").replace(/^doctor$/, "doctorate").replace(/^(ba|bs|b\.a\.?|b\.s\.?)$/, "bachelor").replace(/^(ma|ms|m\.a\.?|m\.s\.?|mba)$/, "master").replace(/^ph\.?d\.?$/, "doctorate") }),
+      ...(typeof said.degree === "string" && { degree: said.degree.trim().toLowerCase().replace(/^(high school.*|ged|hs)$/, "none").replace(/^.*\b(expected|in progress|pursuing|studying|current\w*)\b.*$/, (t) => (/master/.test(t) ? "bachelor" : /doctor|ph\.?d/.test(t) ? "master" : "none")).replace(/^(associate|bachelor|master|doctor)(s|\b).*$/, "$1").replace(/^doctor$/, "doctorate").replace(/^(ba|bs|b\.a\.?|b\.s\.?)$/, "bachelor").replace(/^(ma|ms|m\.a\.?|m\.s\.?|mba)$/, "master").replace(/^ph\.?d\.?$/, "doctorate") }),
       ...(typeof said.clearance === "string" && { clearance: said.clearance.trim().toLowerCase() }),
       ...("yearsExperience" in said && { yearsExperience: plainNumber(said.yearsExperience) }),
       ...("languages" in said && { languages: listOf(said.languages) }),

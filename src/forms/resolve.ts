@@ -306,11 +306,49 @@ const QUALIFIED = /\b(in progress|not completed|incomplete|pursuing|enrolled|exp
 const ABBREVIATED = /^[^()]+\(\s*[A-Z][A-Z&. -]{1,8}\)\s*$/;
 const NEGATIVE = /\b(no|not|non|never|none|neither|nor|without|cannot|(don|doesn|isn|aren|wasn|haven|can|won) t)\b/;
 
+/** "2 years", "less than 1 year", "1-2 years" and "5+ years" as the least and most they cover. */
+function amount(text: string): { least: number; most: number; unit?: string } | undefined {
+  const m = text.toLowerCase().replace(/[–—]/g, "-").trim().match(/^(less than|fewer than|under|up to|more than|over|at least)?\s*(\d+(?:\.\d+)?)\s*(?:(?:-|to)\s*(\d+(?:\.\d+)?))?\s*(\+|(?:or|and) (?:more|over|above|older|up))?\s*(year|yr|month|week|day|hour|hr|minute)?s?\s*(\+|(?:or|and) (?:more|over|above|up)|or less)?(?: (?:of )?experience)?$/);
+  if (!m) return undefined;
+  const [, before, first, second, after, unit, last] = m;
+  const n = Number(first) * (m[5] === "month" ? 1 / 12 : 1);
+  const some = 0.001; // "less than 1" leaves out 1
+  const size = unit === "month" ? 1 / 12 : 1;
+  if (before === "up to" || last === "or less") return { least: 0, most: n, unit };
+  if (before && /^(less|fewer|under)/.test(before)) return { least: 0, most: n - some, unit };
+  if (before && /^(more|over)/.test(before)) return { least: n + some, most: Infinity, unit };
+  return { least: n, most: before || after || last ? Infinity : second ? Number(second) * size : n, unit };
+}
+
+/** Months are counted in years. */
+const kindOf = (unit: string) => (/^(year|yr|month)$/.test(unit) ? "year" : unit[0]);
+
+/** The option whose range holds a plain amount. Undefined when these options aren't ranges; null when none does. "2" is in both "1-2" and "2-4", and the higher one is taken. */
+function inRange(answer: string, options: string[]): string | null | undefined {
+  const mine = amount(answer);
+  if (!mine || mine.least !== mine.most) return undefined;
+  const ranges = options.flatMap((o) => {
+    const covers = amount(o);
+    return covers ? [{ o, ...covers }] : [];
+  });
+  if (!ranges.some((r) => r.least !== r.most)) return undefined;
+  const hits = ranges.filter((r) => r.least <= mine.least && mine.least <= r.most && (!r.unit || !mine.unit || kindOf(r.unit) === kindOf(mine.unit))).sort((x, y) => y.least - x.least);
+  return hits[0]?.o ?? null;
+}
+
+/** Whether taking this option would leave out something else the answer says: "Asian" for "Asian and White". */
+const leavesOut = (answer: string, option: string, options: string[]) => {
+  const rest = normalize(answer).slice(normalize(option).length);
+  return /^ (and|or)\b/.test(rest) || /^\s*[&/+]/.test(answer.trim().slice(option.trim().length)) || options.some((o) => o !== option && normalize(o) !== "" && ` ${rest} `.includes(` ${normalize(o)} `));
+};
+
 function matchOne(answer: string, options: string[]): string | undefined {
   const a = normalize(answer);
   if (!a) return undefined;
   const exact = options.find((o) => normalize(o) === a);
   if (exact) return exact;
+  const range = inRange(answer, options);
+  if (range !== undefined) return range ?? undefined;
   // "Yes, but only after an offer" is not a yes, and a form with only Yes and No can't say so.
   if (/^(yes|no) /.test(a) && /\b(but|only|unless|except|if|until|after|as long as|provided|depend(s|ing)|however)\b/.test(a)) return undefined;
   // A two-letter state code names its state, never an option that merely contains the letters.
@@ -329,7 +367,7 @@ function matchOne(answer: string, options: string[]): string | undefined {
   // An option that adds a condition or a detail they never gave: "in progress", "with a disability", a campus, a state.
   const saysMore = (o: string) => (school && rest(o) !== "" && !/^ ([a-z]+ )?(main|campus)( campus)?$/.test(rest(o)) && !ABBREVIATED.test(o)) || (rest(o) !== "" && statesIn(o).length > statesIn(answer).length) || QUALIFIED.test(rest(o)) || (/\b(hispanic|latin\w*)\b/i.test(rest(o)) && !/\b(not|non)\b/i.test(rest(o))) || (/^(yes|no)$/.test(a) && /\b(with|but|if|only|except|unless|limited|sponsor\w*|require\w*|visa|h-?1b|f-?1|opt|cpt|ead|green card|permanent|citizen\w*|status|currently|without)\b/i.test(o)) || (a === "asian" && /^asian indian/i.test(o));
   const prefix = options
-    .filter((o) => starts(normalize(o), a) || starts(a, normalize(o)))
+    .filter((o) => starts(normalize(o), a) || (starts(a, normalize(o)) && !leavesOut(answer, o, options)))
     .sort((x, y) => x.length - y.length);
   // "Yes, I am a citizen" and "Yes, with a visa" both start with yes; which one is yours to say.
   if (prefix.length > 1 && /^(yes|no)$/.test(a)) return undefined;
@@ -352,6 +390,17 @@ export const notOffered = (f: Pick<FormField, "options">, answer: string) => f.o
 
 const isChoice = (f: FormField) => ["select", "radio", "combobox", "checkbox-group"].includes(f.kind) && f.options.length > 0;
 
+/** Every choice an answer names: "Monday, Tuesday and Friday". Undefined when one of them isn't offered, so that nothing is left out unsaid. */
+function matchAll(answer: string, options: string[]): string[] | undefined {
+  const whole = options.find((o) => normalize(o) === normalize(answer));
+  if (whole) return [whole];
+  const parts = answer.split(/[,;\n]/).flatMap((p) => (matchOption(p, options) ? [p] : p.split(/(?:^|\s+)(?:and|&)\s+/i))).map((p) => p.trim()).filter(Boolean);
+  const picked = parts.map((p) => matchOption(p, options));
+  if (picked.length && picked.every((p) => p !== undefined)) return [...new Set(picked)];
+  const one = /^(yes|no|none)\b/i.test(answer.trim()) ? matchOption(answer, options) : undefined;
+  return one ? [one] : undefined;
+}
+
 export function settle(field: FormField, answer: string | string[], source: AnswerSource, because?: string): Resolution {
   if (field.kind === "checkbox") {
     const yes = /^(y|yes|true|1|checked|agree|i agree)$/i.test(String(answer).trim());
@@ -359,7 +408,7 @@ export function settle(field: FormField, answer: string | string[], source: Answ
   }
   if (isChoice(field)) {
     const answers = Array.isArray(answer) ? answer : [answer];
-    const picked = answers.map((a) => matchOption(a, field.options));
+    const picked = field.kind === "checkbox-group" ? answers.flatMap((a) => matchAll(a, field.options) ?? [undefined]) : answers.map((a) => matchOption(a, field.options));
     // A long searchable list (schools, cities) shows only its first options until you type.
     // The answer is typed and only a matching option chosen; no match leaves it for you.
     if (picked.some((p) => !p) && field.kind === "combobox" && field.options.length >= 25 && answers.length === 1) {

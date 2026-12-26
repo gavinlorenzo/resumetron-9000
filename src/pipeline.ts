@@ -76,7 +76,8 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const minFit = goal.breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit;
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
-    enough: cfg.quota.maxPerDay * STOCK_DAYS,
+    // A trial run is there to show a few finished applications soon. The runs after it fill the line.
+    enough: opts.dryRun ? cfg.quota.maxPerRun * 2 : cfg.quota.maxPerDay * STOCK_DAYS,
     sendable: () => ledger.underCompanyLimit(ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg) && !resting(ledger, ledger.job(row).applyUrl) && !wantsPerson(ledger.job(row).applyUrl)), cfg.quota.maxPerCompanyPer30Days),
     async rejectIfClosed(job) {
       if (!cfg.matching.checkLiveness || !camp.sources.alive) return undefined;

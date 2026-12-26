@@ -498,6 +498,33 @@ test("a box under someone else's heading is never filled with the applicant's ow
   await page.close();
 });
 
+test("an answer reaches the form whole or not at all", async () => {
+  const { matchOption, settle } = await import("../src/forms/resolve.ts");
+  const years = ["Less than 1 year", "1-2 years", "3-5 years", "5+ years"];
+  for (const [answer, options, picked] of [
+    ["1 year", years, "1-2 years"], ["0", years, "Less than 1 year"], ["6 months", years, "Less than 1 year"], ["5 years", years, "5+ years"], ["7", years, "5+ years"],
+    ["18", ["Under 18", "18 or over"], "18 or over"], ["40 hours", ["20 hours", "40 hours per week"], "40 hours per week"],
+    ["Asian and White", ["Asian", "Two or More Races"], undefined], ["Asian, White", ["Asian", "White"], undefined],
+    ["Springfield, Illinois, United States", ["Springfield", "Chicago"], "Springfield"],
+  ] as [string, string[], string | undefined][]) assert.equal(matchOption(answer, options), picked, answer);
+  const several = (answer: string, options: string[]) => {
+    const r = settle({ rtId: "", label: "Which?", kind: "checkbox-group", required: true, options }, answer, "saved");
+    return r.status === "fill" ? r.value : r.status;
+  };
+  assert.deepEqual(several("Uptown, Pilsen and Austin", ["Uptown", "Pilsen", "Austin"]), ["Uptown", "Pilsen", "Austin"]);
+  assert.deepEqual(several("Sales and service; Data entry", ["Sales and service", "Data entry"]), ["Sales and service", "Data entry"]);
+  assert.equal(several("Uptown and Harlem", ["Uptown", "Austin"]), "needs_human");
+  const page = await browser.newPage();
+  await page.setContent(`<form><label>Name <input name="n"></label><fieldset><legend>Which days?</legend><label><input type="checkbox" name="mon">Monday</label><label><input type="checkbox" name="tue">Tuesday</label></fieldset>
+    <label>Languages <select multiple><option>English</option><option>Spanish</option></select></label></form>`);
+  const { fillForm } = await import("../src/forms/fill.ts");
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.slice(1).map((f) => [f.label, f.kind, f.options]), [["Which days?", "checkbox-group", ["Monday", "Tuesday"]], ["Languages", "checkbox-group", ["English", "Spanish"]]]);
+  assert.deepEqual(await fillForm(page, [settle(fields[1], "Tuesday", "saved"), settle(fields[2], "English and Spanish", "saved")]), []);
+  assert.deepEqual(await page.locator("input:checked, option:checked").evaluateAll((els) => els.map((e) => e.getAttribute("name") ?? e.textContent)), ["tue", "English", "Spanish"]);
+  await page.close();
+});
+
 test("a form that comes back asking for an answer was not sent", async () => {
   const { submitForm } = await import("../src/forms/fill.ts");
   const page = await browser.newPage();

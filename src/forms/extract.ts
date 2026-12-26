@@ -351,7 +351,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const list = el.getAttribute("aria-autocomplete") === "list" ? el.closest('[aria-haspopup="listbox"]') : null; // a typing box inside a custom list
       const isCombo = el.getAttribute("role") === "combobox" || el.tagName === "BUTTON" || Boolean(list);
       const kind =
-        el.tagName === "SELECT" ? "select" :
+        el.tagName === "SELECT" ? ((el as HTMLSelectElement).multiple ? "checkbox-group" : "select") :
         el.tagName === "TEXTAREA" ? "textarea" :
         isPrompt ? "prompt" :
         isCombo ? "combobox" :
@@ -382,6 +382,17 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     for (const [i, f] of out.entries()) {
       const above = labels.slice(0, i).filter((l) => !DETAIL.test(l)).pop();
       if (above && DETAIL.test(f.label) && labels.indexOf(f.label) !== labels.lastIndexOf(f.label)) f.label = `${above} ${f.label}`;
+    }
+    // Boxes with a name each ("Monday", "Tuesday") under one question are one choice of several. Boxes to agree to stay apart.
+    for (let i = out.length - 1; i > 0; i--) {
+      const [a, b] = [out[i - 1], out[i]];
+      const choice = (f: any) => f.kind === "checkbox" && f.optionIds && f.options.every((o: string) => o !== f.label && o.length <= 40 && !/\b(agree|accept|consent|confirm|acknowledge|certify|understand)\b/i.test(`${f.label} ${o}`));
+      if (!choice(a) || !choice(b) || a.label !== b.label || a.options.some((o: string) => b.options.includes(o))) continue;
+      a.options.push(...b.options);
+      Object.assign(a.optionIds, b.optionIds);
+      a.required ||= b.required;
+      if (b.ticked) (a.ticked ??= []).push(...b.ticked);
+      out.splice(i, 1);
     }
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {

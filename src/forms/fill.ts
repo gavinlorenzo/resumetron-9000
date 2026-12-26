@@ -188,6 +188,10 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
             await choose(page, r);
             break;
           }
+          if (await loc.evaluate((e) => e.tagName === "SELECT")) {
+            await loc.selectOption([...r.value].map((label) => ({ label })));
+            break;
+          }
           for (const option of r.value) {
             await openCombo(page, f.rtId);
             await page.waitForTimeout(300);
