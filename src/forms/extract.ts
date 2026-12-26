@@ -148,6 +148,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const cell = el.closest<HTMLTableCellElement>("td");
       const head = textOf(cell?.closest("table")?.querySelector("tr")?.children[cell.cellIndex] ?? null);
       if (cell && head && !cell.closest("tr")!.querySelector("th[scope=col]")) return head;
+      const left = cell?.previousElementSibling;
+      if (left && !left.querySelector("input,select,textarea") && /\w{2}/.test(textOf(left))) return textOf(left);
       if (/^(your |full |first |last |family |given )?(name|e-?mail|phone|city|state|zip)\b/i.test(input.placeholder ?? "")) return input.placeholder;
       // A heading just above the field (Breezy: <div class="section-header"><h3>Cover Letter</h3></div><textarea>).
       const prev = el.previousElementSibling;

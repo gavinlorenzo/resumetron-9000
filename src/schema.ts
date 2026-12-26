@@ -198,6 +198,28 @@ const yesOrNo = (v: unknown) => (typeof v === "string" && /^(yes|no)$/i.test(v.t
 /** "Chase, Walmart" is two entries. A place keeps its state: "Chicago, IL; Peoria, IL". */
 const split = (v: unknown, at: RegExp) => (typeof v === "string" ? v.split(at).map((s) => s.trim()).filter(Boolean) : v);
 const listOf = (v: unknown) => split(v, /[,;\n]/);
+const DEGREES: [string, RegExp][] = [
+  ["associate", /^(an? )?(associate('?s)?|a\.?a\.?s?|a\.?s\.?)\b/],
+  ["bachelor", /^(an? )?(bachelor('?s)?|b\.?a\.?|b\.?s\.?c?\.?|b\.?b\.?a\.?)(?=\W|$)/],
+  ["master", /^(an? )?(master('?s)?|m\.?a\.?|m\.?s\.?c?\.?|m\.?b\.?a\.?)(?=\W|$)/],
+  ["doctorate", /^(an? )?(doctor(ate)?|ph\.?\s?d\.?)(?=\W|$)/],
+];
+/**
+ * The highest finished degree, from what a person wrote. Anything beyond the degree and its subject
+ * ("not finished", "student") may mean it isn't finished, so it is only taken when it plainly says so,
+ * and otherwise handed back to be refused.
+ */
+const degreeHeld = (said: string): string => {
+  const text = said.trim().toLowerCase().replace(/’/g, "'");
+  if (/^(none|no degree|high school.*|ged|hs|some college.*)$/.test(text)) return "none";
+  const at = DEGREES.findIndex(([, re]) => re.test(text));
+  if (at < 0) return text;
+  const rest = text.replace(DEGREES[at][1], "").replace(/^\.?\s*(degree)?\s*((of|in) [a-z&' ]+)?/, (m) => (UNFINISHED.test(m) ? m : "")).trim();
+  if (UNFINISHED.test(rest)) return at ? DEGREES[at - 1][0].replace("associate", "none") : "none";
+  return rest === "" || /^\(?(finished|completed|earned|done)?[, ]*((19|20)\d\d)?\)?$/.test(rest) && !(Number(rest.match(/\d{4}/)?.[0]) > new Date().getFullYear()) ? DEGREES[at][0] : text;
+};
+const UNFINISHED = /\b(expected|in progress|pursuing|studying|stud(y|ies)|student|candidate|current\w*|not (yet )?(finished|completed?|done|earned)|unfinished|incomplete|partial|dropped|working (on|towards?))\b/;
+
 /** "Chicago, Illinois, USA" and "The Loop, Chicago, IL" are both Chicago. */
 const cityOf = (v: unknown) => {
   if (typeof v !== "string") return v;
@@ -241,7 +263,7 @@ export const GoalFile = Goal.extend({
     const said = Object.fromEntries(Object.entries(e).map(([k, v]) => [k, yesOrNo(v)]));
     return {
       ...said,
-      ...(typeof said.degree === "string" && { degree: said.degree.trim().toLowerCase().replace(/^(high school.*|ged|hs)$/, "none").replace(/^.*\b(expected|in progress|pursuing|studying|current\w*)\b.*$/, (t) => (/master/.test(t) ? "bachelor" : /doctor|ph\.?d/.test(t) ? "master" : "none")).replace(/^(associate|bachelor|master|doctor)(s|\b).*$/, "$1").replace(/^doctor$/, "doctorate").replace(/^(ba|bs|b\.a\.?|b\.s\.?)$/, "bachelor").replace(/^(ma|ms|m\.a\.?|m\.s\.?|mba)$/, "master").replace(/^ph\.?d\.?$/, "doctorate") }),
+      ...(typeof said.degree === "string" && { degree: degreeHeld(said.degree) }),
       ...(said.clearance === false && { clearance: "none" }),
       ...(typeof said.clearance === "string" && { clearance: said.clearance.trim().toLowerCase().replace(/^no$/, "none") }),
       ...("yearsExperience" in said && { yearsExperience: plainNumber(said.yearsExperience) }),

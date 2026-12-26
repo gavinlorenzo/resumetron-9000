@@ -126,6 +126,26 @@ test("goal.yaml understands the ways people write a setting", async () => {
   assert.deepEqual(GoalFile.parse({ locations: "Springfield, Illinois" }).locations, ["Springfield, Illinois"]);
 });
 
+test("a degree counts as finished only when that is plainly what was written", async () => {
+  const { GoalFile } = await import("../src/schema.ts");
+  const read = (degree: string) => {
+    const goal = GoalFile.safeParse({ eligibility: { degree } });
+    return goal.success ? goal.data.eligibility.degree : "refused";
+  };
+  for (const [said, held] of [
+    ["Bachelor of Science in Cybersecurity", "bachelor"], ["B.S.", "bachelor"], ["Bachelor's 2019", "bachelor"], ["Ph.D.", "doctorate"],
+    ["Bachelor's (not finished)", "none"], ["bachelor, incomplete", "none"], ["master's student", "bachelor"], ["PhD candidate", "master"], ["some college", "none"],
+    ["Bachelor's, almost", "refused"], ["two years of college", "refused"],
+  ]) assert.equal(read(said), held, said);
+});
+
+test("a town named like a state is a town", () => {
+  const at = (location: string) => placeProblem({ title: "Clerk", location, remote: false }, { locations: ["Washington, IL"], remoteOk: false, remoteOnly: false }, { country: "United States", state: "IL" });
+  assert.equal(wholeState("Washington, IL"), false);
+  assert.equal(at("Washington, IL"), null);
+  assert.ok(at("Seattle, Washington"));
+});
+
 test("two cities written with a hyphen are both searched", async () => {
   const at = (location: string, wanted: string, state: string) => placeProblem({ title: "Clerk", location, remote: false }, { locations: [wanted], remoteOk: false, remoteOnly: false }, { country: "United States", state });
   for (const city of ["Raleigh, NC", "Durham, NC"]) assert.equal(at(city, "Raleigh-Durham, NC", "NC"), null);

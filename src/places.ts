@@ -24,8 +24,16 @@ const abroadIn = (text: string) => text.match(ABROAD)?.[0] ?? text.match(ABROAD_
 const HERE = /\b(united states|usa|us|u\.s\.?(a\.?)?|america|americas|north america|nationwide|anywhere|worldwide|global(ly)?)\b/i;
 const isUs = (country?: string) => /^(united states( of america)?|usa|us|u\.?s\.?a?\.?|america)$/i.test(country?.trim() || "United States");
 
+/** "Washington, IL" and "Delaware, OH" are towns. The state they are in, or undefined. */
+const townNamedForAState = (text: string): string | undefined => {
+  const [, town, code] = text.trim().match(/^([A-Za-z ]+),\s*([A-Z]{2})$/) ?? [];
+  return town && STATES[code] && STATES[code] !== town && Object.values(STATES).includes(town) ? STATES[code] : undefined;
+};
+
 /** US states named in a location: full names anywhere, codes only in capitals ("Atlanta, GA", "Remote - TX"). */
 export function statesIn(text: string): string[] {
+  const town = townNamedForAState(text);
+  if (town) return [town];
   const out = new Set<string>();
   let rest = text;
   // Longest names first, so "West Virginia" isn't also read as "Virginia".
@@ -42,6 +50,7 @@ export function statesIn(text: string): string[] {
 
 /** Whether a location names states and nothing smaller: "Remote - Texas, Ohio", but not "Remote (Austin, TX)". */
 function onlyStates(text: string): boolean {
+  if (townNamedForAState(text)) return false;
   let rest = ` ${text} `;
   for (const [code, name] of Object.entries(STATES)) rest = rest.replace(new RegExp(`\\b${name}\\b`, "gi"), " ").replace(new RegExp(`\\b${code}\\b`, "g"), " ");
   return !normalize(rest).split(" ").some((w) => w && !/^(remote|remotely|us|usa|u|s|united|states|of|america|only|or|and|in|home|based|office|virtual|work|from|residents?|the)$/.test(w));

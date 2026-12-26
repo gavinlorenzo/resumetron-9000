@@ -752,7 +752,7 @@ program
       }
       await releaseAnswered(ledger, { pool: loadPool(w), bank: loadAnswers(w) });
       const released = waiting.filter((r) => ledger.must(r.id).status === "matched");
-      log(released.length ? "Saved. Nothing is left to ask for these. They go ahead on the next run, or `resumetron repack <id>` fills one in now for you to look at:" : "Saved.");
+      log(released.length ? "Saved. Every question seen so far is answered for these. They go ahead on the next run, or `resumetron repack <id>` fills one in now for you to look at:" : "Saved.");
       for (const r of released) log(`  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}`);
       for (const r of waiting.filter((r) => ledger.must(r.id).stop === "ruled_out")) log(`Not applying to ${r.company} | ${r.title}: your answer says you can't do the job as posted. To apply anyway: resumetron apply ${r.id.slice(0, 8)}`);
     }, w);

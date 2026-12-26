@@ -42,7 +42,11 @@ export function holds(shown: string, want: string): boolean {
 /** "$45,000 to $55,000 a year" -> "45000"; "$50k" -> "50000". */
 export function firstNumber(text: string): string | undefined {
   const m = text.match(/(\d[\d,]*(?:\.\d+)?)\s*(k\b)?/i);
-  return m ? String(Number(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1)) : undefined;
+  if (!m) return undefined;
+  const n = Number(m[1].replace(/,/g, ""));
+  // In "45-55k" the k belongs to both.
+  const thousands = m[2] || (n < 1000 && /\d\s*(-|–|to)\s*\$?\s*\d[\d,.]*\s*k\b/i.test(text));
+  return String(thousands ? n * 1000 : n);
 }
 
 /** Types into a box that only accepts its own suggestions (Lever's location) and picks the one that matches. */

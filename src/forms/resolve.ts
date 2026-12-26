@@ -73,6 +73,8 @@ const placeOf = (p: Pool) => [p.contact.city, p.contact.state].filter(Boolean).j
 const PARTICLE = /^(de|del|de la|da|di|du|la|le|van|von|der|den|ter|bin|ibn|al|el|st\.?|san|mac|o)$/i;
 /** First and last name without titles and credentials. How three plain words split ("Mary Ann Smith") is theirs to say. */
 export function nameParts(c: { name: string; lastName?: string }): { first?: string; last?: string } {
+  // "Smith, John" could be read either way round.
+  if (!c.lastName && c.name.split(",").slice(1).some((p) => p.trim() && !/^\s*((jr|sr|esq|ph\.?d)\.?|[A-Z][A-Z.]{1,6})\s*$/i.test(p.replace(/^\s*[A-Z][a-z]{3,}.*$/, "not letters after a name")))) return {};
   const words = c.name.split(",")[0].trim().split(/\s+/).filter((w) => !/^(dr|mr|mrs|ms|mx|miss|prof)\.?$|^(jr|sr|ii|iii|iv|phd|md|mba|cpa|rn|pmp|esq)\.?$/i.test(w) && !/^[a-z]\.?$/i.test(w));
   if (c.lastName) return { first: c.name.replace(c.lastName, " ").trim().split(/,/)[0].split(/\s+/).filter((w) => words.includes(w)).join(" ") || words[0], last: c.lastName };
   const particle = words.findIndex((w, i) => i > 0 && PARTICLE.test(w));
