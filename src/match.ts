@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Opening } from "./directory.ts";
 import { statedPay } from "./pay.ts";
 import { type Home, placeProblem } from "./places.ts";
-import { companyKey } from "./ledger.ts";
+import { namesEmployer } from "./ledger.ts";
 import type { Goal, Job, Standard } from "./schema.ts";
 import { escapeRegex, normalize } from "./util.ts";
 
@@ -36,8 +36,7 @@ export function excludedWord(title: string, goal: Goal): string | undefined {
   return goal.titleExclude.find((t) => [title, spelled].some((x) => phraseIn(t, normalize(t) === "senior" ? x.replace(NOT_SENIOR, "") : x)));
 }
 
-/** "Acme" blocks "Acme, Inc." too. */
-export const isBlocked = (job: Pick<Job, "company">, goal: Pick<Goal, "blockedCompanies">) => goal.blockedCompanies.some((c) => companyKey(c) === companyKey(job.company));
+export const isBlocked = (job: Pick<Job, "company">, goal: Pick<Goal, "blockedCompanies">) => goal.blockedCompanies.some((c) => namesEmployer(c, job.company));
 
 /** Hard rules that need no model. Returns the reason a job is out, or null. */
 export function hardFilter(job: Job, goal: Goal, cfg: Config, home: Home = {}): string | null {

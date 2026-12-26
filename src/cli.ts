@@ -7,7 +7,7 @@ import { createInterface } from "node:readline/promises";
 import { Command, Option } from "commander";
 import { DESIGNS } from "./resume/template.ts";
 import { BrowserHost } from "./browser.ts";
-import { type ExclusionKind, Ledger, type JobRow, type Outcome, SENT, screenOf, employerForm } from "./ledger.ts";
+import { type ExclusionKind, Ledger, type JobRow, type Outcome, SENT, screenOf, employerForm, namesEmployer } from "./ledger.ts";
 import { quantities } from "./guard.ts";
 import { importConnections, networkCompanies } from "./network.ts";
 import { draftFollowup, draftStories, draftThanks, dueFollowups, followupsFor, prepPack } from "./aftercare.ts";
@@ -1001,7 +1001,14 @@ program
           if (!nameParts(contact).last) log(`note forms ask for a first and a last name separately. Add the last name under contact in ${path}: lastName: "..."`);
         }
         if (what === "goal") {
-          const { locations } = loadGoal(w);
+          const { locations, blockedCompanies } = loadGoal(w);
+          await withLedger((ledger) => {
+            const seen = (ledger.db.prepare("SELECT DISTINCT company FROM jobs").all() as { company: string }[]).map((r) => r.company);
+            for (const b of blockedCompanies) {
+              const covers = seen.filter((c) => namesEmployer(b, c));
+              log(`note nothing goes to "${b}"${covers.length ? `, which covers ${covers.slice(0, 5).join("; ")}` : ". No job from them has turned up so far. If they post under another name, add that one too"}`);
+            }
+          }, w);
           const vague = locations.filter(tooVague);
           const states = locations.filter(wholeState);
           if (states.length && states.length < locations.length) log(`note ${states.map((s) => `"${s}"`).join(", ")} in ${path} takes in the whole state. If it belongs to a town, write the two together in quotes: "Springfield, IL"`);

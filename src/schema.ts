@@ -189,13 +189,28 @@ const plainNumber = (v: unknown) => {
   return n ? Number(n.replace(/,/g, "")) * (k ? 1000 : 1) : v;
 };
 const yesOrNo = (v: unknown) => (typeof v === "string" && /^(yes|no)$/i.test(v.trim()) ? /^yes$/i.test(v.trim()) : v);
+const listOf = (v: unknown) => (typeof v === "string" && v.trim() ? [v] : v);
+const strings = z.preprocess(listOf, z.array(z.string()).default([]));
 export const GoalFile = Goal.extend({
+  breadth: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), Goal.shape.breadth),
+  targetRoles: strings,
+  titleInclude: strings,
+  titleExclude: strings,
+  keywords: strings,
+  locations: strings,
+  dealbreakers: strings,
+  blockedCompanies: strings,
   remoteOk: z.preprocess(yesOrNo, Goal.shape.remoteOk),
   remoteOnly: z.preprocess(yesOrNo, Goal.shape.remoteOnly),
   eligibility: z.preprocess((e) => {
     if (!e || typeof e !== "object" || Array.isArray(e)) return e;
     const said = Object.fromEntries(Object.entries(e).map(([k, v]) => [k, yesOrNo(v)]));
-    return typeof said.degree === "string" ? { ...said, degree: said.degree.toLowerCase().replace(/['’]?s?( degree)?$/, "") } : said;
+    return {
+      ...said,
+      ...(typeof said.degree === "string" && { degree: said.degree.trim().toLowerCase().replace(/^(associate|bachelor|master|doctor)\b.*$/, "$1").replace(/^doctor$/, "doctorate") }),
+      ...("yearsExperience" in said && { yearsExperience: plainNumber(said.yearsExperience) }),
+      ...("languages" in said && { languages: listOf(said.languages) }),
+    };
   }, Eligibility),
   minSalary: z.preprocess(plainNumber, z.number().refine((n) => n === 0 || n >= 1000, "this is a year's pay, so $18 an hour is about 37000").nullable().optional()),
 }).refine((g) => g.remoteOk || !g.remoteOnly, "remoteOnly is true and remoteOk is false, so no job would fit");

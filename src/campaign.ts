@@ -3,7 +3,7 @@ import type { Alert } from "./inbox.ts";
 import { resting } from "./sendable.ts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
-import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, NO_ROOM, companyKey, employerForm, sameJob, screenOf } from "./ledger.ts";
+import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, NO_ROOM, companyKey, namesEmployer, employerForm, sameJob, screenOf } from "./ledger.ts";
 import type { TitlePicker } from "./directory.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
@@ -174,7 +174,7 @@ export function matchesExclusion(e: Pick<ExclusionRow, "kind" | "pattern">, job:
     case "job":
       return job.id === e.pattern || job.id.startsWith(e.pattern);
     case "company":
-      return companyKey(job.company) === companyKey(e.pattern);
+      return namesEmployer(e.pattern, job.company);
     case "title":
       return phrase(e.pattern).test(normalize(job.title));
     case "keyword":

@@ -9,7 +9,7 @@ import type { Job, Pool } from "../schema.ts";
 import { coverRequested } from "../posting.ts";
 import { STATES, fullState, statesIn } from "../places.ts";
 import { escapeRegex, normalize } from "../util.ts";
-import type { FormField } from "./extract.ts";
+import { type FormField, SIGNS } from "./extract.ts";
 import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutThisJob, sentStatement } from "./judge.ts";
 
 /** bank: something you said settles it. identity: your contact details, jobs and schools. llm: written or read from your background. saved: your answer to this one form. */
@@ -423,7 +423,6 @@ export const malformed = (f: FormField, value: string | string[]) => {
   return (f.kind === "tel" || asks === PHONE) && String(value).replace(/\D/g, "").length < 7;
 };
 
-const SIGNS = /\b(sign\w*|certif\w*|acknowledg\w*|consent|agree\w*|applicant|candidate|your)\b/i;
 /** Whether a value is the applicant's own name, email or phone. */
 const isTheirs = (p: Pool, value: string) => {
   const { first, last } = nameParts(p.contact);

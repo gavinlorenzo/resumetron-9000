@@ -729,6 +729,16 @@ test("contact boxes are the applicant's only when nothing above them is about so
   // Someone else may even come first, before the applicant's own block.
   await page.setContent(`<form><p>Employee who told you about this job</p>${boxes("Name", "Phone")}<h3>Your details</h3>${boxes("Name", "Phone", "City")}</form>`);
   assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Under \"Employee who told you about this job\": Name", "Under \"Employee who told you about this job\": Phone", "Name", "Phone", "City"]);
+  await page.setContent(`<form><h3>Professional contact</h3>${boxes("Name", "Phone", "Email")}<h3>Applicant</h3>${boxes("Name", "Phone", "Email")}</form>`);
+  assert.deepEqual((await extractFields(page)).map((f) => [f.label, Boolean(f.unclear)]), [...["Name", "Phone", "Email"].map((l) => [`Under "Professional contact": ${l}`, true]), ["Name", false], ["Phone", false], ["Email", false]]);
+  // On an employer's own site, any line above a box may say it is about somewhere else.
+  await page.setContent(`<form>${boxes("Name", "Email")}<b>Last place you worked</b>${boxes("Phone", "City")}</form>`);
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Name", "Email", 'Under "Last place you worked": Phone', 'Under "Last place you worked": City']);
+  await page.setContent(`<form>${boxes("First name", "Last name", "Phone")}<p>I certify that this is true</p>${boxes("Full name")}</form>`);
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), ["First name", "Last name", "Phone", "Full name"], "signing is the applicant's to do");
+  // Boxes with nothing but placeholder text are told apart by it.
+  await page.setContent(`<form><div><input placeholder="Full name"><input placeholder="Email"><input placeholder="Mother or father (if under 18)"></div><button>Submit</button></form>`);
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Full name", "Email", "Mother or father (if under 18)"]);
   // The applicant's own boxes stay theirs, wherever they stand.
   assert.deepEqual(await labels(boxes("Mobile phone", "Address", "City", "Zip code", "Current company", "LinkedIn", "Website")), ["Mobile phone", "Address", "City", "Zip code", "Current company", "LinkedIn", "Website"]);
   assert.deepEqual(await labels(`<h3>Education</h3>${boxes("School", "Degree")}<h3>Address</h3>${boxes("Street address", "City", "State")}`), ["School", "Degree", "Education: Address: Street address", "Education: Address: City", "Education: Address: State"]);

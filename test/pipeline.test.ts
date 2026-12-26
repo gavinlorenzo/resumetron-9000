@@ -333,7 +333,7 @@ test("an employer blocked after its job was matched or prepared gets nothing", a
   await run(ctx);
   const waiting = [...ledger.byStatus("ready"), ...ledger.byStatus("matched")];
   assert.ok(waiting.length > 0);
-  ctx.goal.blockedCompanies = waiting.map((r) => `${r.company}, Inc.`);
+  ctx.goal.blockedCompanies = waiting.map((r) => `${r.company} Holdings, Inc.`);
   ctx.sources!.sweep = async () => [];
   await run(ctx);
   for (const r of waiting) assert.deepEqual([ledger.get(r.id)!.status, ledger.get(r.id)!.reason], ["rejected", "blocked company"]);

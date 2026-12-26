@@ -101,3 +101,16 @@ test("a posting in several cities counts when one of them is wanted", () => {
   assert.ok(tooVague("60601"));
   for (const wanted of ["chicago il", "Chicago Illinois", "Chicago and suburbs"]) assert.equal(placeProblem({ location: "Chicago, IL", title: "Clerk", remote: false }, { locations: [wanted], remoteOk: true, remoteOnly: false }, { country: "United States", state: "IL" }), null, wanted);
 });
+
+test("an employer to avoid is avoided under a longer or shorter name", async () => {
+  const { namesEmployer } = await import("../src/ledger.ts");
+  for (const [said, posted] of [["Acme", "Acme Foods, Inc."], ["Walmart", "Walmart Stores, Inc."], ["Solaris Health", "Solaris Health Holdings"], ["JP Morgan", "JPMorgan Chase & Co."], ["Acme Foods Group", "Acme"]]) assert.ok(namesEmployer(said, posted), `${said} / ${posted}`);
+  for (const [said, posted] of [["Target", "Targeted Solutions"], ["Acme", "Beta Acme"], ["Acme Foods", "Acme Paper"], ["", "Acme"]]) assert.ok(!namesEmployer(said, posted), `${said} / ${posted}`);
+});
+
+test("goal.yaml understands the ways people write a setting", async () => {
+  const { GoalFile } = await import("../src/schema.ts");
+  const g = GoalFile.parse({ breadth: "Broad", locations: "Springfield, IL", minSalary: "$45,000", remoteOk: "yes", eligibility: { yearsExperience: "1", degree: "Bachelor of Arts", languages: "Spanish", usCitizen: "yes" } });
+  assert.deepEqual([g.breadth, g.locations, g.minSalary, g.remoteOk], ["broad", ["Springfield, IL"], 45000, true]);
+  assert.deepEqual([g.eligibility.yearsExperience, g.eligibility.degree, g.eligibility.languages, g.eligibility.usCitizen], [1, "bachelor", ["Spanish"], true]);
+});

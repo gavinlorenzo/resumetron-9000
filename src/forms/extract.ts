@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import { hiringSystem } from "../lookup.ts";
 import { asksForContact } from "./resolve.ts";
 
 export type FieldKind =
@@ -68,7 +69,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     const nearbyText = (el: Element): string => {
       const name = (el as HTMLInputElement).name;
       for (let p = el.parentElement, d = 0; p && d < 6; p = p.parentElement, d++) {
-        if ([...p.querySelectorAll<HTMLInputElement>("input:not([type=hidden]),select,textarea")].some((x) => x !== el && x.name !== name)) return "";
+        if ([...p.querySelectorAll<HTMLInputElement>("input:not([type=hidden]),select,textarea")].some((x) => x !== el && (!name || x.name !== name))) return "";
         const t = textOf(p);
         if (t) return t.slice(0, 300);
       }
@@ -123,6 +124,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const t = textOf(l);
         if (t) return t;
       }
+      if (/^(your |full |first |last |family |given )?(name|e-?mail|phone|city|state|zip)\b/i.test(input.placeholder ?? "")) return input.placeholder;
       // A heading just above the field (Breezy: <div class="section-header"><h3>Cover Letter</h3></div><textarea>).
       const prev = el.previousElementSibling;
       if (prev && !prev.querySelector("input,select,textarea")) {
@@ -181,7 +183,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     const PERSON = /\b(contact at|references?|referees?|referred|referral|referrer|emergency|next of kin|supervisor|manager'?s?|spouse|partner|parent|guardian|dependents?|relatives?|relationship)\b/i;
     const PAST = /^(your |list (your )?)?((employment|work|job|career|educational?|academic) (history|background|record|experience)|(previous|past|prior|former|current|recent|most recent|last) (employ\w*|jobs?|positions?|schools?)|(employer|employment|job|position|school) #?\d+|education$|education #?\d)/i;
     const HIGH_SCHOOL = /\b(high|secondary) (school|education)\b/i;
-    const MINE = /^(your|personal|applicant|candidate|basic) (contact )?(info\w*|details?|data)\b|^(tell us )?about you(rself)?$|^your (profile|address|name)$|^(submit your|job) application$|^apply\b/i;
+    const MINE = /^(your|personal|applicant|candidate|basic) (contact )?(info\w*|details?|data)\b|^(the )?(applicant|candidate)$|^(tell us )?about you(rself)?$|^your (profile|address|name)$|^(submit your|job) application$|^apply\b/i;
     /** Names a detail and not whose it is. */
     const DETAIL_TITLE = /^((legal|preferred|home|mailing|current|permanent|contact) )?(name|address|phone( number)?|e-?mail( address)?|location|contact|info\w*|details?|links|profile|resume)( (info\w*|details?))?$/i;
     const ORG = /^((name of )?(the )?(company|employer|firm|business|organi[sz]ation|school|college|university|institution)( name| attended)?( #?\d+)?|employer'?s name|(previous|past|prior|former|last|most recent) (employer|company|workplace|job|position|school)|(job|position) title|(position|title) held|reason for leaving|degree( earned)?)$/i;
@@ -386,9 +388,13 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       f.options = [];
     }
   }
-  return nameBlocks(fields);
+  return nameBlocks(fields, hiringSystem(page.url()) === "employer site");
 }
 
+/** A line above the boxes that is about the form, and not about a person. */
+const SAYS_NOTHING = /\b(required|optional|mandatory|marked|fields?|form|fill|complete|apply|applying|application|upload|attach\w*|resume|cv|step \d|submit|start|welcome|join|privacy|format|e\.?g|example)\b|\*/i;
+/** A name asked for again to sign with is the applicant's. */
+export const SIGNS = /\b(sign(ed|ing|ature)?|certif\w*|acknowledg\w*|consent|agree\w*)\b|\b(applicant|candidate)(['’]s)?\b|\byour (name|details|information|contact)\b/i;
 /** A second name or phone on a page is rarely the applicant's again, unless its label says so. */
 const THEIRS_AGAIN = /\b(confirm|verify|re-?enter|repeat|legal|preferred|alternate|secondary)\b/i;
 
@@ -398,7 +404,7 @@ const THEIRS_AGAIN = /\b(confirm|verify|re-?enter|repeat|legal|preferred|alterna
  * whatever words introduce them. Then only a block that names the applicant is taken to be theirs,
  * and the model or the person says whose the others are.
  */
-function nameBlocks(fields: (FormField & { block?: string; whole?: boolean; above?: string; mine?: number })[]): FormField[] {
+function nameBlocks(fields: (FormField & { block?: string; whole?: boolean; above?: string; mine?: number })[], ownSite: boolean): FormField[] {
   const asked = new Set<string>();
   const set = { intro: "", again: false, mine: 0 };
   let another = false;
@@ -407,7 +413,7 @@ function nameBlocks(fields: (FormField & { block?: string; whole?: boolean; abov
     const contact = f.history ? undefined : asksForContact(f.label);
     const kind = contact?.kind ?? "";
     const mayRepeat = Boolean(contact?.plain && !THEIRS_AGAIN.test(f.label));
-    if (above) set.intro = above;
+    if (above && !SAYS_NOTHING.test(above) && !asksForContact(above)?.plain) set.intro = above;
     // A new title that names the applicant starts their own set, even after someone else's.
     if (mine && mine !== set.mine) {
       set.again = false;
@@ -417,7 +423,10 @@ function nameBlocks(fields: (FormField & { block?: string; whole?: boolean; abov
     set.mine = mine;
     if (mayRepeat && !block && ["text", "email", "tel", "select", "combobox", "textarea"].includes(f.kind)) {
       // "Phone" right after "Mobile phone" is still about them.
-      if (asked.has(kind) && !(kind === last && /phone|email/.test(kind))) set.again = another = true;
+      if (asked.has(kind) && !(kind === last && /phone|email/.test(kind))) {
+        set.again = true;
+        another ||= !SIGNS.test(set.intro);
+      }
       if (kind === "name") for (const n of ["first name", "last name", "name"]) asked.add(n);
       else if (/ name$/.test(kind)) asked.add(kind).add("name");
       else asked.add(kind);
@@ -428,9 +437,11 @@ function nameBlocks(fields: (FormField & { block?: string; whole?: boolean; abov
   return read.map(({ f, block, whole, contact, own, mayRepeat, again, intro }) => {
     if (block) return contact || whole ? { ...f, label: `${block}: ${f.label}`, ...(contact && { history: true, unclear: true }) } : f;
     if (own || !mayRepeat) return f;
+    if (again && SIGNS.test(intro) && contact?.kind === "name") return f;
     if (again) return { ...f, label: `${intro ? `Asked again, under "${intro}"` : "Asked again"}: ${f.label}`, history: true, unclear: true };
-    // Somebody else is on this form, and these come first without saying whose they are.
-    return another && intro ? { ...f, label: `Under "${intro}": ${f.label}`, history: true } : f;
+    // Somebody else may be on this form, and these come under a line that doesn't say whose they are. An employer's own site can
+    // introduce them in any words. The forms of the known hiring systems don't.
+    return intro && (another || ownSite) ? { ...f, label: `Under "${intro}": ${f.label}`, history: true, ...(another && { unclear: true }) } : f;
   });
 }
 

@@ -49,7 +49,7 @@ function onlyStates(text: string): boolean {
 
 /** Ways people write a place that job postings don't: "Greater Springfield, IL", "within 30 miles of Peoria", "NYC". */
 function plainPlace(l: string): string {
-  const t = l.trim().replace(/\s+\d{5}(-\d{4})?$/, "").replace(/^(the )?(greater|metro|downtown|suburban|near|around|anywhere in|all of|state of|within .{1,20} of|commutable to|(north|south|east|west|central)(ern)?(?= (illinois|georgia|texas|ohio|florida|california|new york|pennsylvania|michigan|indiana|iowa)\b))\s+/i, "")
+  const t = l.trim().replace(/\s*\([^)]*\)$/, "").replace(/\s+\d{5}(-\d{4})?$/, "").replace(/^(the )?(greater|metro|downtown|suburban|near|around|anywhere in|all of|state of|within .{1,20} of|commutable to|(north|south|east|west|central)(ern)?(?= (illinois|georgia|texas|ohio|florida|california|new york|pennsylvania|michigan|indiana|iowa)\b))\s+/i, "")
     .replace(/\s+(metro(politan)?( area)?|area|region|(and )?(the )?suburbs)(?=,|$)/i, "").replace(/^(nyc|new york city)(,.*)?$/i, "New York, NY").replace(/\bsaint\b/gi, "St");
   const named = Object.values(STATES).find((s) => new RegExp(`^[^,]+\\s${s}$`, "i").test(t));
   if (named && !/^new york city$/i.test(t)) return `${t.slice(0, -named.length).trim()}, ${named}`;
