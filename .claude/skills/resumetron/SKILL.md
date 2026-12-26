@@ -107,6 +107,8 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - What is your LinkedIn address? It's fine if you don't have one.
 - When did you start and finish your last school? If you are still a student, when do you graduate, and what year are you in? For summer jobs, where will you be and between which dates?
 
+If they want remote work, offer to connect Himalayas while the run works. It is a remote job board that gives employers' application links only to people who are signed in, and many of the best remote matches come from it. They create a free account at himalayas.app. Then run `resumetron himalayas` in the background and give them the link it prints, so they can sign in and approve.
+
 Add what they say to `answers.yaml`. When they have seen a finished application and like it, send the second message. Say that these answers let you apply without stopping to ask:
 
 - Have you applied to any employers yourself in the past year? Are there any you'd love to work for, or that I should avoid, such as your current one?
@@ -115,9 +117,9 @@ Add what they say to `answers.yaml`. When they have seen a finished application 
 - Which everyday software have you used that isn't on your resume, such as Word, Excel, Outlook or Google Docs? Do you hold any certificates or licenses, such as CPR or food handling?
 - When a form asks about other software, certificates or experience your resume doesn't mention, should I answer No, or stop and ask you each time? Answering No keeps applications moving; asking gives you the chance to say Yes.
 - Is any job missing from your resume, even a short or old one? Forms ask "Have you ever worked for us?", and I'll answer from your list.
-- Do you have relatives or friends at any employer we might apply to?
+- Do you have relatives or friends at any employer we might apply to? Has an employer ever let you go for misconduct?
 - Have you signed a non-compete with any employer?
-- (Only when they want remote work:) Have you worked or studied from home before? Do you have a quiet room for it, and which internet provider do you use?
+- (Only when they want remote work:) Have you worked or studied from home before? Do you have your own computer and a quiet room for it? Which internet provider do you use, and how fast is it (fast.com shows this)?
 
 Add these to `answers.yaml` too. When the run finishes, `resumetron queue` uses the new answers. If the best match stopped on a question they have since answered, `resumetron repack <id>` fills in its form in about a minute without sending it.
 
@@ -130,8 +132,6 @@ Then offer Workday if the run said how many openings are there, and give that nu
 Forms often ask "tell us about a time". When one does, ask for two or three short true stories: a problem they solved, a difficult customer or coworker, something they made better. Add them to `facts:` in `pool.yaml` in the person's own words.
 
 **6. Turn it on.** Recommend automatic sending and a schedule once they like what they see. Applications already waiting for their approval go out too, so first go through those with them and run `resumetron skip <id>` on any they don't want. Then set `submit: auto` in `config.yaml` and run `resumetron schedule install --every 6`. On a Mac or Linux it then checks that a scheduled run can find everything, and says what to fix. If they'd rather approve each one, leave `submit: review` and go through the queue together.
-
-When they want remote work, also offer to connect Himalayas, a remote job board that gives employers' application links only to people who are signed in. They create a free account at himalayas.app. Then run `resumetron himalayas` in the background and give them the link it prints, so they can sign in and approve.
 
 Offer email at this point, because it adds the most: the tool then emails applications and hiring managers, follows up, and reads replies. A separate Gmail address for the job search is a good idea; Outlook and Hotmail addresses don't work. They create an app password (Google Account → Security → App passwords) and set it as `RESUMETRON_EMAIL_PASSWORD`. You add the `email:` section to `config.yaml` and run `resumetron email test`. If their account can't make app passwords, the README explains Google sign-in. Suggest setting up LinkedIn job alerts that go to the same address: the tool finds those jobs on the employers' own sites.
 
