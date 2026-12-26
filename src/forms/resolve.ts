@@ -10,7 +10,7 @@ import { coverRequested } from "../posting.ts";
 import { STATES, fullState, statesIn } from "../places.ts";
 import { escapeRegex, normalize } from "../util.ts";
 import type { FormField } from "./extract.ts";
-import { type Applicant, judge, mentions, aboutThisJob, sentStatement } from "./judge.ts";
+import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutThisJob, sentStatement } from "./judge.ts";
 
 /** bank: something you said settles it. identity: your contact details, jobs and schools. llm: written or read from your background. saved: your answer to this one form. */
 export type AnswerSource = "file" | "bank" | "identity" | "cover" | "llm" | "saved";
@@ -417,7 +417,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   for (const f of fields) {
     const first = byCode(f, { ...inp, datesDegree }, education);
     if (first) out.set(f, first);
-    else if (inp.known?.some((k) => sameField(k, f) && k.status === "draft")) toWrite.push(f);
+    else if (inp.known?.some((k) => sameField(k, f) && k.status === "draft") && !NEVER_DRAFTED.test(f.label)) toWrite.push(f);
     // Optional questions with a list of answers may be what a recruiter filters on, so they're judged too.
     // Personal ones, and ones to write, are left blank unless you've said something about them. Your goal says whether you may work here.
     else if (f.required || tickedForYou(f) || (f.options.length > 0 && (!SENSITIVE.test(f.label) || WORK_STATUS.test(f.label))) || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);

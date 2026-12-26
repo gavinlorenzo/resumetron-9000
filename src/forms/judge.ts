@@ -158,6 +158,10 @@ const SHAPE = `{"questions": [{"id": "Q1", "verdict": "answer|write|ask", "answe
 
 const asList = (a: string | string[]) => (Array.isArray(a) ? a : [a]);
 
+/** Facts about the person's record, status or health: never drafted for them, whatever the model makes of the question. */
+export const NEVER_DRAFTED =
+  /\b(convict\w*|felon\w*|misdemeanou?rs?|arrest(ed|s)?|criminal (history|record|offen[sc]es?|charges?|background)|plead(ed)?|probation|parole|sponsor(ship|ed)?|visa|citizenship|right to work|(work|employment) authori[sz]ation|authori[sz]ed to work|security clearance|drug (test|screen|use)\w*|bankrupt\w*|terminated|fired|dismissed|asked to resign|social security|date of birth|your (gender|race|ethnicity|religion|age|disability|veteran status)|do you have a disability|reasonable accommodations?)\b/i;
+
 /**
  * Decides each question in one call. `personal` marks questions that only the applicant's own
  * statements may settle, never something read out of their resume.
@@ -188,7 +192,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
   return fields.map((f, i): Verdict => {
     const r = res.questions.find((q) => q.id === `Q${i + 1}`);
     const isText = f.kind === "text" || f.kind === "textarea";
-    if (r?.verdict === "write" && isText) return { verdict: "write" };
+    if (r?.verdict === "write" && isText && !NEVER_DRAFTED.test(f.label)) return { verdict: "write" };
     const values = r?.answer == null ? [] : asList(r.answer).filter((v) => v.trim());
     if (r?.verdict !== "answer" || !values.length) return { verdict: "ask", reason: "nothing you've said settles this one" };
     // The basis is looked up, not trusted.

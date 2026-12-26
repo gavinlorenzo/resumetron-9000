@@ -541,6 +541,12 @@ test("a date box that has its slashes in place already still gets its date", asy
   await page.close();
 });
 
+test("a question about a person's record or status is never drafted for them", async () => {
+  const ask = async (label: string) => (await resolveFields([{ rtId: "a", kind: "textarea", label, required: true, options: [] }], formInputs(examplePool())))[0].status;
+  for (const q of ["Have you ever been convicted of a felony? Please explain", "Explain your work authorization", "Have you ever been terminated from a job? If so, why?"]) assert.equal(await ask(q), "needs_human", q);
+  assert.notEqual(await ask("Tell us about a project you are proud of"), "needs_human");
+});
+
 test("a major given on its own line answers a box that asks for it", async () => {
   const [major] = await resolveFields([{ rtId: "a", kind: "text", label: "Major", required: true, options: [] }], formInputs(examplePool()));
   assert.equal(major.status === "fill" && major.value, "Public Policy");

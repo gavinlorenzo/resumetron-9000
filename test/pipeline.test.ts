@@ -239,7 +239,7 @@ test("with today's applications used up, waiting forms are read so their questio
   assert.match(unanswered.reason!, /authorized to work/);
   const answered = await full();
   assert.equal(answered.status, "matched");
-  assert.equal(screenOf(answered).formRead, true);
+  assert.equal(screenOf(answered).formRead, "all");
 });
 
 test("a trial run ends with a resume to look at, even when every form has a question only you can answer", async () => {
@@ -363,6 +363,11 @@ test("after a promising application: a note to a published address, a summary to
   assert.equal(sent.length, 2, "someone written to today isn't followed up with today, however old the application is");
   const weekAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
   ledger.db.prepare("UPDATE outreach SET sent_at = ?").run(weekAgo);
+  const { fetchHeaders } = ctx.mailbox;
+  ctx.mailbox.fetchHeaders = async () => { throw new Error("the mail server didn't answer"); };
+  await run(ctx);
+  assert.equal(sent.length, 2, "no follow-up while the inbox can't be read: they may have answered");
+  ctx.mailbox.fetchHeaders = fetchHeaders;
   await run(ctx);
   assert.equal(sent.length, 3);
   assert.equal(sent[2].to, "ada@civic.example.org");

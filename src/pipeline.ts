@@ -5,8 +5,9 @@ import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
-import { canSend, resting, wantsPerson } from "./sendable.ts";
+import { canSend, formsRead, resting, wantsPerson } from "./sendable.ts";
 import { fullState } from "./places.ts";
+import { isPaylocityUrl } from "./forms/paylocity.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { checkGates } from "./gates.ts";
 import { ASKED_FOR, companyKey, type JobRow, type Ledger, screenOf } from "./ledger.ts";
@@ -88,7 +89,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const runNo = Number(ledger.meta("runs") ?? 0) + 1;
   ledger.setMeta("runs", String(runNo));
 
-  await readMail(ctx, camp, r.dryRun);
+  const mailRead = await readMail(ctx, camp, r.dryRun);
   try {
     const memo = await maybeReview({ cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, root: ctx.ws.root, log });
     if (memo) log(`Strategy memo: ${memo}`);
@@ -109,12 +110,11 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     ledger.setMeta("lastFailure", `${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC: the model provider isn't answering (${e.message.slice(0, 300)})`);
     return tally;
   }
-  if (r.sending && ctx.mailbox) await writeToPeople(ctx, r);
+  if (r.sending && ctx.mailbox) await writeToPeople(ctx, r, mailRead);
   ledger.setMeta("lastFailure", "");
   const paused = ledger.screened(minFit).filter((row) => resting(ledger, ledger.job(row).applyUrl)).length;
   const line = r.sendable();
-  const read = line.filter((row) => screenOf(row).formRead).length;
-  log(`${line.length} more job(s) in line for the next runs, ${read} of them with every question on the form answered.${paused ? ` ${paused} on Workday wait until it lets us back in.` : ""}`);
+  log(`${line.length} more job(s) in line for the next runs${formsRead(line)}.${paused ? ` ${paused} on Workday wait until it lets us back in.` : ""}`);
   // Said while the search is new: these are choices made once.
   const left = runNo <= 3 ? await camp.sources.leftOut?.().catch(() => undefined) : undefined;
   if (left?.onWorkday) log(`${left.onWorkday.toLocaleString("en-US")} more openings for you are on Workday, which needs an account at each employer. To include them, see Workday in the README.`);
@@ -123,18 +123,20 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   return tally;
 }
 
-/** Reads employers' replies, so the strategy works from real results. */
-async function readMail(ctx: Ctx, camp: CampaignCtx, dryRun: boolean): Promise<void> {
+/** Reads employers' replies, so the strategy works from real results. Returns whether the inbox was read. */
+async function readMail(ctx: Ctx, camp: CampaignCtx, dryRun: boolean): Promise<boolean> {
   const { cfg, ledger, log } = ctx;
-  if (!ctx.mailbox || dryRun) return; // news of an interview is emailed on
+  if (!ctx.mailbox || dryRun) return false; // news of an interview is emailed on
   try {
     const inbox = await syncInbox(ctx.mailbox, ledger, { llm: ctx.llm, limit: cfg.email?.maxPerSync ?? 200, log, self: cfg.email?.address });
     if (inbox.alerts.length) log(`LinkedIn alerts: ${inbox.alerts.length} job(s) named, ${await addAlerts(camp, inbox.alerts)} new one(s) found on the employer's own board.`);
     if (inbox.outcomes.length) log(`Inbox: ${inbox.outcomes.join("; ")}`);
     for (const o of inbox.outcomes) ledger.note("outcome", o);
     await passOn(ctx, inbox.replies);
+    return true;
   } catch (e) {
     log(`  inbox check skipped: ${errorMessage(e)}`);
+    return false;
   }
 }
 
@@ -440,7 +442,7 @@ async function readAhead(ctx: Ctx, { mode, sendable, bump }: Run): Promise<void>
     try {
       const blocked = await checkForm(ctx, job, dir, mode);
       if (!blocked) {
-        ledger.setScreen(row.id, { ...screenOf(row), formRead: true });
+        ledger.setScreen(row.id, { ...screenOf(row), formRead: isPaylocityUrl(job.applyUrl) ? "first step" : "all" });
         continue;
       }
       ledger.setStatus(row.id, blocked.status, { reason: blocked.detail, stop: blocked.stop, packet_dir: dir });
@@ -455,7 +457,7 @@ async function readAhead(ctx: Ctx, { mode, sendable, bump }: Run): Promise<void>
 }
 
 /** Around each application: people to write to, follow-ups that are due, and a summary for you. */
-async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClosed }: Run): Promise<void> {
+async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClosed }: Run, mailRead: boolean): Promise<void> {
   const { cfg, ledger } = ctx;
   const lookup = cfg.sources.lookup;
   const researcher = ctx.researcher ?? (lookup?.type === "command" ? webResearcher(lookup, ctx.meter) : undefined);
@@ -483,7 +485,8 @@ async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClos
     },
     formless,
   );
-  const followups = await followUp(ctx);
+  // An employer may have answered in mail that couldn't be read, so a follow-up waits until it can.
+  const followups = mailRead ? await followUp(ctx) : 0;
   if (sent.applied) tally.submitted = (tally.submitted ?? 0) + sent.applied;
   if (sent.notes) tally.emails = sent.notes;
   if (followups) tally.followups = followups;

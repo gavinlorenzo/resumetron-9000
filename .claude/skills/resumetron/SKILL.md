@@ -105,7 +105,7 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - Most forms make you accept a privacy notice, certify that your answers are true, and agree to texts about the application. Should I accept those for you, or show you each one?
 - Should I decline the demographic questions (gender, race, sexual orientation, veteran status, disability)?
 - What is your LinkedIn address? It's fine if you don't have one.
-- If you are a student: when did you start, when do you graduate, and what year are you in? For summer jobs, where will you be and between which dates?
+- When did you start and finish your last school? If you are still a student, when do you graduate, and what year are you in? For summer jobs, where will you be and between which dates?
 
 Add what they say to `answers.yaml`. When they have seen a finished application and like it, send the second message. Say that these answers let you apply without stopping to ask:
 

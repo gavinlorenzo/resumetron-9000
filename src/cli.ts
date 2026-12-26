@@ -15,7 +15,7 @@ import { buildReport, formatRates } from "./report.ts";
 import { SOURCES } from "./benchmarks.ts";
 import { syncInbox } from "./inbox.ts";
 import { liveMailbox } from "./mailbox.ts";
-import { matchesWaiting } from "./sendable.ts";
+import { formsRead, matchesWaiting } from "./sendable.ts";
 import { passOn, sendFollowup, threadsOf } from "./outreach.ts";
 import { type Packet, packetIn } from "./packets.ts";
 import { printApplication, printQueue, queueData } from "./views.ts";
@@ -924,7 +924,7 @@ program
       log(`Quota today: ${ledger.usedToday()}/${cfg.quota.maxPerDay} applications prepared or sent`);
       if (existsSync(w.goal)) {
         const { queued } = matchesWaiting(ledger, cfg, loadGoal(w).breadth);
-        log(`In line for the next runs: ${queued.length} (${queued.filter((r) => screenOf(r).formRead).length} with every question on the form answered)`);
+        log(`In line for the next runs: ${queued.length}${formsRead(queued)}`);
       }
       const paused = ledger.meta("workdayPausedUntil") ?? "";
       if (paused > new Date().toISOString()) log(`Workday asked for a human check, so its jobs wait until ${new Date(paused).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}. To send them now, pass the check yourself: resumetron finish`);
