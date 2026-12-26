@@ -126,8 +126,10 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
     // A posting that names no state ("Columbus Metropolitan Area") is taken to be in the seeker's own.
     const here = states.length || !us || !home.state ? states : [fullState(home.state)!];
     if (wanted.length && (named.length || states.length) && !here.includes(wanted[0])) return false;
-    const city = normalize(l.replace(/,.*$/, ""));
-    return wholeState(l) ? states.includes(named[0]) : ` ${text} `.includes(` ${city} `);
+    // "Raleigh-Durham" is two cities, and Winston-Salem is one.
+    const city = l.replace(/,.*$/, "");
+    const cities = [city, ...city.split(/\s*[-–]\s*/).filter((c) => c.length > 3)].map(normalize);
+    return wholeState(l) ? states.includes(named[0]) : cities.some((c) => ` ${text} `.includes(` ${c} `));
   });
   return near ? null : `location "${loc}" not in your list`;
 }

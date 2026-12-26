@@ -353,7 +353,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
   if (toShow) return toShow;
   const letterLeft = packet.coverPath && coverRequested(job) && !all.some((r) => isCoverField(r.field) && r.status === "fill");
   const letter = letterLeft ? `; the posting asks for a cover letter and this form has no place for one, so it goes separately: ${packet.coverPath}` : "";
-  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && (r.source === "llm" || (r.field.kind === "textarea" && isCoverField(r.field)))).length} model-written answer(s) to review${packet.coverPath && coverRequested(job) ? ", and a cover letter" : ""}${letter}` };
+  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && (r.source === "llm" || (r.field.kind === "textarea" && isCoverField(r.field)))).length} model-written answer(s) to review${packet.coverPath && (coverRequested(job) || all.some((r) => r.status === "fill" && r.field.kind === "file" && isCoverField(r.field))) ? ", and a cover letter" : ""}${letter}` };
 
   ctx.ledger.sending(job.id, packet.dir);
   const pressed = new Date();

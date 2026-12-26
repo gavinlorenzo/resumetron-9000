@@ -125,3 +125,11 @@ test("goal.yaml understands the ways people write a setting", async () => {
   assert.equal(GoalFile.parse({ eligibility: { degree: "Bachelor's, expected 2027" } }).eligibility.degree, "none");
   assert.deepEqual(GoalFile.parse({ locations: "Springfield, Illinois" }).locations, ["Springfield, Illinois"]);
 });
+
+test("two cities written with a hyphen are both searched", async () => {
+  const at = (location: string, wanted: string, state: string) => placeProblem({ title: "Clerk", location, remote: false }, { locations: [wanted], remoteOk: false, remoteOnly: false }, { country: "United States", state });
+  for (const city of ["Raleigh, NC", "Durham, NC"]) assert.equal(at(city, "Raleigh-Durham, NC", "NC"), null);
+  assert.equal(at("Minneapolis, MN", "Minneapolis-St. Paul, MN", "MN"), null);
+  assert.equal(at("Winston-Salem, NC", "Winston-Salem, NC", "NC"), null);
+  assert.ok(at("Charlotte, NC", "Raleigh-Durham, NC", "NC"));
+});

@@ -9,7 +9,7 @@ import type { Job, Pool } from "../schema.ts";
 import { coverRequested } from "../posting.ts";
 import { STATES, fullState, statesIn } from "../places.ts";
 import { escapeRegex, normalize } from "../util.ts";
-import { type FormField, SIGNS, UNREAD } from "./extract.ts";
+import { type FormField, UNREAD, theySign } from "./extract.ts";
 import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutThisJob, sentStatement } from "./judge.ts";
 
 /** bank: something you said settles it. identity: your contact details, jobs and schools. llm: written or read from your background. saved: your answer to this one form. */
@@ -522,8 +522,10 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     if (v.verdict === "write" && f.required) toWrite.push(f);
     else if (v.verdict === "answer" && !f.required && !f.options.length && /^(none|n\/?a)$/i.test(String(v.value))) out.set(f, { field: f, status: "skip", reason: "you have none" });
     else if (v.verdict === "answer" && f.history && f.required && /^(none|n\/?a)\.?$/i.test(String(v.value)) && /^(street|city|location|zip|state|country)$/.test(asksForContact(f.label.replace(/^.+: /, ""))?.kind ?? "")) out.set(f, missing(f, "it isn't clear whose address this is"));
+    // "None" for the email of somebody the form insists on hearing about says they don't exist.
+    else if (v.verdict === "answer" && f.unclear && f.required && /^(none|n\/?a)\.?$/i.test(String(v.value))) out.set(f, missing(f, "this may be asking about someone else"));
     // The model is told whose box it may be, and is not trusted with the three that would name them as someone else.
-    else if (v.verdict === "answer" && f.unclear && !SIGNS.test(f.label) && isTheirs(pool, String(v.value))) out.set(f, missing(f, "this may be asking about someone else"));
+    else if (v.verdict === "answer" && f.unclear && !theySign(f.label) && isTheirs(pool, String(v.value))) out.set(f, missing(f, "this may be asking about someone else"));
     else if (v.verdict === "answer") out.set(f, { ...settle(f, v.value, v.from, v.because), ...(v.rulesOut ? { rulesOut: true } : {}) });
     else if (!f.required && tickedForYou(f)) out.set(f, { field: f, status: "fill", value: f.kind === "checkbox" ? "false" : [], source: "llm", because: "the form had ticked this for you, and nothing you've said agrees to it" });
     else if (declines(f)) out.set(f, { ...settle(f, declines(f)!, "llm", "you haven't said, so it declines to answer") });

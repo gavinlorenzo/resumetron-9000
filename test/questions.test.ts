@@ -516,6 +516,20 @@ test("a question in plain text is read, and one that can't be read is never answ
   await page.close();
 });
 
+test("a name under a heading about somebody else is never the applicant's", async () => {
+  const page = await browser.newPage();
+  const own = '<label>Name <input name="n" required></label><label>Email <input type="email" required></label>';
+  const under = async (heading: string) => {
+    await page.setContent(`<form>${own}<h3>${heading}</h3><label>Name <input name="w" required></label><label>Email <input type="email" name="we" required></label></form>`);
+    return resolveFields((await extractFields(page)).slice(2), formInputs(examplePool()));
+  };
+  for (const heading of ["Witness signature", "Notary acknowledgment", "Person who recommended the candidate", "If completed by someone other than the applicant"]) {
+    for (const r of await under(heading)) assert.notEqual(r.status, "fill", `${heading}: ${r.field.label}`);
+  }
+  assert.equal((await under("Applicant signature"))[0].status, "fill");
+  await page.close();
+});
+
 test("an answer reaches the form whole or not at all", async () => {
   const { matchOption, settle } = await import("../src/forms/resolve.ts");
   const years = ["Less than 1 year", "1-2 years", "3-5 years", "5+ years"];

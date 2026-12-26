@@ -234,7 +234,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       document.querySelector('[data-automation-id="applyFlowPage"]') ?? forms.sort((a, b) => score(b) - score(a))[0] ?? document.body;
 
     // Whose block a box is in. A bare "Phone" is the applicant's only while nothing above it is about someone or somewhere else.
-    const PERSON = /\b(contact at|references?|referees?|referred|referral|referrer|emergency|next of kin|supervisor|landlord|manager'?s?|spouse|partner|parent|guardian|dependents?|relatives?|relationship)\b/i;
+    const PERSON = /\b(contact at|references?|referees?|referred|referral|referrer|emergency|next of kin|supervisor|landlord|manager'?s?|spouse|partner|parent|guardian|dependents?|relatives?|relationship|witness(es)?|notary|preparer|interpreter|recommended (you|the|this|by)|(someone|person|anyone) other than)\b/i;
     const PAST = /^(address history|(your )?(previous|prior|past|former) (address\w*|residences?|landlords?)|residen\w+ history)|^(your |list (your )?)?((employment|work|job|career|educational?|academic) (history|background|record|experience)|(previous|past|prior|former|current|recent|most recent|last) (employ\w*|jobs?|positions?|schools?)|(employer|employment|job|position|school) #?\d+|(education|college|university)$|education #?\d)/i;
     const ASKS_APPLICANT = /\b(you|your)\b(?!.{0,30}\b(relationship|relat(ed|ive)|know))|linked ?in|github|portfolio|website|languages?|skills?|tools|software|salary|resume|cover letter/i;
     const HIGH_SCHOOL = /\b(high|secondary) (school|education)\b/i;
@@ -243,7 +243,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     const DETAIL_TITLE = /^((legal|preferred|home|mailing|current|permanent|contact) )?(name|address|phone( number)?|e-?mail( address)?|location|contact|info\w*|details?|links|profile|resume)( (info\w*|details?))?$/i;
     const ORG = /^((name of )?(your |the )?(current|present|previous|last|most recent)( or (current|previous|last|most recent))? (employer|company|organi[sz]ation)( name)?|(employer|company|organi[sz]ation|school|work)('s)? (address|name|location)|(company|employer) you (last )?work(ed)? (for|at)|(name of )?(the )?(company|employer|firm|business|organi[sz]ation|school|college|university|institution)( name| attended)?( #?\d+)?|employer'?s name|(previous|past|prior|former|last|most recent) (employer|company|workplace|job|position|school)|(job|position) title|(position|title) held|reason for leaving|degree( earned)?)$/i;
     const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)|^\s*\d+\.(?=\s*[a-z])/gi, " ").replace(/\s+/g, " ").trim();
-    const aboutOthers = (t: string) => t.length <= 80 && ((PERSON.test(t) && !/\b(position|job|role|apply|application|opening)\b/i.test(t)) || HIGH_SCHOOL.test(t));
+    const aboutOthers = (t: string) => t.length <= 80 && ((PERSON.test(t) && (/\b(witness|notary|other than|recommended)\b/i.test(t) || !/\b(position|job|role|apply|application|opening)\b/i.test(t))) || HIGH_SCHOOL.test(t));
     const isHeading = (e: Element) => e.matches("h2,h3,h4,h5,h6,[role=heading]");
     // A block's title may be a heading, a line in bold, or plain text that says whose block it is.
     const titles = [...scope.querySelectorAll("h2,h3,h4,h5,h6,[role=heading],b,strong,div,p,span")].filter((e) => {
@@ -477,7 +477,10 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
 /** A line above the boxes that is about the form, and not about a person. */
 const SAYS_NOTHING = /\b(no (results|options|file)|loading|search|select(ed)?|choose|characters?|required|optional|mandatory|marked|fields?|form|fill|complete|apply|applying|application|upload|attach\w*|resume|cv|step \d|submit|start|welcome|join|privacy|format|e\.?g|example)\b|\*/i;
 /** A name asked for again to sign with is the applicant's. */
-export const SIGNS = /\b(disabilit(y|ies)|self-?identif\w*|sign(ed|ing|ature)?|certif\w*|acknowledg\w*|consent|agree\w*)\b|\b(applicant|candidate)(['’]s)?\b|\byour (name|details|information|contact)\b/i;
+const SIGNS = /\b(disabilit(y|ies)|self-?identif\w*|sign(ed|ing|ature)?|certif\w*|acknowledg\w*|consent|agree\w*)\b|\b(applicant|candidate)(['’]s)?\b|\byour (name|details|information|contact)\b/i;
+const SOMEONE_ELSE = /\b(witness\w*|notar\w*|prepare[rd]|interpreter|translator|recommend\w*|refer(red|ral|rer|ence|ee)s?|other than|someone|on behalf|parent|guardian|supervisor|manager|physician|doctor)\b/i;
+/** Whether a heading is over a place for the applicant to sign, and nobody else. */
+export const theySign = (heading: string) => SIGNS.test(heading) && !SOMEONE_ELSE.test(heading);
 /** A second name or phone on a page is rarely the applicant's again, unless its label says so. */
 const THEIRS_AGAIN = /\b(confirm|verify|re-?enter|repeat|legal|preferred|alternate|secondary)\b/i;
 
@@ -517,7 +520,7 @@ function nameBlocks(fields: (FormField & { block?: string; from?: "person" | "or
       if (asked.has(kind) && !(kind === last && /phone|email/.test(kind))) {
         set.again = true;
         // "Location" and "City" can both be asked of the applicant. A second name can't.
-        another ||= !SIGNS.test(set.intro) && /name|email|phone|street/.test(kind);
+        another ||= !theySign(set.intro) && /name|email|phone|street/.test(kind);
       }
       if (kind === "name") for (const n of ["first name", "last name", "name"]) asked.add(n);
       else if (/ name$/.test(kind)) asked.add(kind).add("name");
@@ -526,11 +529,11 @@ function nameBlocks(fields: (FormField & { block?: string; from?: "person" | "or
     last = kind;
     return { f, block, from, whole, contact, own: Boolean(mine) && !set.again, mayRepeat, again: set.again, intro: set.intro };
   });
-  return numberRepeats(read.map(({ f, block, from, whole, contact, own, mayRepeat, again, intro }): FormField & { block?: string } => {
-    if (block && !whole && SIGNS.test(block) && contact?.kind === "name") return f; // the government's disability form is signed with a name and a date
+  return numberRepeats(read.map(({ f, block, from, whole, contact, own, mayRepeat, again, intro }): FormField & { block?: string; signs?: boolean } => {
+    if (block && !whole && theySign(block) && contact?.kind === "name") return { ...f, signs: true }; // the government's disability form is signed with a name and a date
     if (block) return contact || whole ? { ...f, label: `${block}: ${f.label}`, ...(contact && { history: true, unclear: true }) } : saysWhose(f, ownSite, from) ? { ...f, label: `${block}: ${f.label}`, history: true } : { ...f, block };
     if (own || !mayRepeat) return f;
-    if (again && SIGNS.test(intro) && contact?.kind === "name") return f;
+    if (again && theySign(intro) && contact?.kind === "name") return { ...f, signs: true };
     if (again) return { ...f, label: `${intro ? `Asked again, under "${intro}"` : "Asked again"}: ${f.label}`, history: true, unclear: true };
     // Somebody else may be on this form, and these come under a line that doesn't say whose they are. An employer's own site can
     // introduce them in any words. The forms of the known hiring systems don't.
@@ -545,13 +548,15 @@ const saysWhose = (f: FormField, ownSite: boolean, from?: "person" | "org") =>
   f.kind !== "checkbox" && f.kind !== "file" && !/[?]|\b(you|your)\b/i.test(f.label) && (ENTRY.test(f.label) || (ownSite && !from && f.label.split(" ").length <= 4 && !/desired|expected|cover letter|summary|resume|languages?|skills?|certific|linked ?in|website/i.test(f.label) && !fillsFromResume(f.label)));
 
 /** Gives boxes with the same label different ones, by block and by number, so an answer about one job or reference is never used for the next. */
-function numberRepeats(fields: (FormField & { block?: string })[]): FormField[] {
+function numberRepeats(fields: (FormField & { block?: string; signs?: boolean })[]): FormField[] {
   const key = (f: FormField) => `${f.label}|${f.kind}|${f.options.join("|")}`;
   const count = (all: FormField[]) => all.reduce((m, f) => m.set(key(f), (m.get(key(f)) ?? 0) + 1), new Map<string, number>());
   const times = count(fields);
-  const placed = fields.map(({ block, ...f }) => (block && f.kind !== "checkbox" && times.get(key({ ...f }))! > 1 ? { ...f, label: `${block}: ${f.label}`, history: true } : f));
+  const theirs = new Set<string>(); // their name again, to sign with
+  const placed = fields.map(({ block, signs, ...f }) => (signs ? (theirs.add(f.rtId), f) : block && f.kind !== "checkbox" && times.get(key({ ...f }))! > 1 ? { ...f, label: `${block}: ${f.label}`, history: true } : f));
   const met = new Map<string, number>();
   return placed.map((f) => {
+    if (theirs.has(f.rtId)) return f;
     const n = (met.get(key(f)) ?? 0) + 1;
     met.set(key(f), n);
     if (n === 1 || f.kind === "checkbox" || f.kind === "file") return f;

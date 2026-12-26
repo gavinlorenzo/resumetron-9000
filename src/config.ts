@@ -37,7 +37,7 @@ export const Config = z.object({
   /** tailored: a custom resume per job. efficiency: reuse standard resumes, near-zero tokens. */
   mode: z.enum(["tailored", "efficiency"]).default("tailored"),
   /** review: prepare everything and wait for approval. auto: submit unattended. */
-  submit: z.enum(["review", "auto"]).default("review"),
+  submit: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), z.enum(["review", "auto"]).default("review")),
   quota: z
     .object({
       maxPerDay: count.default(15),
