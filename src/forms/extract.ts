@@ -95,6 +95,24 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         if (t.length <= 80 && /\b(contact at|references?|referees?|referred by|referral|emergency|next of kin|supervisor|manager'?s?|spouse|partner|parent|guardian|dependents?|relatives?)\b/i.test(t) && !/\b(position|job|role|apply|application|opening)\b/i.test(t)) return t;
       return "";
     };
+    const PAST_HEADING = /\b((employment|work|job|career|education(al)?|academic) (history|background|record|experience)|(previous|past|prior|former|current|recent|last) (employ\w*|jobs?|positions?|schools?)|(employer|job|position|school) #?\d|work experience|education)\b/i;
+    const ORG = /^((name of )?(the )?(company|employer|business|organi[sz]ation|school|college|university|institution)( name| attended)?|employer'?s name|(job|position) title|(position|title) held|reason for leaving|degree( earned)?)$/i;
+    const APPLICANT = /^((first|last|full|legal|your)( legal)? name|e-?mail( address)?|resume(\/cv)?|cv)$/i;
+    const CONTACT = /^((street |company |employer )?address( line [12])?|(company |employer |work |business )?(phone|telephone)( number)?|city|state|province|zip|(zip|postal|zip\/postal) code|country|location|city,? state.*|website|url|e-?mail( address)?|name)$/i;
+    const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)/gi, " ").replace(/\s+/g, " ").trim();
+    const labelsIn = (p: Element) => [...p.querySelectorAll("label,legend,[class*='label']")].map((l) => bare(textOf(l)));
+    /** The block about a past job or a school that a bare "Phone" or "Address" is in, so it isn't taken for the applicant's own. */
+    const pastBlock = (el: Element, label: string): string => {
+      if (!CONTACT.test(bare(label))) return "";
+      const above = headings.filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop() ?? null;
+      for (const t of [textOf(el.closest("fieldset")?.querySelector("legend") ?? null), textOf(above)]) if (t.length <= 80 && PAST_HEADING.test(t)) return t;
+      for (let p = el.parentElement; p && p.tagName !== "BODY"; p = p.parentElement) {
+        const near = labelsIn(p);
+        if (near.some((l) => APPLICANT.test(l))) return ""; // this far out it is the whole form
+        if (near.some((l) => ORG.test(l))) return "Past job or school";
+      }
+      return "";
+    };
     const seenVideo = new Set<Element>();
     const questionLabel = (el: Element): string => {
       const titled = textOf(entryTitle(el));
@@ -250,7 +268,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       // Paylocity repeats "City" and "Zip Code" for each past job and school, and only the box's id says which.
       const [, past, nth] = el.id.match(/(work-?history|educationHistory)\D*(\d+)/i) ?? [];
       const about = past ? `${/^edu/i.test(past) ? (nth === "0" ? "Your latest school" : `School ${Number(nth) + 1}`) : nth === "0" ? "Your latest job" : `Job ${Number(nth) + 1}, counting back from the latest`}: ` : "";
-      const other = about ? "" : someoneElse(el);
+      const pastOne = about ? "" : pastBlock(el, questionLabel(el));
+      const other = about ? "" : pastOne || someoneElse(el);
       const raw = pay ?? `${about || (other && `${other}: `)}${questionLabel(el)}${beside}`;
       const isPrompt = el.getAttribute("data-uxi-widget-type") === "selectinput" || Boolean(el.closest('[data-automation-id="multiselectInputContainer"]'));
       const list = el.getAttribute("aria-autocomplete") === "list" ? el.closest('[aria-haspopup="listbox"]') : null; // a typing box inside a custom list
@@ -279,7 +298,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const block = /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined;
       // "Start date year" is asked once about a school and once about a job, and one answer never fits both.
       const whose = block && /^(start|end|from|to)( date)? (month|year)\b/i.test(clean(raw)) ? (block === "education" ? "School: " : "Past job: ") : "";
-      out.push({ rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: block });
+      out.push({ rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past || pastOne) || undefined, section: block });
     }
     // "If yes, please explain" can stand under two questions, and each belongs to the one above it.
     const DETAIL = /^(if (yes|so|no|not|other|applicable)\b|(please )?(explain|specify|describe|elaborate|provide details)\b)/i;

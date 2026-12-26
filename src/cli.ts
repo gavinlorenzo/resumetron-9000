@@ -41,6 +41,7 @@ import {
   type Workspace, findProvider, initWorkspace, loadAnswers, loadConfig, loadGoal, loadPool, loadStandards, loadStories, workspaceAt, writeYaml,
 } from "./workspace.ts";
 import { Goal, bullets } from "./schema.ts";
+import { tooVague } from "./places.ts";
 
 const log = (s: string) => console.log(s);
 const program = new Command()
@@ -600,7 +601,7 @@ program
     return withLedger(async (ledger) => {
       if (existsSync(w.pool)) {
         // Reads the open questions against what was said since. Without a model, only exact answers count.
-        const said = { pool: loadPool(w), bank: loadAnswers(w) };
+        const said = { pool: loadPool(w), bank: loadAnswers(w), goal: existsSync(w.goal) ? loadGoal(w) : undefined };
         await releaseAnswered(ledger, said, llmFor(w, ledger)).catch(() => releaseAnswered(ledger, said));
       }
       if (!o.json) warnOfFailure(ledger);
@@ -995,7 +996,11 @@ program
     for (const [path, what] of [[w.pool, "pool"], [w.goal, "goal"], [w.answers, "answers"]] as const) {
       try {
         if (what === "pool") loadPool(w);
-        if (what === "goal") loadGoal(w);
+        if (what === "goal") {
+          const vague = loadGoal(w).locations.filter(tooVague);
+          check(!vague.length, vague.length ? `locations in ${path}: job postings name a town, so list the towns and cities for ${vague.map((v) => `"${v}"`).join(", ")}` : `${what} ${path}`);
+          continue;
+        }
         if (what === "answers") loadAnswers(w);
         check(true, `${what} ${path}`);
       } catch (e) {

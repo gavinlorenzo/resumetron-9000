@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { placeProblem } from "../src/places.ts";
+import { placeProblem, tooVague } from "../src/places.ts";
+import { GoalFile } from "../src/schema.ts";
 
 const goal = { locations: ["Springfield", "Cleveland, GA"], remoteOk: true, remoteOnly: false };
 const home = { country: "United States", state: "IL" };
@@ -47,4 +48,22 @@ test("a whole state as a location takes that state, and a town never takes its n
   assert.equal(at("Athens, GA", ["Athens"]), null);
   assert.equal(at("Athens", ["Athens"]), null);
   assert.ok(at("Athens, Attica, Greece", ["Athens"]));
+});
+
+test("the ways people write a place", () => {
+  const at = (wanted: string, location: string) => placeProblem({ location, title: "Clerk", remote: false }, { locations: [wanted], remoteOk: true, remoteOnly: false }, { country: "United States", state: "IL" });
+  for (const wanted of ["Greater Springfield, IL", "Springfield area, IL", "within 30 miles of Springfield, IL", "Springfield IL", "Springfield", "Central Illinois", "Anywhere in Illinois", "United States"]) assert.equal(at(wanted, "Springfield, Illinois, United States"), null, wanted);
+  assert.equal(at("NYC", "New York, NY"), null);
+  assert.equal(at("St. Louis, MO", "Saint Louis, MO"), null);
+  for (const [wanted, location] of [["Paris, IL", "Paris, France"], ["Washington, DC", "Seattle, Washington"], ["New York, NY", "Buffalo, New York"], ["Greater Springfield, IL", "Springfield, MA"], ["United States", "London, United Kingdom"]]) assert.ok(at(wanted, location), `${wanted} is not ${location}`);
+  assert.equal(at("Washington, DC", "Washington, DC"), null);
+  assert.equal(at("New York, NY", "New York, New York"), null);
+  assert.ok(tooVague("Sangamon County, IL") && tooVague("Bay Area") && !tooVague("Sun Valley, ID") && !tooVague("Springfield, IL"));
+});
+
+test("a misspelled setting in goal.yaml is an error, and so is an hourly wage as a year's pay", () => {
+  assert.throws(() => GoalFile.parse({ location: ["Springfield, IL"] }), /location/);
+  assert.throws(() => GoalFile.parse({ eligibility: { citizen: true } }), /citizen/);
+  assert.throws(() => GoalFile.parse({ minSalary: 18 }), /year/);
+  assert.equal(GoalFile.parse({ locations: ["Springfield, IL"], minSalary: 45000 }).minSalary, 45000);
 });

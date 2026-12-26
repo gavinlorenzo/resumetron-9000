@@ -1,5 +1,5 @@
 import { type Applicant, applicantKey, judge, aboutThisJob, sentStatement } from "./forms/judge.ts";
-import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, bareDate, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
+import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, bareDate, malformed, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import type { JobRow, Ledger } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
@@ -96,7 +96,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
       const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
       const field = { rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [] };
       const r = own && settle(field, own.answer, "bank", "your answer to this question");
-      if (r?.status === "fill") decided.set(keyOf(f), r);
+      if (r?.status === "fill" && !malformed(field, r.value)) decided.set(keyOf(f), r);
     }
   }
   if (llm) {
@@ -108,7 +108,8 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
       for (const [k, v] of verdicts.entries()) {
         const none = v.verdict === "ask" ? declines(batch[k]) : undefined;
         if (none) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: "llm", value: none, because: "you haven't said, so it declines to answer" });
-        if (v.verdict === "answer") judged.set(at(batch[k].row, batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
+        // An empty LinkedIn answer can't go in a box that takes only a link.
+        if (v.verdict === "answer" && !malformed({ rtId: "", label: batch[k].label, kind: batch[k].kind, required: batch[k].required, options: [] }, v.value)) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
       }
     }
   }

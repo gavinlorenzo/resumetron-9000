@@ -695,3 +695,27 @@ test("the field of study is read from every usual way of writing a degree", asyn
   for (const d of ["Bachelor of Arts, Public Policy", "Bachelor of Arts (Public Policy)", "Bachelor of Arts in Public Policy", "B.A. Public Policy"]) assert.equal(fieldOfStudy(d), "Public Policy", d);
   assert.equal(fieldOfStudy("Bachelor of Science"), undefined);
 });
+
+test("the applicant's own phone and address never go in a box about a past employer or a school", async () => {
+  const { extractFields } = await import("../src/forms/extract.ts");
+  const page = await browser.newPage();
+  const box = (label: string, id: string, value = "") => `<div><label for="${id}">${label}</label><input id="${id}" name="${id}" value="${value}"></div>`;
+  await page.setContent(`<form><h2>Personal information</h2>${box("First name", "a1")}${box("Phone", "a2")}${box("Address", "a3")}${box("City", "a4")}
+    <h2>Employment history</h2>${box("Company", "b1")}${box("Phone", "b2")}${box("Address", "b3")}${box("Location", "b4", "Peoria, IL")}
+    <h2>Previous employer 1</h2>${box("Employer name", "c1")}${box("Zip code *", "c2")}
+    <h2>More</h2><section><div>${box("School name", "d1")}${box("City", "d2")}</div></section><div>${box("Website", "e1")}</div></form>`);
+  const fields = await extractFields(page);
+  const res = await resolveFields(fields, formInputs(examplePool()));
+  const { contact } = examplePool();
+  const own = [contact.phone, contact.address, contact.zip, contact.city, contact.state].map(String);
+  for (const [i, r] of res.entries()) {
+    const past = /history|employer 1|school/i.test(r.field.label);
+    if (past && r.status === "fill") assert.ok(!own.includes(String(r.value)), `${i} ${r.field.label}: ${r.value}`);
+  }
+  const at = (label: string) => res.find((r) => r.field.label === label);
+  assert.equal(at("Phone")?.status, "fill", "the applicant's own box is still filled in");
+  assert.equal(at("Address")?.status, "fill");
+  assert.equal(at("City")?.status, "fill");
+  assert.deepEqual(fields.filter((f) => f.history).map((f) => f.label), ["Employment history: Phone", "Employment history: Address", "Employment history: Location", "Previous employer 1: Zip code", "Past job or school: City"]);
+  await page.close();
+});

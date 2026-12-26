@@ -396,7 +396,7 @@ const passed = (f: FormField, value: string | string[]) =>
   (f.kind === "date" || Boolean(f.format)) && !f.history && !f.section && /\b(start|available|availability|begin)\b/i.test(f.label) && Date.parse(String(value)) < Date.now() - 86_400_000;
 
 /** An email, phone or link box holding something else: never sent, whatever it was read from. */
-const malformed = (f: FormField, value: string | string[]) => {
+export const malformed = (f: FormField, value: string | string[]) => {
   if (passed(f, value)) return true;
   if (f.kind === "number" && !/\d/.test(String(value))) return true;
   const asks = ["text", "email", "tel"].includes(f.kind) && !f.history ? fieldFor(f.label) : undefined;

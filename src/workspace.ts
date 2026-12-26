@@ -6,7 +6,7 @@ import YAML from "yaml";
 import type { z } from "zod";
 import { Config } from "./config.ts";
 import { jobName } from "./latest.ts";
-import { AnswerBank, Goal, Pool, Standard, StoryBank } from "./schema.ts";
+import { AnswerBank, GoalFile, Pool, Standard, StoryBank } from "./schema.ts";
 
 export interface Workspace {
   root: string;
@@ -52,7 +52,7 @@ export function writeYaml(path: string, value: unknown): void {
 
 export const loadConfig = (ws: Workspace) => readYaml(ws.config, Config, "Run `resumetron init` first.");
 export const loadPool = (ws: Workspace) => readYaml(ws.pool, Pool, "Run `resumetron import <files>` first.");
-export const loadGoal = (ws: Workspace) => readYaml(ws.goal, Goal, "Run `resumetron interview` first.");
+export const loadGoal = (ws: Workspace) => readYaml(ws.goal, GoalFile, "Run `resumetron interview` first.");
 export function loadAnswers(ws: Workspace): AnswerBank {
   const bank = existsSync(ws.answers) ? readYaml(ws.answers, AnswerBank, "") : { answers: [] };
   if (!bank.answers.some((a) => a.latestJob)) return bank;
