@@ -32,6 +32,7 @@ export const tooSenior = (title: string, goal: Goal) =>
 
 /** The excluded word a title contains. "Senior" leaves "Senior Center Aide" alone: there it says who is served. */
 export function excludedWord(title: string, goal: Goal): string | undefined {
+  title = title.replace(/\b(assistant|secretary) to (the |an? |our )?[^,(–—-]+/i, "assistant"); // whom they assist isn't their own rank
   const spelled = title.replace(/\bsr\b\.?/i, "Senior").replace(/\bjr\b\.?/i, "Junior");
   return goal.titleExclude.find((t) => [title, spelled].some((x) => phraseIn(t, normalize(t) === "senior" ? x.replace(NOT_SENIOR, "") : x)));
 }

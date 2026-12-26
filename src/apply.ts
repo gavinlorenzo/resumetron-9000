@@ -339,7 +339,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
   if (toShow) return toShow;
   const letterLeft = packet.coverPath && coverRequested(job) && !all.some((r) => isCoverField(r.field) && r.status === "fill");
   const letter = letterLeft ? `; the posting asks for a cover letter and this form has no place for one, so it goes separately: ${packet.coverPath}` : "";
-  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && r.source === "llm").length} model-written answer(s) to review${packet.coverPath && coverRequested(job) ? ", and a cover letter" : ""}${letter}` };
+  if (!opts.submit) return { status: "ready", detail: `form pre-filled; ${all.filter((r) => r.status === "fill" && (r.source === "llm" || (r.field.kind === "textarea" && isCoverField(r.field)))).length} model-written answer(s) to review${packet.coverPath && coverRequested(job) ? ", and a cover letter" : ""}${letter}` };
 
   ctx.ledger.sending(job.id, packet.dir);
   const pressed = new Date();
@@ -484,8 +484,10 @@ export async function checkConfirmation(llm: Llm, sent: Sent): Promise<Sent> {
     },
     PageSays,
     `{"received": true, "stillToDo": "<sentence or null>"}`,
-  ).catch(() => undefined); // the page did confirm it, so a model that can't be reached changes nothing
-  if (!read || (read.received && !read.stillToDo?.trim())) return sent;
+  ).catch(() => undefined);
+  // Phrases alone are fooled too easily to call it sent.
+  if (!read) return { outcome: "unconfirmed", detail: "the page looked like a confirmation, but it couldn't be read closely enough to be sure" };
+  if (read.received && !read.stillToDo?.trim()) return sent;
   return { outcome: "unconfirmed", detail: `the site said: "${(read.stillToDo?.trim() || page).replace(/\s+/g, " ").slice(0, 300)}"` };
 }
 

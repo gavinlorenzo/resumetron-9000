@@ -764,6 +764,15 @@ test("contact boxes are the applicant's only when nothing above them is about so
   assert.ok(!bareDate("County"));
   await page.setContent(`<form>${boxes("Name")}<h3>Education</h3>${boxes("Cover Letter", "Desired hourly rate", "GPA")}</form>`);
   assert.deepEqual((await extractFields(page)).slice(1).map((f) => f.label), ["Cover Letter", "Desired hourly rate", "Education: GPA"]);
+  for (const label of ["Current or most recent employer", "Name of last employer", "Company you work for", "Employer address"]) {
+    await page.setContent(`<form>${boxes("Name", "Email", label, "City", "State")}</form>`);
+    assert.deepEqual((await extractFields(page)).slice(3).map((f) => f.label), [`${label}: City`, `${label}: State`]);
+  }
+  const { isCoverField, matchOption } = await import("../src/forms/resolve.ts");
+  assert.ok(!isCoverField({ kind: "textarea", label: "In lieu of a cover letter, write a few sentences on why you want this job" }));
+  assert.ok(isCoverField({ kind: "textarea", label: "Cover letter" }));
+  assert.equal(matchOption("United States", ["United Kingdom", "United States Minor Outlying Islands", "USA"]), "USA");
+  assert.equal(matchOption("United States", ["United States Minor Outlying Islands +1", "United States +1"]), "United States +1");
   // Boxes with nothing but placeholder text are told apart by it.
   await page.setContent(`<form><div><input placeholder="Full name"><input placeholder="Email"><input placeholder="Mother or father (if under 18)"></div><button>Submit</button></form>`);
   assert.deepEqual((await extractFields(page)).map((f) => f.label), ["Full name", "Email", "Mother or father (if under 18)"]);

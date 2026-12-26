@@ -347,6 +347,8 @@ test("a page that thanks them but wants something more is not a sent application
   assert.equal((await checkConfirmation(says(true, null), sent)).outcome, "submitted");
   assert.deepEqual(await checkConfirmation(says(true, "Part 1 of 2 complete."), sent), { outcome: "unconfirmed", detail: 'the site said: "Part 1 of 2 complete."' });
   assert.equal((await checkConfirmation(says(false, null), sent)).outcome, "unconfirmed");
+  const away = { complete: async () => { throw new Error("no answer"); } } as unknown as Llm;
+  assert.equal((await checkConfirmation(away, sent)).outcome, "unconfirmed", "nobody could check it");
 });
 
 test("after a promising application: a note to a published address, a summary to forward, and follow-ups that stop on a reply", async () => {

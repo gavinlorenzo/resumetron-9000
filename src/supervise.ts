@@ -18,12 +18,13 @@ export async function supervise(root: string, args: string[], log: (s: string) =
   try {
     for (let left = 1; ; left--) {
       const child = spawn(process.execPath, args, { stdio: "inherit", windowsHide: true, env: { ...process.env, [WORKER]: "1" } });
-      const code = await new Promise<number | null>((resolve, reject) => child.once("error", reject).once("exit", resolve));
+      const [code, signal] = await new Promise<[number | null, string | null]>((resolve, reject) => child.once("error", reject).once("exit", (c, s) => resolve([c, s])));
       const died = existsSync(lock) && JSON.parse(readFileSync(lock, "utf8")).pid === child.pid;
       if (!died) return code ?? 1;
       unlinkSync(lock);
       if (stopped) return 1;
-      log(left ? "The run crashed partway. Starting it again: it carries on from where it was, and nothing is sent twice." : "The run crashed a second time. The next one carries on from here.");
+      const how = ` (${signal ?? `code 0x${((code ?? 0) >>> 0).toString(16)}`})`;
+      log(left ? `The run crashed partway${how}. Starting it again: it carries on from where it was, and nothing is sent twice.` : `The run crashed a second time${how}. The next one carries on from here.`);
       if (!left) return 1;
     }
   } finally {

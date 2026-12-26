@@ -317,6 +317,10 @@ function matchOne(answer: string, options: string[]): string | undefined {
   const state = STATES[answer.trim().toUpperCase()];
   if (state) return options.find((o) => normalize(o) === normalize(state));
   // "United States" -> "United States +1", not "United States Minor Outlying Islands +1".
+  if (/^(united states( of america)?|usa?|u s a?)$/.test(a)) {
+    const here = options.filter((o) => /^(the )?(united states( of america)?|usa?|u s a?)( usa?)?( \+?1)?$/.test(normalize(o)));
+    if (here.length === 1) return here[0];
+  }
   const coded = options.filter((o) => normalize(o).replace(/ \+?\d+$/, "") === a);
   if (coded.length === 1) return coded[0];
   const starts = (long: string, short: string) => short !== "" && `${long} `.startsWith(`${short} `);
@@ -385,7 +389,7 @@ export const questionKey = (label: string) => normalize(label);
 
 /** A form's cover letter upload or text box. */
 export const isCoverField = (f: Pick<FormField, "kind" | "label">) =>
-  (f.kind === "file" && /cover/i.test(f.label)) || (f.kind === "textarea" && /cover letter/i.test(f.label));
+  (f.kind === "file" && /cover/i.test(f.label)) || (f.kind === "textarea" && /cover letter/i.test(f.label) && !/\b(in lieu|instead|in place) of\b|\b(few|\d+|two|three|four|five)( or \w+)? (sentences?|lines)\b/i.test(f.label));
 
 /** Consent and marketing boxes. One the site ticked in advance is not the applicant's yes. */
 const CONSENT_BOX = /market|newsletter|promot|special offers|talent (pool|community|network)|job alerts|consent|agree|text messag|\bsms\b/i;

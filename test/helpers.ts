@@ -52,6 +52,8 @@ export function mockLlm(pool: Pool): Llm & { calls: LlmRequest[] } {
               ],
             };
           }
+          case "confirm":
+            return { received: true, stillToDo: null };
           case "inbox":
             return { kind: /interview|schedule|availab/i.test(req.messages[0].content) ? "interview" : /unfortunately/i.test(req.messages[0].content) ? "rejected" : "acknowledged" };
           case "claims":
