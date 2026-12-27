@@ -536,7 +536,8 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     if (settled.status === "fill") return settled;
   }
   if (known?.status === "skip" && !f.value) return { field: f, status: "skip", reason: known.reason };
-  if (known?.status === "fill" && !passed(f, known.value) && !dayGoneBy(known.value)) {
+  // A draft that doesn't fit the box is written again.
+  if (known?.status === "fill" && !passed(f, known.value) && !dayGoneBy(known.value) && !(known.source === "llm" && tooLong(f, known.value))) {
     const again = settle(f, known.value, known.source, known.because);
     if (again.status === "fill") return again;
   }

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { BrowserHost } from "../src/browser.ts";
 import { type FormField, extractFields } from "../src/forms/extract.ts";
 import { declineCookies, fillForm } from "../src/forms/fill.ts";
-import { type Resolution, exactMatch, matchOption, resolveFields } from "../src/forms/resolve.ts";
+import { type ResolveInputs, type Resolution, exactMatch, matchOption, resolveFields } from "../src/forms/resolve.ts";
 import { examplePool, formInputs } from "./helpers.ts";
 
 const browser = new BrowserHost({ headless: true });
@@ -1218,14 +1218,16 @@ test("an answer written for a one-line box is shortened to fit it", async () => 
   const fields = await extractFields(page);
   assert.equal(fields[0].max, 255);
   const sentence = "I like policy work that serves residents. ";
-  const write = async (second: string) => {
+  const write = async (second: string, known: ResolveInputs["known"] = []) => {
     const base = formInputs(examplePool());
     let drafts = 0;
     const llm = { complete: (req: Parameters<typeof base.llm.complete>[0]) => (req.purpose === "form" ? Promise.resolve({ text: JSON.stringify({ answers: [{ id: fields[0].rtId, answer: drafts++ ? second : sentence.repeat(10) }] }), usage: { input: 1, output: 1, cached: 0 } }) : base.llm.complete(req)) };
-    const [r] = await resolveFields(fields, { ...base, write: "now", llm });
+    const [r] = await resolveFields(fields, { ...base, write: "now", llm, known });
     return [drafts, r.status, r.status === "fill" ? r.value : r.reason];
   };
   assert.deepEqual(await write(sentence.trim()), [2, "fill", sentence.trim()]);
+  const { rtId, ...saved } = fields[0];
+  assert.deepEqual(await write(sentence.trim(), [{ ...saved, status: "fill", source: "llm", value: sentence.repeat(10) }]), [2, "fill", sentence.trim()], "a saved draft that is too long");
   assert.deepEqual(await write(sentence.repeat(7).trim()), [2, "needs_human", "it takes at most 255 characters, and your answer has 293"]);
   await page.close();
 });
