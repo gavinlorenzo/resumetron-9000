@@ -562,7 +562,7 @@ function writeFields(ctx: Ctx, job: Job, packet: Packet, resolutions: Resolution
     coverText: packet.coverText,
     key: applicantKey(applicant(ctx), ctx.ledger.sentTo(job.company)),
     fields: resolutions.map((r) => {
-      const base = { label: r.field.label, kind: r.field.kind, required: r.field.required, options: r.field.options.length ? r.field.options : undefined };
+      const base = { label: r.field.label, kind: r.field.kind, required: r.field.required, options: r.field.options.length ? r.field.options : undefined, format: r.field.format };
       return r.status === "fill" ? { ...base, status: r.status, source: r.source, value: r.value, because: r.because } : { ...base, status: r.status, reason: r.reason };
     }),
   });

@@ -85,6 +85,27 @@ test("a waiting application is dropped when what you said since rules it out", a
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("a date a form wants in full is read again with its format, so a year alone doesn't put the job back in line", async () => {
+  const { releaseAnswered } = await import("../src/questions.ts");
+  const { readFields, writeFieldsFile } = await import("../src/packets.ts");
+  const { Ledger } = await import("../src/ledger.ts");
+  const ledger = new Ledger(":memory:");
+  const dir = mkdtempSync(join(tmpdir(), "rt-dates-"));
+  ledger.addJobs([{ id: "j1", source: "x", company: "Acme", title: "Clerk", location: "", url: "https://x.example/1", applyUrl: "https://x.example/1", description: "", remote: true, autoApplicable: true } as any], "q:1");
+  ledger.setStatus("j1", "matched");
+  ledger.setStatus("j1", "needs_human", { packet_dir: dir });
+  writeFieldsFile(dir, { resumeText: "x", fields: [{ label: "Your latest job: Start Date", kind: "text", required: true, format: "MM/DD/YYYY", status: "needs_human", reason: "?" }] });
+  const llm = { complete: async (req: any) => {
+    const full = JSON.stringify(req.messages).includes("MM/DD/YYYY");
+    return { text: JSON.stringify({ questions: [full ? { id: "Q1", verdict: "ask", answer: null, basis: null, rulesOut: false } : { id: "Q1", verdict: "answer", answer: "2021", basis: "S1", rulesOut: false }] }), usage: { input: 1, output: 1, cached: 0 } };
+  } };
+  assert.equal(await releaseAnswered(ledger, { pool: examplePool(), bank: { answers: [{ match: "weekends", answer: "No weekends" }] } }, llm), 0);
+  assert.equal(ledger.get("j1")!.status, "needs_human");
+  assert.equal(readFields(dir)!.fields[0].format, "MM/DD/YYYY");
+  ledger.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("a late confirmation keeps the day the application was sent", async () => {
   const { Ledger } = await import("../src/ledger.ts");
   const ledger = new Ledger(":memory:");

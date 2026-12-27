@@ -86,7 +86,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
   const data = row.packet_dir ? readFields(row.packet_dir) : undefined;
   if (!row.packet_dir || !data) throw new Error(`${row.company} | ${row.title} has no form waiting on answers`);
   data.fields = data.fields.map((f) =>
-    questionKey(f.label) === questionKey(q.label) ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill" as const, source: shared ? ("bank" as const) : ("saved" as const), value: answer } : f,
+    questionKey(f.label) === questionKey(q.label) ? { label: f.label, kind: f.kind, required: f.required, options: f.options, format: f.format, status: "fill" as const, source: shared ? ("bank" as const) : ("saved" as const), value: answer } : f,
   );
   writeFieldsFile(row.packet_dir, data);
   if (row.status === "needs_human" && turnsDown(q.label, answer)) {
@@ -139,7 +139,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
     const stale = Boolean(llm) && file.key !== key(row);
     const fields = file.fields.filter((f) => !stale || isOpen(f) || (f.status === "fill" && ["saved", "identity", "file", "cover"].includes(f.source))).map((f): FieldRecord => {
       const r = answerTo(row, f);
-      return r ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill", source: r.source, value: r.value, because: r.because } : f;
+      return r ? { label: f.label, kind: f.kind, required: f.required, options: f.options, format: f.format, status: "fill", source: r.source, value: r.value, because: r.because } : f;
     });
     writeFieldsFile(row.packet_dir!, { ...file, fields, key: llm ? key(row) : file.key });
     const no = file.fields.flatMap((f) => {
