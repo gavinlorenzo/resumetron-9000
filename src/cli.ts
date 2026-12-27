@@ -45,6 +45,7 @@ import {
 } from "./workspace.ts";
 import { Goal, bullets } from "./schema.ts";
 import { nameParts } from "./forms/background.ts";
+import { emptyPlaces } from "./directory.ts";
 import { tooVague, wholeState } from "./places.ts";
 
 const log = (s: string) => console.log(s);
@@ -1064,6 +1065,9 @@ program
           const vague = locations.filter(tooVague);
           const states = locations.filter(wholeState);
           if (states.length && states.length < locations.length) log(`note ${states.map((s) => `"${s}"`).join(", ")} in ${path} takes in the whole state. If it belongs to a town, write the two together in quotes: "Springfield, IL"`);
+          const { country, state } = loadPool(w).contact;
+          const empty = emptyPlaces(join(w.root, "cache"), locations.filter((l) => !vague.includes(l)), { country, state });
+          if (empty.length) log(`note no opening in the job index is in ${empty.map((l) => `"${l}"`).join(", ")}. That is normal for a small town. If it is a larger place, write it as postings do: "Chicago, IL"`);
           check(!vague.length, vague.length ? `locations in ${path}: job postings name a town, so list the towns and cities for ${vague.map((v) => `"${v}"`).join(", ")}` : `${what} ${path}`);
           continue;
         }

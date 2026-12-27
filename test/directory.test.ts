@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { Directory, type Opening } from "../src/directory.ts";
+import { Directory, type Opening, emptyPlaces } from "../src/directory.ts";
 import { Goal } from "../src/schema.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "rt-dir-"));
@@ -62,4 +62,13 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
 
   assert.equal((await d.find("Acme, Inc.", "Policy Analyst (Remote)"))?.[3], "https://jobs.lever.co/acme/1");
   assert.equal(downloads, 1, "one download a day");
+});
+
+test("a place with no openings is named, once the index covers it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "resumetron-places-"));
+  const openings = [["Acme", "Clerk", "Springfield, IL", "https://x.example/1", "2026-01-01"], ["Acme", "Clerk", "Remote", "https://x.example/2", "2026-01-01"]];
+  writeFileSync(join(dir, "openings.json.gz"), gzipSync(JSON.stringify({ openings, places: ["Springfield, IL", "Springfeild, IL"] })));
+  assert.deepEqual(emptyPlaces(dir, ["Springfield, IL", "Springfeild, IL", "Chatham, IL"], { country: "United States", state: "IL" }), ["Springfeild, IL"]);
+  assert.deepEqual(emptyPlaces(join(dir, "none"), ["Springfield, IL"], {}), []);
+  rmSync(dir, { recursive: true });
 });

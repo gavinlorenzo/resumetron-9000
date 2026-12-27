@@ -30,6 +30,8 @@ interface Cache {
   at: string;
   /** The places the openings were filtered for: a changed goal downloads again. */
   key: string;
+  /** The towns in that goal. */
+  places?: string[];
   /** The goal the titles were read for: with other target roles, every title is read again. */
   aim?: string;
   openings: Opening[];
@@ -41,6 +43,15 @@ interface Cache {
   onWorkday?: number;
   /** On-site openings left out because they are elsewhere in the seeker's own state. */
   elsewhere?: number;
+}
+
+/** The places no opening in the downloaded index is in. A place added since it was downloaded isn't judged yet. */
+export function emptyPlaces(dir: string, locations: string[], home: Home): string[] {
+  const path = join(dir, "openings.json.gz");
+  if (!existsSync(path)) return [];
+  const { openings, places: covered = [] }: Cache = JSON.parse(gunzipSync(readFileSync(path)).toString("utf8"));
+  const found = [...new Set(openings.map((o) => o[2]))];
+  return locations.filter((l) => covered.includes(l) && !found.some((location) => location && !placeProblem({ location, title: "", remote: false }, { locations: [l], remoteOk: false, remoteOnly: false }, home)));
 }
 
 /** Says which of these openings are worth reading in full, going by their titles. */
@@ -152,7 +163,7 @@ export class Directory {
       const { openings, onWorkday, elsewhere } = await this.download();
       const live = new Set(openings.map((o) => shortHash(o[3])));
       const known = old; // another town adds openings, and only those are new
-      this.cache = { at: new Date().toISOString(), key, aim, openings, onWorkday, elsewhere, read: (known?.read ?? []).filter((id) => live.has(id)), wanted: (known?.wanted ?? []).filter((o) => live.has(shortHash(o[3]))) };
+      this.cache = { at: new Date().toISOString(), key, places: goal.locations, aim, openings, onWorkday, elsewhere, read: (known?.read ?? []).filter((id) => live.has(id)), wanted: (known?.wanted ?? []).filter((o) => live.has(shortHash(o[3]))) };
       this.save(this.cache);
       log(`  job index: ${openings.length.toLocaleString("en-US")} openings you could apply to, from employers' own boards`);
     } catch (e) {
