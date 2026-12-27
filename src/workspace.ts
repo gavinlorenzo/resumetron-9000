@@ -43,27 +43,45 @@ function unknownKeys(written: unknown, read: unknown, at = ""): string[] {
   if (!written || !read || typeof written !== "object" || typeof read !== "object") return [];
   return Object.entries(written).flatMap(([k, v]) => {
     const path = at ? `${at}.${k}` : k;
-    return k in read ? unknownKeys(v, (read as Record<string, unknown>)[k], path) : v == null ? [] : [path];
+    return k in read ? unknownKeys(v, (read as Record<string, unknown>)[k], path) : [path];
   });
 }
 
-/** A setting left blank ("keywords:") counts as one that isn't there. */
-const withoutBlanks = (v: unknown): unknown =>
-  Array.isArray(v) ? v.map(withoutBlanks) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).flatMap(([k, x]) => (x === null ? [] : [[k, withoutBlanks(x)]]))) : v;
+/** Every name a file may use, at any depth. */
+const namesIn = (schema: z.ZodType): Set<string> => {
+  const names = new Set<string>();
+  const walk = (v: unknown): void => {
+    if (!v || typeof v !== "object") return;
+    if ("properties" in v && v.properties && typeof v.properties === "object") for (const name of Object.keys(v.properties)) names.add(name);
+    for (const x of Object.values(v)) walk(x);
+  };
+  walk(z.toJSONSchema(schema, { unrepresentable: "any" }));
+  return names;
+};
+/**
+ * A setting left blank ("keywords:") counts as one that isn't there. Any other blank name is the end of an answer
+ * with a comma and no quotes ("{ answer: No, not until 2028 }"), and it stays, so the file is refused.
+ */
+const withoutBlanks = (v: unknown, names: Set<string>): unknown =>
+  Array.isArray(v)
+    ? v.map((x) => withoutBlanks(x, names))
+    : v && typeof v === "object"
+      ? Object.fromEntries(Object.entries(v).flatMap(([k, x]) => (x === null && names.has(k) ? [] : [[k, withoutBlanks(x, names)]])))
+      : v;
 
 function readYaml<S extends z.ZodType>(path: string, schema: S, hint: string): z.output<S> {
   if (!existsSync(path)) throw new Error(`${path} does not exist. ${hint}`);
   const refuse = (why: string) => new Error(`${path} has a mistake: ${why}`);
   let written: unknown;
   try {
-    written = withoutBlanks(YAML.parse(readFileSync(path, "utf8")) ?? {});
+    written = withoutBlanks(YAML.parse(readFileSync(path, "utf8")) ?? {}, namesIn(schema));
   } catch (e) {
     throw refuse(e instanceof Error ? e.message : String(e));
   }
   const read = schema.safeParse(written);
   if (!read.success) throw refuse(read.error.issues.map((i) => `${i.path.join(".") || "the file"}: ${i.message}`).join("; "));
   const unknown = unknownKeys(written, read.data);
-  if (unknown.length) throw refuse(`there is no setting called ${unknown.map((k) => `"${k}"`).join(", ")}. Check the spelling, or remove it`);
+  if (unknown.length) throw refuse(`there is no setting called ${unknown.map((k) => `"${k}"`).join(", ")}. Check the spelling, or remove it. Text with a comma in it needs quotes: answer: "No, not until 2028"`);
   return read.data;
 }
 

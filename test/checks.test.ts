@@ -183,6 +183,22 @@ test("an instruction the posting doesn't hold is dropped, and a posting that was
   assert.deepEqual(await readAsks(llm, { title: "Clerk" } as any), {});
 });
 
+test("an answer cut off at a comma is refused, and a setting left blank is not", async () => {
+  const W = await import("../src/workspace.ts");
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "resumetron-yaml-"));
+  const ws = W.workspaceAt(dir);
+  const answer = (line: string) => (writeFileSync(ws.answers, `answers:\n  - { match: pay, answer: ${line} }`), W.loadAnswers(ws).answers[0].answer);
+  for (const cut of ["No, not until 2028", "$45,000 a year", "Yes, after an offer"]) assert.throws(() => answer(cut), /needs quotes/, cut);
+  assert.equal(answer('"No, not until 2028"'), "No, not until 2028");
+  const goal = (text: string) => (writeFileSync(ws.goal, text), W.loadGoal(ws));
+  assert.throws(() => goal("eligibility: { languages: Spanish, Igbo }"), /needs quotes/);
+  assert.deepEqual(goal("keywords:\nlessons:\nminSalary:\neligibility: { degree: }").keywords, []);
+  rmSync(dir, { recursive: true });
+});
+
 test("job dates are read the ways people write them", async () => {
   const { endOf } = await import("../src/latest.ts");
   const { inProgress } = await import("../src/forms/resolve.ts");
