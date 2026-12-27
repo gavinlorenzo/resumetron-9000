@@ -81,7 +81,7 @@ const ticks = (page: Page, { field: f, value }: Filled): [Locator, boolean][] =>
       : Object.entries(f.optionIds!).map(([option, id]) => [el(page, id), value.includes(option)]);
 
 /** Ashby's Yes/No questions are a pair of buttons, not radio inputs. */
-const isButton = (loc: Locator) => loc.evaluate((e) => e.tagName === "BUTTON", undefined, { timeout: 5000 });
+const isButton = (loc: Locator) => loc.evaluate((e) => e.tagName === "BUTTON" && !e.matches("[role=radio],[role=checkbox],[role=switch]"), undefined, { timeout: 5000 });
 
 async function choose(page: Page, r: Filled): Promise<void> {
   for (const [loc, on] of ticks(page, r)) {

@@ -597,6 +597,26 @@ test("a day saved as today's date is worked out again later", async () => {
   assert.notEqual(await status(3), "fill", "it is put to the model again");
 });
 
+test("answers a site chose in advance stop the form, whatever they are drawn with", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><label>Full name <input></label><label>Email <input type="email"></label>
+    <fieldset><legend>Can you lift 50 pounds?</legend><label><input type="radio" name="l" value="y" checked> Yes</label><label><input type="radio" name="l" value="n"> No</label></fieldset>
+    <div role="radiogroup" aria-label="Do you need sponsorship?" aria-required="true"><button type="button" role="radio" aria-checked="false">Yes</button><button type="button" role="radio" aria-checked="false">No</button></div>
+    <div id="s">Share my profile with partners</div><div role="switch" aria-checked="true" aria-labelledby="s" tabindex="0" style="width:40px;height:20px"></div>
+    <label id="w">Anything else?</label><div contenteditable="true" aria-labelledby="w" style="width:300px;height:60px"></div></form>`);
+  await page.evaluate(() => document.querySelectorAll("[role=radio],[role=switch]").forEach((e) => e.addEventListener("click", () => {
+    if (e.getAttribute("role") === "radio") e.parentElement!.querySelectorAll("[role=radio]").forEach((x) => x.setAttribute("aria-checked", String(x === e)));
+    else e.setAttribute("aria-checked", String(e.getAttribute("aria-checked") !== "true"));
+  })));
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.slice(2).map((f) => [f.kind, f.label, f.value]), [["radio", "Can you lift 50 pounds?", "Yes"], ["radio", "Do you need sponsorship?", undefined], ["checkbox", "Share my profile with partners", "Yes"], ["textarea", "Anything else?", undefined]]);
+  const r = await resolveFields(fields, formInputs(pool, [{ match: "sponsorship", answer: "No" }]));
+  assert.equal(r[2].status, "needs_human");
+  assert.deepEqual(await fillForm(page, r), []);
+  assert.deepEqual(await page.locator("[role=radio],[role=switch]").evaluateAll((es) => es.map((e) => e.getAttribute("aria-checked"))), ["false", "true", "false"]);
+  await page.close();
+});
+
 test("the resume box that fills in the form stays ticked", async () => {
   const [r] = await resolveFields([{ rtId: "a", kind: "checkbox", label: "Fill out application with my resume", required: false, options: [], value: "Yes" }], formInputs(pool, []));
   assert.equal(r.status, "skip");

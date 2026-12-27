@@ -333,9 +333,38 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     const out: any[] = [];
     const groups = new Map<string, any>();
     const seen = new Set<Element>();
-    for (const el of scope.querySelectorAll('input,select,textarea,[role=combobox],button[aria-haspopup="listbox"]')) {
+    for (const el of scope.querySelectorAll('input,select,textarea,[role=combobox],button[aria-haspopup="listbox"],[role=radio],[role=checkbox],[role=switch],[contenteditable=""],[contenteditable=true]')) {
       if (seen.has(el)) continue;
       seen.add(el);
+      const role = el.tagName === "INPUT" ? null : el.getAttribute("role");
+      if (role === "radio" || role === "checkbox" || role === "switch") {
+        // Drawn by the site and not a real input. When there is a real one behind it, that one is read.
+        const set = el.closest("[role=radiogroup],[role=group],fieldset");
+        const behind = (e?: Element | null) => e?.querySelector("input[type=radio],input[type=checkbox]");
+        if (!visible(el) || behind(el) || behind(el.closest("label")) || [el.previousElementSibling, el.nextElementSibling].some((e) => e?.matches("input[type=radio],input[type=checkbox]")) || (role === "radio" && behind(set)) || el.closest("[role=listbox],[role=menu],[role=dialog],nav,header,footer")) continue;
+        const own = (el.textContent ?? "").replace(/\s+/g, " ").trim() || el.getAttribute("aria-label") || "";
+        const on = el.getAttribute("aria-checked") === "true";
+        const key = role === "radio" ? `drawn:${tag(set ?? el)}` : `drawn:${tag(el)}`;
+        let g = groups.get(key);
+        if (!g) {
+          const named = set?.getAttribute("aria-labelledby")?.split(/\s+/).map((id) => textOf(document.getElementById(id))).join(" ").trim() || set?.getAttribute("aria-label");
+          const raw = role === "radio" ? named || groupLabel(el) : questionLabel(el) || own;
+          g = { ...whoseBlock(el, raw), rtId: tag(el), kind: role === "radio" ? "radio" : "checkbox", label: clean(raw), required: requiredOf(el, raw) || set?.getAttribute("aria-required") === "true", options: [], optionIds: {} };
+          groups.set(key, g);
+          out.push(g);
+        }
+        const opt = clean(own || g.label);
+        g.options.push(opt);
+        g.optionIds[opt] = tag(el);
+        if (on) (g.ticked ??= []).push(opt);
+        continue;
+      }
+      if (el.hasAttribute("contenteditable") && !role?.includes("combobox")) {
+        if (!visible(el) || el.closest("[aria-hidden=true]") || el.parentElement?.closest("[contenteditable]")) continue;
+        const raw = questionLabel(el);
+        out.push({ ...whoseBlock(el, raw), rtId: tag(el), kind: "textarea", label: clean(raw), required: requiredOf(el, raw), options: [], value: (el.textContent ?? "").trim() || undefined });
+        continue;
+      }
       const input = el as HTMLInputElement;
       const type = (input.type || "").toLowerCase();
       if (el.tagName === "INPUT" && ["hidden", "submit", "button", "reset", "image", "search"].includes(type)) continue;
@@ -385,7 +414,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const opt = clean(optionLabel(input));
         g.options.push(opt);
         g.optionIds[opt] = tag(el);
-        if (type === "checkbox" && input.checked) (g.ticked ??= []).push(opt); // by the site, or by an earlier pass
+        if (input.checked) (g.ticked ??= []).push(opt); // by the site, or by an earlier pass
         continue;
       }
       if (!visible(el) || (el.getAttribute("aria-hidden") === "true" && input.tabIndex < 0)) continue; // hidden text inputs are honeypots or framework internals
@@ -469,7 +498,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const run = f.options.join("");
       if (f.optionIds && run && f.label.length > run.length && f.label.endsWith(run)) f.label = f.label.slice(0, -run.length).trim();
       if (f.kind === "checkbox" && f.options.length > 1) f.kind = "checkbox-group";
-      if (f.ticked) f.value = f.kind === "checkbox-group" ? f.ticked.join(", ") : "Yes";
+      if (f.ticked) f.value = f.kind !== "checkbox" ? f.ticked.join(", ") : "Yes";
       delete f.ticked;
       // Its label may only be the input's name ("terms_and_condition"); the box's own text says more.
       const codeName = /^[\w-]+$/.test(f.label) && /\s/.test(f.options[0] ?? "");
