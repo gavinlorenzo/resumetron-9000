@@ -304,6 +304,17 @@ test("a box that accepts \"the above\" is read with the text above it", async ()
   await page.close();
 });
 
+test("a box to agree to, under a list whose label is tied to nothing, is not read as the list's question", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><section><label>Are you authorized to work lawfully in the United States? (required)</label><div role="combobox" tabindex="0" style="width:100px;height:30px">Select</div>
+    <h2>Acknowledgement</h2><p>I agree to a background check and certify that the facts in this application are true.</p>
+    <div><input type="checkbox" id="a"><label for="a">I have read and accept the above acknowledgement (required)</label></div></section></form>`);
+  const [list, box] = await extractFields(page);
+  assert.equal(list.label, "Are you authorized to work lawfully in the United States?");
+  assert.match(box.label, /above acknowledgement: .*background check/);
+  await page.close();
+});
+
 test("a Paylocity pay answer fills the period, the least and the most", async () => {
   const page = await browser.newPage();
   await page.setContent(`<form><input type="file"><select id="info.desiredSalaryType"><option value="">--</option><option>Hourly</option><option>Yearly</option></select>

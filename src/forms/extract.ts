@@ -99,6 +99,9 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const others = [...p.querySelectorAll<HTMLInputElement>("input:not([type=hidden]),select,textarea")].filter((x) => x !== el && (!name || x.name !== name));
         if (others.some(visible)) return undefined;
         const loose = [...p.querySelectorAll("label")].find((l) => !l.control && !l.hasAttribute("aria-labelledby") && textOf(l));
+        // Paylocity: the label asks the list drawn between it and this box to tick.
+        const between = (x: Element) => Boolean(loose && loose.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING && x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && !x.contains(el));
+        if (el.matches("[type=radio],[type=checkbox]") && [...p.querySelectorAll("[role=combobox],button[aria-haspopup=listbox]")].some(between)) return undefined;
         if (loose) return loose;
       }
       return undefined;
