@@ -150,3 +150,10 @@ test("a dotted abbreviation neither ends a sentence nor hides the degree it stan
   for (const fine of ["I hold a B.A. in Public Policy.", "I hold a BA in Public Policy.", "I work in the U.S. and speak Spanish.", "I worked for Dr. Lee and spoke Spanish."]) assert.deepEqual(checkProse(fine, own), [], fine);
   for (const not of ["I hold a B.S. in Physics.", "I earned an M.B.A. in 2015."]) assert.deepEqual(checkProse(not, own).map((b) => b.sentence), [not]);
 });
+
+test("a degree or license comes from the person, never from the posting's words", () => {
+  const own = "Bachelor of Arts in Public Policy. Lived in Boston, MA.";
+  const posting = "Bachelor of Science preferred. Registered Nurse license a plus. Job Description: Microsoft SharePoint. Office in Boston, MA.";
+  for (const not of ["I hold a B.S. in Public Policy.", "I hold a BS in Public Policy.", "I am an R.N.", "I am an RN.", "I have an M.S. in Public Policy.", "I have a J.D.", "I have an M.A. in Public Policy."]) assert.equal(checkProse(not, own, posting).length, 1, not);
+  for (const fine of ["I hold a B.A. in Public Policy.", "My BA covered policy.", "I live near Boston, MA."]) assert.deepEqual(checkProse(fine, own, posting), [], fine);
+});

@@ -180,8 +180,22 @@ const inCorpus = (n: string, corpus: string) => corpus.includes(` ${n.replace(/[
 function unknownNames(text: string, allowed: string): string[] {
   const corpus = corpusOf(allowed);
   const inits = initialisms(allowed);
-  // "B.S." is the BS that "Bachelor of Science" gives.
-  return [...namesIn(text)].filter((n) => ![n, n.replace(/\./g, "")].some((w) => w === "us" || inCorpus(w, corpus) || inits.has(w)));
+  // Degrees and licenses are checked on their own, by unbackedCredentials.
+  return [...namesIn(text)].filter((n) => n !== "u.s" && !(n.replace(/\./g, "") in CREDENTIALS && n.includes(".")) && !inCorpus(n, corpus) && !inits.has(n));
+}
+
+/** Degrees and licenses by their letters, and the words that say the same. */
+const CREDENTIALS: Record<string, RegExp> = {
+  ba: /bachelor'?s? of arts/i, bs: /bachelor'?s? of (applied )?science/i, bba: /bachelor'?s? of business/i, bfa: /bachelor'?s? of fine arts/i, bsn: /bachelor'?s? of science in nursing/i,
+  ma: /master'?s? of arts/i, ms: /master'?s? of science/i, mba: /master'?s? of business/i, mfa: /master'?s? of fine arts/i, msw: /master'?s? of social work/i, phd: /doctor(ate)? (of|in) philosophy|doctorate/i,
+  jd: /juris doctor/i, md: /doctor of medicine/i, rn: /registered nurse/i, lpn: /licensed practical nurse/i, cna: /certified nurs(e|ing) assistant/i, cpa: /certified public accountant/i, emt: /emergency medical technician/i,
+};
+/** A degree or license in `text` that `own` doesn't hold. "Boston, MA" is a place, and "MS Office" a product. */
+function unbackedCredentials(text: string, own: string): string[] {
+  const letters = (s: string) => s.replace(/\./g, "").toLowerCase();
+  const held = new Set((own.replace(/, (MA|MS|MD)\b/g, "").match(/\b[A-Z][A-Za-z.]{1,5}/g) ?? []).map(letters));
+  const found = [...text.matchAll(/\b(?:[Aa]n?|[Mm]y)\s+([A-Z][A-Za-z]{1,3})\b(?!\s+[A-Z])/g), ...text.matchAll(/\b([A-Z][a-z]?\.(?:[A-Z]\.?)+)(?![a-z])/g)].map((m) => m[1]);
+  return [...new Set(found)].filter((f) => letters(f) in CREDENTIALS && !held.has(letters(f)) && !CREDENTIALS[letters(f)].test(own));
 }
 
 // ---------------- scope ----------------
@@ -285,6 +299,7 @@ export function checkProse(text: string, allowed: string, posting = ""): { sente
       return !(restating && postSentences.some((p) => p.q.some((s) => supports(s, q)) && [...p.stems].some((w) => w.length >= 4 && stems.has(w))));
     });
     const names = unknownNames(sentence, `${allowed}\n${posting}`);
+    if (FIRST_PERSON.test(sentence)) names.push(...unbackedCredentials(sentence, allowed).filter((c) => !names.includes(c.toLowerCase())));
     const claimed = FIRST_PERSON.test(sentence) ? [...toolsIn(sentence)].filter((t) => !inCorpus(t, ownCorpus) && !names.includes(t)) : [];
     if (nums.length || names.length || claimed.length) {
       bad.push({ sentence, problem: [...nums.map((q) => q.raw), ...names, ...claimed.map((t) => `${t} (only the posting names it)`)].join(", ") });
