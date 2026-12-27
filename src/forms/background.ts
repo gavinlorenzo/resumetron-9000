@@ -1,6 +1,6 @@
 import { OPEN_ENDED, ended, latestJob } from "../latest.ts";
 import { fullState } from "../places.ts";
-import { type Pool, UNFINISHED } from "../schema.ts";
+import { MAY_HAVE_STOPPED, type Pool, UNFINISHED } from "../schema.ts";
 import { normalize } from "../util.ts";
 import type { Applicant } from "./judge.ts";
 
@@ -153,7 +153,7 @@ const unfinishedDegree = (e: Studies) =>
   /\b(not (completed|finished|awarded|earned)|did not (finish|complete|graduate)|no degree|withdr[ae]w\w*|(degree|program) (incomplete|unfinished))\b/i.test(detailsOf(e));
 
 /** "60 credits completed" beside a degree: it may be all they did there, so only they can say whether they finished. */
-export const maybeUnfinished = (e: Studies) => /\b\d{1,2} (\w+ )?credits?\b/i.test(detailsOf(e));
+export const maybeUnfinished = (e: Studies) => /\b\d{1,2} (\w+ )?credits?\b/i.test(detailsOf(e)) || MAY_HAVE_STOPPED.test(e.degree);
 
 export const LEVELS = [/^associate/i, /^bachelor/i, /^master/i, /^(doctor|juris)/i];
 

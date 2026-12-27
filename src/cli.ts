@@ -1054,7 +1054,8 @@ program
           if (!nameParts(contact).last) log(`note forms ask for a first and a last name separately. Add the last name under contact in ${path}: lastName: "..."`);
         }
         if (what === "goal") {
-          const { locations, blockedCompanies } = loadGoal(w);
+          const { locations, blockedCompanies, eligibility } = loadGoal(w);
+          if (eligibility.degree) log(`     highest finished degree: ${eligibility.degree}`);
           await withLedger((ledger) => {
             const seen = (ledger.db.prepare("SELECT DISTINCT company FROM jobs").all() as { company: string }[]).map((r) => r.company);
             for (const b of blockedCompanies) {

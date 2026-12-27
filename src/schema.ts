@@ -232,8 +232,11 @@ const degreeHeld = (said: string): string | null => {
   if (/^[\s,;.&]*(and |but )*((now|currently|i am|i'm) )*((working|pursuing|studying|enrolled)\b[^,;]*\b(master|mba|m\.?[as]\b|ph\.?\s?d|doctor|law degree|j\.?d)|(master'?s?|mba|ph\.?\s?d\.?|doctoral|law|j\.?d\.?) (degree )?(student|candidate|in progress))/i.test(rest)) return DEGREES[at][0];
   // Someone working toward a master's or a doctorate may hold a bachelor's or more. Their schools say which, so nothing is assumed.
   if (UNFINISHED.test(rest)) return at < 2 ? "none" : null;
+  if (MAY_HAVE_STOPPED.test(text)) return text;
   return rest === "" || /^\(?(finished|completed|earned|done)?[, ]*((19|20)\d\d)?\)?$/.test(rest) && !(Number(rest.match(/\d{4}/)?.[0]) > new Date().getFullYear()) ? DEGREES[at][0] : text;
 };
+/** Words that tell more than a degree and its subject, such as "BA in History, left early". What happened is theirs to say plainly. */
+export const MAY_HAVE_STOPPED = /\b(left|still|paused|on hold|on (a )?(break|leave)|semesters?|almost|nearly|(first|second|third|fourth|final|last)[- ]year|now|quit|stopped|withdr\w+|never|remaining|to go|short of|until|which|yet to)\b/i;
 /** Words beside a degree that say it isn't finished. "Communication Studies" and "Student Affairs" are subjects. */
 export const UNFINISHED = /\b(expected|in progress|pursuing|studying|years? of stud(y|ies)|my studies|stud(y|ies) (ongoing|continu\w+)|student(?! (affairs|development|services|personnel|counsel\w+))|candidate|candidacy|abd|all but dissertation|current\w*|not (yet )?(finished|completed?|done|earned)|unfinished|incomplete|partial|dropped|working (on|towards?))\b/i;
 
