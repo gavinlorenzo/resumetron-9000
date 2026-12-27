@@ -334,9 +334,17 @@ const sameField = (k: Known, f: FormField) => k.label === f.label && k.kind === 
 const passed = (f: FormField, value: string | string[]) =>
   (f.kind === "date" || Boolean(f.format) || /^\s*([a-z]{3,9}\.? \d{1,2}(st|nd|rd|th)?,? \d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d\d-\d\d)\s*$/i.test(String(value))) && !f.history && !f.section && /\b(start|available|availability|begin)\b/i.test(f.label) && Date.parse(String(value).replace(/(\d)(st|nd|rd|th)\b/i, "$1")) < Date.now() - 86_400_000;
 
-/** An email, phone or link box holding something else: never sent, whatever it was read from. */
+/** "2021" in a box that wants MM/YYYY: Paylocity's calendar turns it into nonsense without complaint. */
+const partDate = (f: FormField, value: string | string[]) =>
+  f.kind === "text" && Boolean(f.format) && !new RegExp(`^\\s*${f.format!.replace(/YYYY/, "\\d{4}").replace(/MM|DD/g, "\\d{1,2}")}\\s*$`).test(String(value));
+
+/** What a form that has "Currently Working Here" ticked no longer asks about that job. */
+const WORKS_THERE = /^(i )?(am )?(currently|still|presently) (work|employ)\w*( here| there)?$/i;
+const ONCE_LEFT = /^your latest job: (end date|reason for leaving)\b/i;
+
+/** An email, phone, link or date box holding something else: never sent, whatever it was read from. */
 export const malformed = (f: FormField, value: string | string[]) => {
-  if (passed(f, value)) return true;
+  if (passed(f, value) || partDate(f, value)) return true;
   if (f.kind === "number" && !/\d/.test(String(value))) return true;
   const asks = ["text", "email", "tel"].includes(f.kind) && !f.history ? fieldFor(f.label) : undefined;
   if (f.kind === "url") return !/\w\.\w/.test(String(value)); // "None" is refused when the form is sent
@@ -421,11 +429,13 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   if (address && street && box(/^((home|current) )?city$/) && out.get(address)?.status === "fill") {
     out.set(address, { field: address, status: "fill", value: unit && !hasUnitBox ? `${street}, ${unit}` : street, source: "identity" });
   }
+  const worksThere = [...out.values()].some((r) => r.status === "fill" && r.field.kind === "checkbox" && WORKS_THERE.test(r.field.label) && r.value === "true");
   return fields.map((f) => {
+    if (worksThere && ONCE_LEFT.test(f.label)) return { field: f, status: "skip", reason: "you still work there" };
     const r = out.get(f)!; // page order
     if (r.status !== "fill" && r.status !== "draft" && f.value) return mayStay(f, pool) ? { field: f, status: "skip", reason: `the form already says "${f.value}"` } : r.status === "skip" ? missing(f, "the form came with this answer, and you haven't said it") : r;
     if (r.status === "fill" && f.kind === "checkbox" && f.required && r.value === "false") return missing(f, "the form only goes out with this box ticked, and nothing you've said agrees to it");
-    return r.status === "fill" && malformed(f, r.value) ? missing(f, f.kind === "url" ? "it only takes a link" : passed(f, r.value) ? "the date has already passed" : "your answers don't hold this contact detail") : r;
+    return r.status === "fill" && malformed(f, r.value) ? missing(f, f.kind === "url" ? "it only takes a link" : passed(f, r.value) ? "the date has already passed" : partDate(f, r.value) ? `it wants the whole date (${f.format}), and your answers say only "${r.value}"` : "your answers don't hold this contact detail") : r;
   });
 }
 

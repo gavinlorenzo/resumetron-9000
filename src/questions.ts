@@ -113,7 +113,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
   for (const { file } of waiting) {
     for (const f of file.fields.filter((f) => isOpen(f) && !theirsAlone(f.label) && !aboutThisJob(f.label) && !bareDate(f.label) && !saysTooLittle(f.label))) {
       const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
-      const field = { rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [] };
+      const field = { rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [], format: f.format };
       const r = own && settle(field, own.answer, "bank", "your answer to this question");
       if (r?.status === "fill" && !malformed(field, r.value)) decided.set(keyOf(f), r);
     }
@@ -128,7 +128,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
         const none = v.verdict === "ask" ? declines(batch[k]) : undefined;
         if (none) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: "llm", value: none, because: "you haven't said, so it declines to answer" });
         // An empty LinkedIn answer can't go in a box that takes only a link.
-        if (v.verdict === "answer" && !malformed({ rtId: "", label: batch[k].label, kind: batch[k].kind, required: batch[k].required, options: [] }, v.value)) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
+        if (v.verdict === "answer" && !malformed({ rtId: "", label: batch[k].label, kind: batch[k].kind, required: batch[k].required, options: [], format: batch[k].format }, v.value)) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
       }
     }
   }

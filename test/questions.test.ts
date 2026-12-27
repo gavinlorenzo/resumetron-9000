@@ -106,6 +106,20 @@ test("a date a form wants in full is read again with its format, so a year alone
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("a year alone never goes in a month and year box, and a job they still have needs no end date", async () => {
+  const box = (label: string, more: Partial<FormField> = {}): FormField => ({ rtId: label, kind: "text", label, required: true, options: [], history: true, ...more });
+  const fields = [
+    box("Your latest job: Start Date", { format: "MM/YYYY" }),
+    box("Your latest job: End Date", { format: "MM/YYYY" }),
+    box("Your latest job: Reason for Leaving"),
+    box("Currently Working Here", { kind: "checkbox", required: false, history: undefined }),
+  ];
+  const says = (start: string, here: string) => [{ match: exactMatch(fields[0].label), answer: start }, { match: exactMatch(fields[1].label), answer: "03/2025" }, { match: exactMatch(fields[2].label), answer: "Moved away" }, { match: exactMatch(fields[3].label), answer: here }];
+  const read = async (start: string, here: string) => (await resolveFields(fields, formInputs(pool, says(start, here)))).map((r) => (r.status === "fill" ? r.value : r.status));
+  assert.deepEqual(await read("2021", "Yes"), ["needs_human", "skip", "skip", "true"]);
+  assert.deepEqual(await read("08/2021", "No"), ["08/2021", "03/2025", "Moved away", "false"]);
+});
+
 test("a late confirmation keeps the day the application was sent", async () => {
   const { Ledger } = await import("../src/ledger.ts");
   const ledger = new Ledger(":memory:");
