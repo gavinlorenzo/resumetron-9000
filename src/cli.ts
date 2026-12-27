@@ -535,7 +535,8 @@ program
     return withLedger((ledger) => {
       const row = ledger.must(id);
       if (!SENT.has(row.status) && outcome !== "submitted") throw new Error(`${row.company} | ${row.title} was never sent, as far as this tool knows. If it was, record that first: resumetron outcome ${row.id.slice(0, 8)} submitted`);
-      if (!SENT.has(row.status)) ledger.setStatus(row.id, "submitted", { reason: "submitted (recorded by you)", force: true });
+      // Any word from the employer also settles that an uncertain one arrived.
+      if (row.status !== "submitted") ledger.setStatus(row.id, "submitted", { reason: "submitted (recorded by you)", force: true });
       if (outcome === "submitted") return log(`Recorded: ${row.company} | ${row.title}: submitted`);
       ledger.setOutcome(row.id, outcome as Outcome, true);
       ledger.note("outcome", `${row.company} | ${row.title}: ${outcome} (recorded by you)`);

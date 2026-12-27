@@ -1,7 +1,7 @@
 import type { Config } from "./config.ts";
 import { ownAddress } from "./email.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
-import { type JobRow, type Ledger, employerForm, screenOf } from "./ledger.ts";
+import { type JobRow, type Ledger, type ScreenDetail, employerForm, screenOf } from "./ledger.ts";
 import type { Goal, Job } from "./schema.ts";
 
 /** Whether Resumetron can send this application itself: a form it fills, or an email address the posting gives. */
@@ -36,8 +36,9 @@ export function matchesWaiting(ledger: Ledger, cfg: Config, breadth: Goal["bread
   };
 }
 
-/** How much of the line can go out as it stands: ", 9 of them with every question answered and 8 with only the first step read". */
+/** How much of the line can go out as it stands: ", 9 of them with every question answered, 2 with an essay still to write". */
 export function formsRead(line: JobRow[]): string {
-  const n = (part: "all" | "first step") => line.filter((r) => screenOf(r).formRead === part).length;
-  return line.length ? `, ${n("all")} of them with every question answered${n("first step") ? ` and ${n("first step")} with only the first step read` : ""}` : "";
+  const n = (part: ScreenDetail["formRead"]) => line.filter((r) => screenOf(r).formRead === part).length;
+  const rest = [n("essays") ? `${n("essays")} with a longer answer still to write` : "", n("first step") ? `${n("first step")} with only the first step read` : ""].filter(Boolean);
+  return line.length ? `, ${[`${n("all")} of them with every question answered`, ...rest].join(", ")}` : "";
 }

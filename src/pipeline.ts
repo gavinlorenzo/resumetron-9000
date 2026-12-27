@@ -8,7 +8,6 @@ import { syncInbox } from "./inbox.ts";
 import { canSend, formsRead, resting, wantsPerson } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
 import { fullState } from "./places.ts";
-import { isPaylocityUrl } from "./forms/paylocity.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { type GateHit, checkGates, withLevels } from "./gates.ts";
 import { onlyPreferred } from "./instructions.ts";
@@ -389,7 +388,7 @@ function workAhead(ctx: Ctx, { mode, rejectIfClosed }: Pick<Run, "mode" | "rejec
       if (ready) return { packet: ready };
       // Read the form before writing anything for it: one only you can answer costs no tokens.
       const blocked = await checkForm(quiet, p.job, packetDir(ctx.ws.applications, p.job), mode);
-      return blocked ? { blocked } : { packet: await preparePacket(quiet, p.job, mode, p.standard) };
+      return typeof blocked !== "string" ? { blocked } : { packet: await preparePacket(quiet, p.job, mode, p.standard) };
     })();
     result.catch(() => {}); // reported when its turn comes
     started.set(p.job.id, { host: new URL(p.job.applyUrl).host, lines, result });
@@ -539,8 +538,8 @@ async function readAhead(ctx: Ctx, { mode, sendable, bump }: Run): Promise<void>
     const dir = packetDir(ctx.ws.applications, job);
     try {
       const blocked = await checkForm(ctx, job, dir, mode);
-      if (!blocked) {
-        ledger.setScreen(row.id, { ...screenOf(row), formRead: isPaylocityUrl(job.applyUrl) ? "first step" : "all" });
+      if (typeof blocked === "string") {
+        ledger.setScreen(row.id, { ...screenOf(row), formRead: blocked });
         continue;
       }
       ledger.setStatus(row.id, blocked.status, { reason: blocked.detail, stop: blocked.stop, packet_dir: dir });

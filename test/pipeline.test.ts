@@ -241,7 +241,7 @@ test("with today's applications used up, waiting forms are read so their questio
   assert.match(unanswered.reason!, /authorized to work/);
   const answered = await full();
   assert.equal(answered.status, "matched");
-  assert.equal(screenOf(answered).formRead, "all");
+  assert.equal(screenOf(answered).formRead, "essays", "its essay is written with the resume, so the form isn't finished yet");
 });
 
 test("a trial run ends with a resume to look at, even when every form has a question only you can answer", async () => {

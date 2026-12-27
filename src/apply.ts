@@ -19,7 +19,7 @@ import { type Llm, completeJson } from "./llm/index.ts";
 import { notAJob } from "./legitimacy.ts";
 import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packets.ts";
 import { addCoverLetter } from "./prepare.ts";
-import type { Stop } from "./ledger.ts";
+import type { ScreenDetail, Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
 import { readAsks } from "./instructions.ts";
 import { isBambooUrl, isBreezyUrl } from "./sources.ts";
@@ -178,14 +178,17 @@ async function pastCrash<T>(ctx: Ctx, job: Job, work: () => Promise<T>): Promise
 }
 
 /** Reads a form with nothing prepared yet. Returns what stops it, or undefined when it can be completed. */
-export const checkForm = (ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): Promise<FormResult | undefined> => pastCrash(ctx, job, () => readOnce(ctx, job, dir, mode));
+export const checkForm = (ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): Promise<FormResult | FormRead> => pastCrash(ctx, job, () => readOnce(ctx, job, dir, mode));
 
-async function readOnce(ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): Promise<FormResult | undefined> {
-  if (!isWorkdayUrl(job.applyUrl) && !job.autoApplicable) return undefined;
+/** How much of a form is answered once it has been read, when nothing in it needs the person. */
+type FormRead = NonNullable<ScreenDetail["formRead"]>;
+
+async function readOnce(ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): Promise<FormResult | FormRead> {
+  if (!isWorkdayUrl(job.applyUrl) && !job.autoApplicable) return "all";
   const page = await ctx.browser.newPage();
   try {
     // Workday shows its questions only after signing in, so this only makes sure the posting opens.
-    if (isWorkdayUrl(job.applyUrl)) return workdayClosed(await openAdvert(page, job.applyUrl, ctx.cfg.browser.navigationTimeoutMs));
+    if (isWorkdayUrl(job.applyUrl)) return workdayClosed(await openAdvert(page, job.applyUrl, ctx.cfg.browser.navigationTimeoutMs)) ?? "all";
     const fields = await openForm(ctx, page, job);
     if (!fields) throw new TurnedAway(job.applyUrl, "it showed no application form", "no_form");
     const pitch = notAJob(`${await page.locator("body").innerText().catch(() => "")}\n${fields.map((f) => f.label).join("\n")}`);
@@ -198,7 +201,7 @@ async function readOnce(ctx: Ctx, job: Job, dir: string, mode: Config["mode"]): 
     writeFields(ctx, job, { ...packet, coverText: undefined }, resolutions);
     const out = ruledOut(resolutions);
     if (out) return out;
-    if (!unresolved.length) return undefined;
+    if (!unresolved.length) return isPaylocityUrl(job.applyUrl) ? "first step" : resolutions.some((r) => r.status === "draft" && !isCoverField(r.field)) ? "essays" : "all";
     return { status: "needs_human", detail: needYou(unresolved, []) };
   } finally {
     await page.close().catch(() => {});

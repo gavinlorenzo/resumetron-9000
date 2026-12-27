@@ -104,7 +104,7 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - What is your LinkedIn address, if you have one?
 - For your last job: its street address with ZIP code and county, why you left, and your supervisor's name, title, phone and email if I may give them out.
 - If you want remote work: do you have your own computer and a quiet room, and who is your internet provider and how fast is it?
-- One or two short true stories, such as a problem you solved at work or a difficult customer. Many forms ask for one.
+- Three or four short true stories, a sentence or two each: a problem you solved, a difficult customer or coworker, a time you had to juggle priorities, something you are proud of. Many forms ask for one.
 - When did you start and finish your last school, or when will you graduate?
 - Unless you say otherwise, I'll accept privacy notices and texts about an application, certify that your answers are true, and decline questions about gender, race, orientation, veteran status and disability. Is that all right?
 

@@ -70,7 +70,8 @@ export interface ScreenDetail {
   /** The employer's own site was searched for a form. */
   siteSearched?: boolean;
   /** Its form was read ahead of time, and every question seen has an answer. Paylocity shows the later steps only once the first is filled in. */
-  formRead?: "all" | "first step";
+  /** essays: every question but the ones whose answers are written with the resume. */
+  formRead?: "all" | "essays" | "first step";
   /** The bar its score alone fell short of. With a lower bar it counts again. */
   under?: number;
   /** It was in a daily email already. */

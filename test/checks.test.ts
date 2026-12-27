@@ -199,6 +199,13 @@ test("an answer cut off at a comma is refused, and a setting left blank is not",
   rmSync(dir, { recursive: true });
 });
 
+test("the line says how much of each form is answered", async () => {
+  const { formsRead } = await import("../src/sendable.ts");
+  const row = (formRead?: string) => ({ screen: JSON.stringify({ formRead }) }) as never;
+  assert.equal(formsRead([row("all"), row("essays"), row("first step"), row()]), ", 1 of them with every question answered, 1 with a longer answer still to write, 1 with only the first step read");
+  assert.equal(formsRead([]), "");
+});
+
 test("job dates are read the ways people write them", async () => {
   const { endOf } = await import("../src/latest.ts");
   const { inProgress } = await import("../src/forms/background.ts");
