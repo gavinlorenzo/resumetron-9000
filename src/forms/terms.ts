@@ -7,9 +7,9 @@ const SERIOUS =
   /\barbitrat\w*|\bjury trial\b|\b(background|credit|criminal|consumer)\b.{0,40}\b(checks?|investigations?|screenings?|reports?)\b|\bdrug[- ]?(free|test\w*|screen\w*)|\b(test|screen)(ed|ing)? for (illegal )?drugs\b|\bdrug (and|or|&) alcohol\b|\bnon[- ]?(compet|solicit)\w*|\bnot to compete\b|\bwaive[rds]?\b|\bclass action\b|\brelease\b.{0,80}\b(liability|claims)\b|\bmedical exam\w*/i;
 /** Words that make someone agree, as opposed to a note about how the employer hires. */
 const COMMITS =
-  /\bi (\w+ ){0,3}(agree|consent|authori[sz]e|understand|acknowledge|accept|certify|waive|release|will)\b|\bby (submitting|signing|clicking|checking|ticking|applying|typing|continuing|selecting|pressing|providing)\b|\byou (\w+ ){0,2}(agree|consent|authori[sz]e|acknowledge|accept|waive)\b|\backnowledge?ments?\b|^\W*(i )?(agreed?|accept(ed)?|acknowledged?)\W*$/i;
+  /\bi (\w+ ){0,3}(agree|consent|authori[sz]e|understand|acknowledge|accept|certify|waive|release|will)\b|\bby (submitting|signing|clicking|checking|ticking|applying|typing|continuing|selecting|pressing|providing)\b|\byou (\w+ ){0,2}(agree|consent|authori[sz]e|acknowledge|accept|waive)\b|\bconstitutes? (\w+ ){0,3}(consent|acceptance|agreement)\b|\b(the )?(applicant|undersigned) (\w+ ){0,2}(agrees|consents|authori[sz]es|acknowledges|accepts|waives)\b|\backnowledge?ments?\b|^\W*(i )?(agreed?|accept(ed)?|acknowledged?)\W*$/i;
 /** Sending or signing agrees to these, whatever is answered in the box beside them. */
-const REGARDLESS = /\bby (submitting|signing|applying|typing|continuing)\b|^\W*i\b/i;
+const REGARDLESS = /\bby (submitting|signing|applying|typing|continuing|clicking|pressing|selecting)\b|\b(submission|submitting) of\b|\b(applicant|undersigned)\b|^\W*i\b/i;
 
 const sentences = (text: string) => text.replace(/\s+/g, " ").split(/(?<=[.!?;])\s+/).map((s) => s.trim());
 
@@ -48,11 +48,11 @@ export async function unjudgedTerms(page: Page, all: Resolution[]): Promise<stri
     // A frame that never finishes loading would hold everything up.
     const { lines, documents, folded } = await Promise.race([reading, new Promise<never>((_, late) => setTimeout(late, 3000))]).catch(() => ({ lines: [], documents: [], folded: [] }));
     const main = frame === page.mainFrame();
-    if (main) pageAgrees = lines.filter((l) => COMMITS.test(l) && l.length < 400);
+    if (main) pageAgrees = lines.filter((l) => COMMITS.test(l));
     for (const [i, line] of lines.entries()) {
       const hits = uncovered(line);
       if (!hits.length) continue;
-      const near = lines.slice(Math.max(0, i - 15), i + 16).filter((l) => l !== line && COMMITS.test(l) && l.length < 400);
+      const near = lines.slice(Math.max(0, i - 15), i + 16).filter((l) => l !== line && COMMITS.test(l));
       // A document shown inside the page is there to be agreed to.
       if (main && !COMMITS.test(line) && !near.length) continue;
       for (const s of hits) found.add(s);
@@ -65,6 +65,6 @@ export async function unjudgedTerms(page: Page, all: Resolution[]): Promise<stri
     }
   }
   if (!found.size) return undefined;
-  const says = [...agreeing].slice(0, 6).join(" ");
+  const says = [...agreeing].slice(0, 6).map((l) => l.slice(0, 400)).join(" ");
   return `${says && `${says}: `}${[...found].join(" ")}`.slice(0, 5000);
 }

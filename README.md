@@ -48,6 +48,8 @@ To send applications you've looked over, run `resumetron apply <id> <id>`, or `r
 
 When you're happy with what you see, run `resumetron skip <id>` on any application you don't want sent, set `submit: auto` in `~/.resumetron/config.yaml` and run `resumetron schedule install --every 6`. Until then, every application waits for `resumetron apply <id>`.
 
+Many forms agree to something when they are sent. It asks you about background checks, drug tests, arbitration and the like unless you've said yes to them, but it can miss terms shown as an image or worded in an unusual way.
+
 ## It does not lie for you
 
 Code enforces these rules. They don't depend on the model following a prompt.

@@ -346,6 +346,7 @@ test("a box to agree to is read with all of its terms, or left to the person", a
   for (const says of ["Agreed", "Acknowledged", "Yes", "I've read and understood the above statement"]) assert.match((await only(`<p>${filler}I will take a drug test.</p><label><input type="checkbox"> ${says}</label>`)).label, /drug test/, says);
   assert.match((await only(`<p>${filler}I will take a drug test.</p><label>Acknowledgement <select><option value="">Select</option><option>I agree</option></select></label>`)).label, /drug test/);
   assert.match((await only(`<p>I certify that everything in this application is true.</p><textarea readonly>I will take a drug test.</textarea><label><input type="checkbox"> I agree</label>`)).label, /drug test/);
+  assert.equal((await only(`<iframe srcdoc="x"></iframe><label><input type="checkbox"> I have read this document and certify that everything is true</label>`)).unreadTerms, true);
   assert.equal((await only(`<p>I certify that everything in this application is true.</p><iframe srcdoc="I will take a drug test."></iframe><label><input type="checkbox"> I agree</label>`)).unreadTerms, true);
   await page.close();
 });
@@ -373,6 +374,10 @@ test("anything serious a page commits them to is asked about, unless a question 
   const lines = Array.from({ length: 9 }, (_, i) => `<p>${i + 1}. We keep records.</p>`).join("");
   assert.match((await asks(`<p>By typing your name you accept each line below.</p>${lines}<p>10. Disputes go to arbitration.</p><label>Name <input></label>`))!.field.label, /^By typing your name .*: Disputes go to arbitration/);
   assert.match((await asks(`<p>By typing your name you accept this statement.</p><details><summary>Show more</summary>Disputes go to arbitration.</details><label>Name <input></label>`))!.field.label, /arbitration/);
+  assert.match((await asks(`<p>By submitting this application you accept the conditions. ${"We keep records. ".repeat(40)}</p><p>Disputes go to arbitration.</p>`))!.field.label, /arbitration/);
+  assert.ok(await asks(`<p>Submission of this application constitutes consent to a drug test.</p>`));
+  assert.ok(await asks(`<p>The applicant consents to a drug test.</p><label>Name <input></label>`));
+  assert.ok(await asks(`<label><input type="checkbox"> Send me job alerts. By clicking Submit, you agree to binding arbitration.</label>`, [], "skip"));
   assert.ok(await asks(`<p>By submitting, I give up my right to a jury trial and agree to be tested for drugs.</p>`));
   const typed = `<p>By typing my name below, I authorize a background check and accept binding arbitration.</p><label>Type your full name <input></label>`;
   const asked = await asks(typed);

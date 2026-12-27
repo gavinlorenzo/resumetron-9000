@@ -540,7 +540,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         if (text.length >= 40 || !(vague || /\b(above|foregoing|preceding)\b/i.test(says))) break;
       }
       if (/\b(below|following)\b/i.test(says)) text = `${text} ${between(outer(last, "last"), after && outer(after, "first")).text}`.trim();
-      return { text, found: (!hidden || /\bcertify\b.*\b(true|accurate|correct)\b/i.test(says)) && (!vague || text.length >= 40) };
+      return { text, found: (!hidden || (/\bcertify\b.*\b(true|accurate|correct)\b/i.test(says) && !/\b(read|accept\w*|agree\w*|consent|above|below|documents?|terms|policy)\b/i.test(says))) && (!vague || text.length >= 40) };
     };
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {

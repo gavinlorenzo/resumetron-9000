@@ -498,6 +498,11 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
   if (omitted.length) {
     return { status: "needs_human", detail: `Workday's Review page doesn't show what was answered for: ${omitted.map((o) => `${o.label} ("${o.value}")`).join("; ")}; check it before submitting${handoff}` };
   }
+  const unread = await askTerms(page, all, resolveInputs(ctx, job, packet, mode));
+  if (unread) {
+    writeFields(ctx, job, packet, all);
+    return { status: "needs_human", detail: `Workday's Review page: ${needYou([unread], [])}` };
+  }
   if (how === "walk") return { status: "ready", detail: `filled ${pages} Workday pages; it's at Review for you to submit` };
 
   const toShow = ctx.cfg.submit === "review" ? unseen(all, job) : undefined;
