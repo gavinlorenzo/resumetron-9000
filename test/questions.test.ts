@@ -338,6 +338,33 @@ test("a box to agree to is read with all of its terms, or left to the person", a
   const [signature, email] = await extractFields(page);
   assert.match(signature.label, /^Signature: .*arbitration/);
   assert.equal(email.label, "Confirm email");
+  // However the box is worded, its terms come along, and a document that can't be read isn't agreed to.
+  const only = async (html: string) => {
+    await page.setContent(`<form><label>First name <input></label>${html}</form>`);
+    return (await extractFields(page)).at(-1)!;
+  };
+  for (const says of ["Agreed", "Acknowledged", "Yes", "I've read and understood the above statement"]) assert.match((await only(`<p>${filler}I will take a drug test.</p><label><input type="checkbox"> ${says}</label>`)).label, /drug test/, says);
+  assert.match((await only(`<p>${filler}I will take a drug test.</p><label>Acknowledgement <select><option value="">Select</option><option>I agree</option></select></label>`)).label, /drug test/);
+  assert.match((await only(`<p>I certify that everything in this application is true.</p><textarea readonly>I will take a drug test.</textarea><label><input type="checkbox"> I agree</label>`)).label, /drug test/);
+  assert.equal((await only(`<p>I certify that everything in this application is true.</p><iframe srcdoc="I will take a drug test."></iframe><label><input type="checkbox"> I agree</label>`)).unreadTerms, true);
+  await page.close();
+});
+
+test("anything serious a page commits them to is asked about, unless a question carried it or they have agreed", async () => {
+  const { askTerms } = await import("../src/apply.ts");
+  const page = await browser.newPage();
+  const asks = async (html: string, answers: { match: string; answer: string }[] = []) => {
+    await page.setContent(`<form><label>First name <input></label>${html}</form>`);
+    const all = (await extractFields(page)).map((field) => ({ field, status: "fill" as const, value: "x", source: "bank" as const }));
+    return askTerms(page, all, formInputs(pool, answers));
+  };
+  const typed = `<p>By typing my name below, I authorize a background check and accept binding arbitration.</p><label>Type your full name <input></label>`;
+  const asked = await asks(typed);
+  assert.match(asked!.field.label, /background check and accept binding arbitration/);
+  assert.equal(await asks(typed, [{ match: `^${asked!.field.label.replace(/[.]/g, "\\.")}`, answer: "Yes" }]), undefined); // they said yes to these words
+  assert.match((await asks(`<iframe srcdoc="<p>Disputes go to arbitration.</p>"></iframe><label>Email <input></label>`))!.field.label, /arbitration/);
+  assert.equal(await asks(`<p>Would you take a drug test?</p><label>Would you take a drug test? <input></label>`), undefined); // a question of its own
+  assert.equal(await asks(`<p>New hires pass a background check before they start.</p><label>Email <input></label>`), undefined); // a note, not an agreement
   await page.close();
 });
 

@@ -101,6 +101,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const others = [...p.querySelectorAll<HTMLInputElement>("input:not([type=hidden]),select,textarea")].filter((x) => x !== el && (!name || x.name !== name));
         if (others.some(visible)) return undefined;
         const loose = [...p.querySelectorAll("label")].find((l) => !l.control && !l.hasAttribute("aria-labelledby") && textOf(l));
+        // The label asks the list drawn between it and these buttons (Paylocity).
+        if (loose && el.matches("[type=radio],[type=checkbox]") && [...p.querySelectorAll("[role=combobox],button[aria-haspopup=listbox]")].some((x) => !x.contains(el) && loose.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING && x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) return undefined;
         if (loose) return loose;
       }
       return undefined;
@@ -494,9 +496,9 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       if ((code && f.label === clean(code) && !/\s/.test(f.label)) || (answers && /^(yes|no|true|false)$/i.test(f.label))) f.label = unread;
       delete f.coded;
     }
-    const AGREES = /\b(agree|accept|acknowledge|consent|certify|confirm|attest|affirm|authori[sz]e|understand|have read)\b/i;
+    const AGREES = /\b(agree[ds]?|accept(ed|s|ance)?|acknowledg\w*|consent\w*|certif(y|ied|ies)|confirm(ed|s)?|attest|affirm|authori[sz]e|underst(and|ood)|have read)\b|['’]ve read\b/i;
     /** Words that agree without saying to what: "I have read and accept the above acknowledgement". */
-    const POINTS = /\b(i|we|you|do|have|has|been|read|reviewed|and|or|to|the|this|that|these|those|it|all|of|with|in|by|is|as|yes|no|not|hereby|here|box|checking|ticking|clicking|please|fully|carefully|agree[ds]?|accept(ed)?|acknowledge[ds]?|consent|certify|confirm|attest|affirm|understand|understood|above|below|foregoing|preceding|following|stated|listed|acknowledge?ments?|agreements?|statements?|certifications?|declarations?|disclaimers?|disclosures?|notices?)\b/gi;
+    const POINTS = /\b(i|we|you|do|have|has|been|read|reviewed|and|or|to|the|this|that|these|those|it|all|of|with|in|by|is|as|yes|no|not|hereby|here|box|checking|ticking|clicking|please|fully|carefully|agree[ds]?|accept(ed|s|ance)?|acknowledge[ds]?|consent|certify|confirm(ed)?|attest|affirm|understand|understood|above|below|foregoing|preceding|following|stated|listed|acknowledge?ments?|agreements?|statements?|certifications?|declarations?|disclaimers?|disclosures?|notices?)\b/gi;
     const CONTROL = "input:not([type=hidden]),select,textarea,[role=combobox],[role=radio],[role=checkbox],[role=switch],button[aria-haspopup],button[data-option]";
     const controls = [...scope.querySelectorAll(CONTROL)].filter((x) => visible(x) || (x.matches("[type=radio],[type=checkbox]") && visible(x.closest("label") ?? x.parentElement ?? x)));
     const labelFor = (x: Element) => x.closest("label") ?? (x as HTMLInputElement).labels?.[0];
@@ -505,16 +507,18 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const l = labelFor(x);
       return l && (l.contains(x) || (side === "last" ? follows(x, l) : follows(l, x))) ? l : x;
     };
-    /** Everything written between two boxes, lists included. */
-    const between = (from: Element | undefined, to: Element | undefined): string => {
+    /** Everything written between two boxes, with lists and text boxes that can only be read. A page shown inside this one can't be. */
+    const between = (from: Element | undefined, to: Element | undefined): { text: string; hidden: boolean } => {
       const range = document.createRange();
       range.selectNodeContents(scope);
       if (from) range.setStartAfter(from);
       if (to) range.setEndBefore(to);
       const part = range.cloneContents();
+      const hidden = [...part.querySelectorAll<HTMLIFrameElement>("iframe,embed,object")].some((e) => !/captcha|turnstile|challenges\./i.test(`${e.src} ${e.title} ${e.className}`) && e.style.display !== "none");
+      part.querySelectorAll<HTMLTextAreaElement>("textarea[readonly],textarea[disabled]").forEach((t) => t.replaceWith(` ${t.value || t.textContent} `));
       part.querySelectorAll("input,select,textarea,option,button,[role=listbox],script,style,noscript,svg").forEach((n) => n.remove());
       part.querySelectorAll("p,div,li,br,h1,h2,h3,h4,h5,h6,section,tr,td,legend,label").forEach((n) => n.after(" "));
-      return clean(part.textContent ?? "");
+      return { text: clean(part.textContent ?? ""), hidden };
     };
     /** What a box agrees to: the text since the box before it, and further up when it points at something "above". */
     const termsOf = (f: any, says: string): { text: string; found: boolean } => {
@@ -523,12 +527,17 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const after = controls.find((x) => follows(last, x) && !last.contains(x));
       const vague = !/[a-z]{3}/i.test(says.replace(POINTS, " "));
       let text = "";
+      let hidden = false;
       for (let i = before.length - 1; i >= -1; i--) {
-        text = between(before[i] && outer(before[i], "last"), outer(first, "first")).replace(f.label, " ").trim();
+        const above = between(before[i] && outer(before[i], "last"), outer(first, "first"));
+        hidden = above.hidden;
+        text = above.text;
+        if (text.startsWith(f.label)) text = text.slice(f.label.length).trim();
+        else if (text.endsWith(f.label)) text = text.slice(0, -f.label.length).trim();
         if (text.length >= 40 || !(vague || /\b(above|foregoing|preceding)\b/i.test(says))) break;
       }
-      if (/\b(below|following)\b/i.test(says)) text = `${text} ${between(outer(last, "last"), after && outer(after, "first"))}`.trim();
-      return { text, found: !vague || text.length >= 40 };
+      if (/\b(below|following)\b/i.test(says)) text = `${text} ${between(outer(last, "last"), after && outer(after, "first")).text}`.trim();
+      return { text, found: !hidden && (!vague || text.length >= 40) };
     };
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {
@@ -544,7 +553,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       // "I accept" agrees to whatever stands beside it, which may include a background check.
       const own = f.kind === "checkbox" ? f.options[0] ?? "" : "";
       const typed = !f.optionIds && f.kind !== "select" && f.kind !== "combobox";
-      if (typed ? !/\b(signature|sign (here|below)|initials?)\b(?!.*\bdate\b)/i.test(f.label) : !AGREES.test(`${f.label} ${f.kind === "radio" || f.kind === "checkbox-group" ? f.options.join(" ") : own}`)) continue;
+      if (typed ? !/\b(signature|sign (here|below)|initials?)\b(?!.*\bdate\b)/i.test(f.label) : !AGREES.test(`${f.label} ${f.options.length <= 5 ? f.options.join(" ") : own}`) && !(f.kind === "checkbox" && /^(yes|ok|i do)$/i.test(f.label))) continue;
       const box = document.querySelector(`[data-rt-id="${f.rtId}"]`)!;
       if (AGREES.test(own) && !textOf(entryTitle(box))) {
         f.label = own; // a box's own words, before any label near it

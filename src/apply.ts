@@ -12,6 +12,7 @@ import { type Sent, asksForCode, declineCookies, enterCode, fillForm, noticeOver
 import { type Applicant, applicantKey } from "./forms/judge.ts";
 import { isPaylocityUrl, nextStep, passResumePopup, stepOf } from "./forms/paylocity.ts";
 import { secondLook } from "./forms/proofread.ts";
+import { unjudgedTerms } from "./forms/terms.ts";
 import { type Resolution, type ResolveInputs, isCoverField, resolveFields, ruledOutReason } from "./forms/resolve.ts";
 import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, lengthened, openAdvert, personPassed, pressSubmit, recover, redact, requiredErrors, reviewOmissions, stepName, workdayTenant, verificationLinkIn } from "./forms/workday.ts";
 import { unfinished } from "./guard.ts";
@@ -138,6 +139,18 @@ export class TurnedAway extends Error {
 
 /** The job's own page no longer exists. */
 export class Gone extends Error {}
+
+/** Asks about anything serious the page commits them to that no box on it carried. Returns it when nothing they've said agrees. */
+export async function askTerms(page: Page, all: Resolution[], inp: ResolveInputs): Promise<(Resolution & { status: "needs_human" }) | undefined> {
+  const label = await unjudgedTerms(page, all.flatMap((r) => [r.field.label.replace(/^(asked again, under|under|after) ".*?": /i, ""), ...r.field.options])); // the line a name stands under was never judged
+  if (!label) return undefined;
+  const field = { rtId: "", kind: "checkbox" as const, label, required: true, options: ["I agree"] };
+  const [answer] = await resolveFields([field], inp);
+  const agreed = answer.status === "fill" && answer.value === "true";
+  const asked: Resolution = agreed || answer.status === "needs_human" ? answer : { field, status: "needs_human", reason: "sending the form agrees to this" };
+  all.push(asked);
+  return needsHuman(asked) ? asked : undefined;
+}
 
 /** Opens a hosted form and reads its fields; null when the page has no application form. A page can come up empty once, so it gets a second try. */
 const openForm = async (ctx: Ctx, page: Page, job: Job, resumePath?: string) => (await readForm(ctx, page, job, resumePath)) ?? (await readForm(ctx, page, job, resumePath));
@@ -348,6 +361,8 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
       failed.push(...(await overwritten(page, changed)).map((r) => r.field.label));
     }
     if (!unresolved.length && !failed.length) {
+      const unread = await askTerms(page, all, resolveInputs(ctx, job, packet, opts.mode));
+      if (unread) unresolved.push(unread);
       const here = all.splice(stepStart);
       unresolved.push(...(await secondLook(ctx.llm, page, here, applicant(ctx))));
       all.push(...here);
@@ -458,6 +473,8 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
     const failed = await fillForm(page, resolutions);
     for (const r of resolutions) if (r.status === "fill") answered.push({ label: r.field.label, value: Array.isArray(r.value) ? r.value.join(", ") : String(r.value) });
     if (!unresolved.length && !failed.length) {
+      const unread = await askTerms(page, all, resolveInputs(ctx, job, packet, mode));
+      if (unread) unresolved.push(unread);
       const doubts = await secondLook(ctx.llm, page, resolutions, applicant(ctx));
       for (const d of doubts) all.splice(all.findIndex((r) => r.field.label === d.field.label), 1, d);
       unresolved.push(...doubts);
