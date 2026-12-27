@@ -617,6 +617,18 @@ test("answers a site chose in advance stop the form, whatever they are drawn wit
   await page.close();
 });
 
+test("the apartment number always goes in one box or the other", async () => {
+  const lives = { ...pool, contact: { ...pool.contact, address: "88 Sample Ave, Apt 4B, Springfield, IL 62704" } };
+  const text = (label: string): FormField => ({ rtId: label, kind: "text", label, required: false, options: [] });
+  for (const label of ["Apartment, suite, unit, etc.", "Apartment, suite, etc. (optional)", "Apartment/Unit #", "Unit Number", "Suite/Apt #", "Apt", "Address Line 2", "Street Address 2", "Apartment complex name"]) {
+    const [street, second] = await resolveFields([text("Street Address"), text(label), text("City")], formInputs(lives, []));
+    const own = second.status === "fill";
+    assert.equal(street.status === "fill" && street.value, own ? "88 Sample Ave" : "88 Sample Ave, Apt 4B", label);
+    if (own) assert.equal(second.value, "Apt 4B", label);
+    assert.equal(own, label !== "Apartment complex name", label);
+  }
+});
+
 test("the resume box that fills in the form stays ticked", async () => {
   const [r] = await resolveFields([{ rtId: "a", kind: "checkbox", label: "Fill out application with my resume", required: false, options: [], value: "Yes" }], formInputs(pool, []));
   assert.equal(r.status, "skip");

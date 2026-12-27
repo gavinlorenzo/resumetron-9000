@@ -8,7 +8,7 @@ import { docToText } from "../resume/compose.ts";
 import { type Job, type Pool } from "../schema.ts";
 import { STATES, statesIn } from "../places.ts";
 import { escapeRegex, normalize, today } from "../util.ts";
-import { BACKGROUND, CITY, EMAIL, LEVELS, PHONE, asksForContact, attained, educationDate, fieldFor, inProgress, maybeUnfinished, nameParts, placeOf, school, statedDegree, streetParts, studied } from "./background.ts";
+import { BACKGROUND, CITY, EMAIL, LEVELS, PHONE, asksForContact, attained, educationDate, fieldFor, inProgress, maybeUnfinished, nameParts, placeOf, school, statedDegree, streetParts, studied, isUnitBox } from "./background.ts";
 import { type FormField, UNREAD, theySign } from "./extract.ts";
 import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutAsker, aboutThisJob, sentStatement, withAnswers } from "./judge.ts";
 
@@ -402,11 +402,12 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   // A form with a box for the city wants only the street under "Address".
   const [street, unit] = streetParts(pool.contact.address);
   const box = (re: RegExp) => fields.find((f) => !f.history && re.test(normalize(f.label)));
+  const hasUnitBox = fields.some((f) => !f.history && isUnitBox(f.label) && out.get(f)?.status === "fill");
   const address = box(/^((home|mailing|current) )?address$/);
   const line = box(/^((home|mailing|current) )?street( address)?( line 1)?$|^address line 1$/);
-  if (line && street && unit && !box(/^(address (line )?2|street address (line )?2|apartment|apt|suite|unit)\b/) && out.get(line)?.status === "fill") out.set(line, { field: line, status: "fill", value: `${street}, ${unit}`, source: "identity" });
+  if (line && street && unit && !hasUnitBox && out.get(line)?.status === "fill") out.set(line, { field: line, status: "fill", value: `${street}, ${unit}`, source: "identity" });
   if (address && street && box(/^((home|current) )?city$/) && out.get(address)?.status === "fill") {
-    out.set(address, { field: address, status: "fill", value: unit && !box(/^(address line 2|apartment|apt|suite|unit)\b/) ? `${street}, ${unit}` : street, source: "identity" });
+    out.set(address, { field: address, status: "fill", value: unit && !hasUnitBox ? `${street}, ${unit}` : street, source: "identity" });
   }
   return fields.map((f) => {
     const r = out.get(f)!; // page order

@@ -39,7 +39,7 @@ import { ATS_NAMES, type Ats, FILLABLE, boardFromUrl, checkBoard, searchSources,
 import { addSearch } from "./campaign.ts";
 import { checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
-import { errorMessage, safeFileName, shortHash } from "./util.ts";
+import { errorMessage, escapeRegex, safeFileName, shortHash } from "./util.ts";
 import {
   type Workspace, findProvider, initWorkspace, loadAnswers, loadConfig, loadGoal, loadPool, loadStandards, loadStories, workspaceAt, writeYaml,
 } from "./workspace.ts";
@@ -1065,7 +1065,11 @@ program
           const vague = locations.filter(tooVague);
           const states = locations.filter(wholeState);
           if (states.length && states.length < locations.length) log(`note ${states.map((s) => `"${s}"`).join(", ")} in ${path} takes in the whole state. If it belongs to a town, write the two together in quotes: "Springfield, IL"`);
-          const { country, state } = loadPool(w).contact;
+          const pool = loadPool(w);
+          const { country, state } = pool.contact;
+          const resume = docToText(pool);
+          const unlisted = loadGoal(w).eligibility.languages.map((l) => l.replace(/\s*\(.*$/, "").trim()).filter((l) => !/^english$/i.test(l) && !new RegExp(`\\b${escapeRegex(l)}\\b`, "i").test(resume));
+          if (unlisted.length) log(`note the resume doesn't mention ${unlisted.join(", ")}. To have it there, add it to a skills section in ${w.pool}`);
           const empty = emptyPlaces(join(w.root, "cache"), locations.filter((l) => !vague.includes(l)), { country, state });
           if (empty.length) log(`note no opening in the job index is in ${empty.map((l) => `"${l}"`).join(", ")}. That is normal for a small town. If it is a larger place, write it as postings do: "Chicago, IL"`);
           check(!vague.length, vague.length ? `locations in ${path}: job postings name a town, so list the towns and cities for ${vague.map((v) => `"${v}"`).join(", ")}` : `${what} ${path}`);

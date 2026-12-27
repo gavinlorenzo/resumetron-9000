@@ -51,6 +51,9 @@ export const BACKGROUND: Detail[] = [
   ["discipline|major|(field|area) of study", studied],
   ["(highest )?((level of )?education|education level|level of education)( completed| attained| achieved| obtained)?|highest (degree|education)( level)?( completed| earned| obtained| attained)?|(what )?degree (have you |you have )?(earned|obtained|completed)", attained],
 ];
+/** The box for an apartment or suite, as `normalize` leaves its label: "Apartment, suite, unit, etc.", "Apt/Unit #". */
+const UNIT_BOX = "(street )?address (line )?2|(apartment|apt|suite|ste|unit)( (apartment|apt|suite|ste|unit|building|floor|or|and|etc|number|no|line 2))*( ?#)?";
+export const isUnitBox = (label: string) => new RegExp(`^(${UNIT_BOX})( optional)?$`).test(normalize(label));
 const CONTACT: Detail[] = [
   ["(full |legal |full legal |first and last |first last |candidate |applicant )?name|name first and last|first (and )?last", (p) => p.contact.name],
   ["(legal |preferred )?(first|given) name( legal| preferred)?|preferred name", (p) => nameParts(p.contact).first],
@@ -66,7 +69,7 @@ const CONTACT: Detail[] = [
   ["city and state|city state|(current )?location( city)?|where are you (currently )?(located|based)", placeOf],
   ["(current |home )?city", CITY],
   // Split address forms: line 1 is the street; line 2 (apartment, suite) only if your address has one.
-  ["address line 2|apartment|apt|suite|unit|apt suite( unit)?( etc)?", (p) => streetParts(p.contact.address)[1]],
+  [UNIT_BOX, (p) => streetParts(p.contact.address)[1]],
   ["address line 1|street( address)?( line 1)?", (p) => streetParts(p.contact.address)[0]],
   ["(home |mailing |current |full )?address", (p) => p.contact.address],
   ["(current |home )?state|province|state (or )?(province|region)", (p) => fullState(p.contact.state)],
