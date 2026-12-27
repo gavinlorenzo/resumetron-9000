@@ -17,6 +17,8 @@ export interface FormField {
   options: string[];
   /** How a date box wants its date written, such as "MM/DD/YYYY". */
   format?: string;
+  /** The most characters a box for written text takes, when it sets a limit. */
+  max?: number;
   /** For radio and checkbox groups: option label -> element handle. A checkbox group without them is a list that takes several choices. */
   optionIds?: Record<string, string>;
   /** The last titles and lines of text on the page before this box, word for word. */
@@ -458,10 +460,12 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
               .map((o) => o.text.trim())
           : [];
       const format = type === "date" ? "YYYY-MM-DD" : /^(mm|dd|yyyy)([/.-](mm|dd|yyyy)){1,2}$/i.test(input.placeholder ?? "") ? input.placeholder.toUpperCase() : undefined;
+      // A short limit belongs to a zip code or a pay figure, which has rules of its own.
+      const max = (kind === "text" || kind === "textarea") && input.maxLength >= 100 ? input.maxLength : undefined;
       const block = /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined;
       // "Start date year" is asked once about a school and once about a job, and one answer never fits both.
       const whose = block && /^(start|end|from|to)( date)? (month|year)\b/i.test(clean(raw)) ? (block === "education" ? "School: " : "Past job: ") : "";
-      out.push({ ...whoseIs, rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, history: Boolean(past) || undefined, section: block, ...(el.closest('[class*="value-container"]')?.matches('[class*="is-multi"]') && { many: true }),
+      out.push({ ...whoseIs, rtId: tag(el), kind, label: whose + clean(raw), required: requiredOf(el, raw), options, value, format, max, history: Boolean(past) || undefined, section: block, ...(el.closest('[class*="value-container"]')?.matches('[class*="is-multi"]') && { many: true }),
         // "q_17" says nothing, unlike "first_name".
         ...(kind !== "file" && raw === input.name && !/name|mail|phone|mobile|tel|address|street|city|state|zip|postal|country|linkedin|website|portfolio|github|cover|message|salary|company|school/i.test(raw) && { coded: input.name }) });
     }

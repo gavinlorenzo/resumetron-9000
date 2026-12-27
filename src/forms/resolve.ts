@@ -338,13 +338,16 @@ const passed = (f: FormField, value: string | string[]) =>
 const partDate = (f: FormField, value: string | string[]) =>
   f.kind === "text" && Boolean(f.format) && !new RegExp(`^\\s*${f.format!.replace(/YYYY/, "\\d{4}").replace(/MM|DD/g, "\\d{1,2}")}\\s*$`).test(String(value));
 
+/** More than the box takes: it would be cut off in the middle of a sentence. */
+const tooLong = (f: FormField, value: string | string[]) => Boolean(f.max) && String(value).length > f.max!;
+
 /** What a form that has "Currently Working Here" ticked no longer asks about that job. */
 const WORKS_THERE = /^(i )?(am )?(currently|still|presently) (work|employ)\w*( here| there)?$/i;
 const ONCE_LEFT = /^your latest job: (end date|reason for leaving)\b/i;
 
 /** An email, phone, link or date box holding something else: never sent, whatever it was read from. */
 export const malformed = (f: FormField, value: string | string[]) => {
-  if (passed(f, value) || partDate(f, value)) return true;
+  if (passed(f, value) || partDate(f, value) || tooLong(f, value)) return true;
   if (f.kind === "number" && !/\d/.test(String(value))) return true;
   const asks = ["text", "email", "tel"].includes(f.kind) && !f.history ? fieldFor(f.label) : undefined;
   if (f.kind === "url") return !/\w\.\w/.test(String(value)); // "None" is refused when the form is sent
@@ -435,7 +438,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     const r = out.get(f)!; // page order
     if (r.status !== "fill" && r.status !== "draft" && f.value) return mayStay(f, pool) ? { field: f, status: "skip", reason: `the form already says "${f.value}"` } : r.status === "skip" ? missing(f, "the form came with this answer, and you haven't said it") : r;
     if (r.status === "fill" && f.kind === "checkbox" && f.required && r.value === "false") return missing(f, "the form only goes out with this box ticked, and nothing you've said agrees to it");
-    return r.status === "fill" && malformed(f, r.value) ? missing(f, f.kind === "url" ? "it only takes a link" : passed(f, r.value) ? "the date has already passed" : partDate(f, r.value) ? `it wants the whole date (${f.format}), and your answers say only "${r.value}"` : "your answers don't hold this contact detail") : r;
+    return r.status === "fill" && malformed(f, r.value) ? missing(f, f.kind === "url" ? "it only takes a link" : passed(f, r.value) ? "the date has already passed" : partDate(f, r.value) ? `it wants the whole date (${f.format}), and your answers say only "${r.value}"` : tooLong(f, r.value) ? `it takes at most ${f.max} characters, and your answer has ${String(r.value).length}` : "your answers don't hold this contact detail") : r;
   });
 }
 
@@ -569,6 +572,7 @@ async function writeAnswers(llm: Llm, fields: FormField[], inp: ResolveInputs, f
     system:
       "You write a candidate's answers to job application questions, using only their resume and facts. Answer in the candidate's voice, " +
       "concise and specific: two to four sentences unless the question asks for more or sets a limit. " +
+      "\"maxCharacters\" is the most the box takes, spaces included: stay well under it, with whole sentences. " +
       "\"under\" is the text just above the question and \"answersJustAbove\" is what the form already says there: a question about duties or an example is about the job or subject they name. " +
       "Answer the very question asked. A question about how they do something needs a method or habit their material shows, and a list of achievements is no answer to it. " +
       "When their material doesn't hold what the question asks for, return null so they can answer it themselves. Never write a placeholder. " +
@@ -581,7 +585,7 @@ async function writeAnswers(llm: Llm, fields: FormField[], inp: ResolveInputs, f
     const near = form.slice(Math.max(0, at - 5), Math.max(0, at)).flatMap(({ field, is }) => (is?.status === "fill" && !["file", "cover"].includes(is.source) && !SENSITIVE.test(field.label) ? [`${field.label}: ${[is.value].flat().join(", ").slice(0, 120)}`] : []));
     return near.length ? near : undefined;
   };
-  const ask = { role: "user" as const, content: `<posting>\n${inp.job.company} - ${inp.job.title}\n${inp.job.description.slice(0, 6000)}\n</posting>\n\n<questions>\n${JSON.stringify(fields.map((f) => ({ id: f.rtId, question: asked(f, pool).label, under: f.under, answersJustAbove: above(f) })))}\n</questions>` };
+  const ask = { role: "user" as const, content: `<posting>\n${inp.job.company} - ${inp.job.title}\n${inp.job.description.slice(0, 6000)}\n</posting>\n\n<questions>\n${JSON.stringify(fields.map((f) => ({ id: f.rtId, question: asked(f, pool).label, maxCharacters: f.max, under: f.under, answersJustAbove: above(f) })))}\n</questions>` };
   const shape = `{"answers": [{"id": "<question id>", "answer": "<text or null>"}]}`;
   let { answers } = await completeJson(llm, { ...req, messages: [ask] }, Answers, shape);
   // A second reader looks for anything they never said. Those answers are rewritten once, then left to the person.
@@ -596,8 +600,13 @@ async function writeAnswers(llm: Llm, fields: FormField[], inp: ResolveInputs, f
     return new Map([...found, ...cited]);
   };
   let invented = await unsaid();
-  if (invented.size) {
-    const fix = `These answers say things the candidate never said. Rewrite them without that, using "they" for anyone whose gender isn't given, and return every answer:\n${[...invented].map(([id, claims]) => `- ${id}: ${claimList(claims)}`).join("\n")}`;
+  const long = fields.flatMap((f) => (tooLong(f, texts().get(f.rtId) ?? "") ? [`- ${f.rtId}: has ${texts().get(f.rtId)!.length} characters, and the box takes ${f.max}`] : []));
+  if (invented.size || long.length) {
+    const fix = [
+      ...(invented.size ? [`These answers say things the candidate never said. Rewrite them without that, using "they" for anyone whose gender isn't given:`, ...[...invented].map(([id, claims]) => `- ${id}: ${claimList(claims)}`)] : []),
+      ...(long.length ? ["These answers are too long for their boxes. Keep what matters most to this job:", ...long] : []),
+      "Return every answer.",
+    ].join("\n");
     answers = (await completeJson(llm, { ...req, messages: [ask, { role: "assistant", content: JSON.stringify({ answers }) }, { role: "user", content: fix }] }, Answers, shape)).answers;
     invented = await unsaid();
   }

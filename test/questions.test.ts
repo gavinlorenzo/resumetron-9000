@@ -1211,3 +1211,21 @@ test("a page that thanks them and still wants something, or says the job is fill
   }
   await page.close();
 });
+
+test("an answer written for a one-line box is shortened to fit it", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<form><label for="q">Tell us about a project you are proud of</label><input id="q" type="text" maxlength="255" required></form>`);
+  const fields = await extractFields(page);
+  assert.equal(fields[0].max, 255);
+  const sentence = "I like policy work that serves residents. ";
+  const write = async (second: string) => {
+    const base = formInputs(examplePool());
+    let drafts = 0;
+    const llm = { complete: (req: Parameters<typeof base.llm.complete>[0]) => (req.purpose === "form" ? Promise.resolve({ text: JSON.stringify({ answers: [{ id: fields[0].rtId, answer: drafts++ ? second : sentence.repeat(10) }] }), usage: { input: 1, output: 1, cached: 0 } }) : base.llm.complete(req)) };
+    const [r] = await resolveFields(fields, { ...base, write: "now", llm });
+    return [drafts, r.status, r.status === "fill" ? r.value : r.reason];
+  };
+  assert.deepEqual(await write(sentence.trim()), [2, "fill", sentence.trim()]);
+  assert.deepEqual(await write(sentence.repeat(7).trim()), [2, "needs_human", "it takes at most 255 characters, and your answer has 293"]);
+  await page.close();
+});

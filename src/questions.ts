@@ -86,7 +86,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
   const data = row.packet_dir ? readFields(row.packet_dir) : undefined;
   if (!row.packet_dir || !data) throw new Error(`${row.company} | ${row.title} has no form waiting on answers`);
   data.fields = data.fields.map((f) =>
-    questionKey(f.label) === questionKey(q.label) ? { label: f.label, kind: f.kind, required: f.required, options: f.options, format: f.format, status: "fill" as const, source: shared ? ("bank" as const) : ("saved" as const), value: answer } : f,
+    questionKey(f.label) === questionKey(q.label) ? { label: f.label, kind: f.kind, required: f.required, options: f.options, format: f.format, max: f.max, status: "fill" as const, source: shared ? ("bank" as const) : ("saved" as const), value: answer } : f,
   );
   writeFieldsFile(row.packet_dir, data);
   if (row.status === "needs_human" && turnsDown(q.label, answer)) {
@@ -113,7 +113,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
   for (const { file } of waiting) {
     for (const f of file.fields.filter((f) => isOpen(f) && !theirsAlone(f.label) && !aboutThisJob(f.label) && !bareDate(f.label) && !saysTooLittle(f.label))) {
       const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
-      const field = { rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [], format: f.format };
+      const field = { rtId: "", label: f.label, kind: f.kind, required: f.required, options: f.options ?? [], format: f.format, max: f.max };
       const r = own && settle(field, own.answer, "bank", "your answer to this question");
       if (r?.status === "fill" && !malformed(field, r.value)) decided.set(keyOf(f), r);
     }
@@ -128,7 +128,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
         const none = v.verdict === "ask" ? declines(batch[k]) : undefined;
         if (none) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: "llm", value: none, because: "you haven't said, so it declines to answer" });
         // An empty LinkedIn answer can't go in a box that takes only a link.
-        if (v.verdict === "answer" && !malformed({ rtId: "", label: batch[k].label, kind: batch[k].kind, required: batch[k].required, options: [], format: batch[k].format }, v.value)) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
+        if (v.verdict === "answer" && !malformed({ rtId: "", label: batch[k].label, kind: batch[k].kind, required: batch[k].required, options: [], format: batch[k].format, max: batch[k].max }, v.value)) judged.set(at(batch[k].row, batch[k]), { status: "fill", source: v.from, value: v.value, because: v.because, rulesOut: v.rulesOut });
       }
     }
   }
@@ -139,7 +139,7 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
     const stale = Boolean(llm) && file.key !== key(row);
     const fields = file.fields.filter((f) => !stale || isOpen(f) || (f.status === "fill" && ["saved", "identity", "file", "cover"].includes(f.source))).map((f): FieldRecord => {
       const r = answerTo(row, f);
-      return r ? { label: f.label, kind: f.kind, required: f.required, options: f.options, format: f.format, status: "fill", source: r.source, value: r.value, because: r.because } : f;
+      return r ? { label: f.label, kind: f.kind, required: f.required, options: f.options, format: f.format, max: f.max, status: "fill", source: r.source, value: r.value, because: r.because } : f;
     });
     writeFieldsFile(row.packet_dir!, { ...file, fields, key: llm ? key(row) : file.key });
     const no = file.fields.flatMap((f) => {

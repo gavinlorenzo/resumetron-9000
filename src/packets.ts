@@ -23,7 +23,7 @@ export interface Packet {
 export const packetDir = (applications: string, job: Pick<Job, "company" | "id">) => join(applications, `${safeFileName(job.company)}-${job.id}`);
 
 /** One form field as saved in a packet's fields.json. */
-export type FieldRecord = { label: string; kind: FieldKind; required: boolean; options?: string[]; /** How the box wants a date ("MM/DD/YYYY"). */ format?: string } & (
+export type FieldRecord = { label: string; kind: FieldKind; required: boolean; options?: string[]; /** How the box wants a date ("MM/DD/YYYY"). */ format?: string; /** The most characters it takes. */ max?: number } & (
   | { status: "fill"; source: AnswerSource; value: string | string[]; because?: string }
   | { status: "skip" | "needs_human" | "draft"; reason: string }
 );
