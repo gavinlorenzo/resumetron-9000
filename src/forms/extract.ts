@@ -27,6 +27,8 @@ export interface FormField {
   section?: "education" | "employment";
   /** True for a box about a past job or a school, where the applicant's own contact details are wrong. */
   history?: boolean;
+  /** Its own words, when the terms beside it have been added to its label. */
+  says?: string;
   /** True when it agrees to terms that couldn't be found on the page, or not in full. */
   unreadTerms?: boolean;
   /** A contact detail that may be someone else's, such as a reference's. */
@@ -372,6 +374,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       const input = el as HTMLInputElement;
       const type = (input.type || "").toLowerCase();
       if (el.tagName === "INPUT" && ["hidden", "submit", "button", "reset", "image", "search"].includes(type)) continue;
+      if (el.tagName === "TEXTAREA" && input.readOnly && input.value.trim()) continue; // a text to read, not to write
       if (input.disabled || el.closest("#forceUploadResumeModal")) continue; // Paylocity's pop-up is handled before the form is read
 
       if (el.closest("[class*='autofill']")) continue; // "upload a resume to fill this form": values must come from you
@@ -537,7 +540,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         if (text.length >= 40 || !(vague || /\b(above|foregoing|preceding)\b/i.test(says))) break;
       }
       if (/\b(below|following)\b/i.test(says)) text = `${text} ${between(outer(last, "last"), after && outer(after, "first")).text}`.trim();
-      return { text, found: !hidden && (!vague || text.length >= 40) };
+      return { text, found: (!hidden || /\bcertify\b.*\b(true|accurate|correct)\b/i.test(says)) && (!vague || text.length >= 40) };
     };
     // A lone checkbox is a yes/no field, not a group.
     for (const f of out) {
@@ -561,7 +564,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       }
       const { text, found } = termsOf(f, `${f.label} ${own}`);
       if (typed && !AGREES.test(text)) continue;
-      if (/[a-z]{3}/i.test(text)) f.label = `${f.label}: ${text.slice(0, 8000)}`;
+      if (/[a-z]{3}/i.test(text)) [f.says, f.label] = [f.label, `${f.label}: ${text.slice(0, 8000)}`];
       if (!found || text.length > 8000) f.unreadTerms = true;
     }
     return out;

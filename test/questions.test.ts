@@ -353,11 +353,27 @@ test("a box to agree to is read with all of its terms, or left to the person", a
 test("anything serious a page commits them to is asked about, unless a question carried it or they have agreed", async () => {
   const { askTerms } = await import("../src/apply.ts");
   const page = await browser.newPage();
-  const asks = async (html: string, answers: { match: string; answer: string }[] = []) => {
+  const asks = async (html: string, answers: { match: string; answer: string }[] = [], last?: string) => {
     await page.setContent(`<form><label>First name <input></label>${html}</form>`);
-    const all = (await extractFields(page)).map((field) => ({ field, status: "fill" as const, value: "x", source: "bank" as const }));
+    const all: Resolution[] = (await extractFields(page)).map((field) => ({ field, status: "fill", value: "x", source: "bank" }));
+    const { field } = all.at(-1)!;
+    if (last) all[all.length - 1] = last === "skip" ? { field, status: "skip", reason: "optional" } : { field, status: "fill", value: last, source: "bank" };
     return askTerms(page, all, formInputs(pool, answers));
   };
+  // Terms beside a box they left alone or said no to were still never agreed to.
+  const sending = "<p>By submitting this application, I agree to a drug test.</p>";
+  const box = (says: string) => `${sending}<label><input type="checkbox"> ${says}</label>`;
+  assert.equal(await asks(box("I agree to receive job alerts"), [], "true"), undefined);
+  assert.match((await asks(box("I agree to receive job alerts"), [], "skip"))!.field.label, /drug test/);
+  assert.match((await asks(box("I consent to text messages about this job"), [], "false"))!.field.label, /drug test/);
+  assert.match((await asks(`${sending}<label>Do you agree to receive marketing text messages? <select><option>Yes</option><option>No</option></select></label>`, [], "No"))!.field.label, /drug test/);
+  assert.match((await asks(`${sending}<label>Signature <input></label>`, [], "skip"))!.field.label, /drug test/);
+  assert.equal(await asks(`<label>Do you agree to take a drug test? <select><option>Yes</option><option>No</option></select></label><label>I agree <input></label>`, [], "x"), undefined);
+  // Far from the words that agree, folded away, or put another way.
+  const lines = Array.from({ length: 9 }, (_, i) => `<p>${i + 1}. We keep records.</p>`).join("");
+  assert.match((await asks(`<p>By typing your name you accept each line below.</p>${lines}<p>10. Disputes go to arbitration.</p><label>Name <input></label>`))!.field.label, /^By typing your name .*: Disputes go to arbitration/);
+  assert.match((await asks(`<p>By typing your name you accept this statement.</p><details><summary>Show more</summary>Disputes go to arbitration.</details><label>Name <input></label>`))!.field.label, /arbitration/);
+  assert.ok(await asks(`<p>By submitting, I give up my right to a jury trial and agree to be tested for drugs.</p>`));
   const typed = `<p>By typing my name below, I authorize a background check and accept binding arbitration.</p><label>Type your full name <input></label>`;
   const asked = await asks(typed);
   assert.match(asked!.field.label, /background check and accept binding arbitration/);

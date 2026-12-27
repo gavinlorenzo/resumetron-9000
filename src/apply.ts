@@ -142,7 +142,7 @@ export class Gone extends Error {}
 
 /** Asks about anything serious the page commits them to that no box on it carried. Returns it when nothing they've said agrees. */
 export async function askTerms(page: Page, all: Resolution[], inp: ResolveInputs): Promise<(Resolution & { status: "needs_human" }) | undefined> {
-  const label = await unjudgedTerms(page, all.flatMap((r) => [r.field.label.replace(/^(asked again, under|under|after) ".*?": /i, ""), ...r.field.options])); // the line a name stands under was never judged
+  const label = await unjudgedTerms(page, all);
   if (!label) return undefined;
   const field = { rtId: "", kind: "checkbox" as const, label, required: true, options: ["I agree"] };
   const [answer] = await resolveFields([field], inp);
