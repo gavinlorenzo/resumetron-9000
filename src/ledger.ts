@@ -187,7 +187,7 @@ export const namesEmployer = (said: string, company: string): boolean => {
     const words = long.split(" ");
     return words.some((_, from) => words.some((_, to) => to >= from && words.slice(from, to + 1).join("") === short.replace(/ /g, "")));
   };
-  const [a, b] = [companyKey(said), companyKey(company)];
+  const [a, b] = [said, company].map((c) => companyKey(c).replace(/\band\b/g, " ").replace(/\s+/g, " ").trim()); // "Johnson & Johnson" is "Johnson and Johnson"
   return a !== "" && b !== "" && (holds(b, a) || holds(a, b));
 };
 /** A form Resumetron can fill itself: a fillable board, or Workday. */

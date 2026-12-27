@@ -4,6 +4,12 @@ export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 export const shortHash = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 12);
 
+/** Today where the person is, as YYYY-MM-DD. In UTC it would be tomorrow for much of an American evening. */
+export const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 export const collapse = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** "José" as "Jose". Letters of other scripts stay as they are. */

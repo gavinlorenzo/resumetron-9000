@@ -23,7 +23,7 @@ import type { ScreenDetail, Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
 import { readAsks } from "./instructions.ts";
 import { isBambooUrl, isBreezyUrl } from "./sources.ts";
-import { errorMessage } from "./util.ts";
+import { errorMessage, today } from "./util.ts";
 
 // Applies to one job: reads its form, decides the answers, fills it in, and sends it when told to.
 
@@ -102,7 +102,7 @@ async function emailApplication(ctx: Ctx, job: Job, packet: Packet, submit: bool
   }
   if (!insist) {
     const { byEmail, deadline } = packet.asks?.byEmail ? packet.asks : await readAsks(ctx.llm, job);
-    if (deadline && deadline < new Date().toISOString().slice(0, 10)) return { status: "rejected", detail: `closed: its last day to apply was ${deadline}` };
+    if (deadline && deadline < today()) return { status: "rejected", detail: `closed: its last day to apply was ${deadline}` };
     if (!byEmail?.toLowerCase().includes(msg.to.toLowerCase())) return { status: "needs_human", detail: `the posting names ${msg.to}, which may be for another opening or for questions; check it, then send the draft in ${file} with resumetron apply ${job.id.slice(0, 8)}` };
   }
   if (!submit) return { status: "ready", detail: `email application drafted to ${msg.to}` };
@@ -330,7 +330,8 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
     // Some answers bring up further questions ("Which job board?"), so the form is read again until it asks nothing new.
     const read = new Set(fields.map((f) => f.rtId));
     for (let round = 0; round < 4 && !unresolved.length && !failed.length; round++) {
-      const more = (await extractFields(page, read)).filter((f) => !read.has(f.rtId) && !f.value);
+      // One that comes with an answer is looked at too, unless it is only a box from before drawn again.
+      const more = (await extractFields(page, read)).filter((f) => !read.has(f.rtId) && (!f.value || !all.some((r) => r.field.label === f.label)));
       if (!more.length) break;
       for (const f of more) read.add(f.rtId);
       const answers = await resolveFields(more, resolveInputs(ctx, job, packet, opts.mode));

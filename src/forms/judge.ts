@@ -2,7 +2,7 @@ import { z } from "zod";
 import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
 import type { AnswerBank, Goal, Job, Pool } from "../schema.ts";
-import { collapse, normalize, shortHash } from "../util.ts";
+import { collapse, normalize, shortHash, today } from "../util.ts";
 import type { FormField } from "./extract.ts";
 import { listsJobs } from "../latest.ts";
 import { statedDegree } from "./background.ts";
@@ -194,7 +194,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
       messages: [
         {
           role: "user",
-          content: `Today: ${new Date().toISOString().slice(0, 10)}\nEmployer: ${JSON.stringify(employer)}\n${history.length ? `More statements:\n${numbered.slice(-history.length).join("\n")}\n` : ""}${postings.map((p) => `<posting>\n${p.company} - ${p.title}\n${p.location}\n${p.description.slice(0, postings.length > 1 ? 3000 : 6000)}\n</posting>\n`).join("")}<questions>\n${JSON.stringify(fields.map((f, i) => ({ id: `Q${i + 1}`, question: f.label, under: f.under, type: f.kind, options: f.options.length ? f.options : undefined, dateFormat: f.format })))}\n</questions>`,
+          content: `Today: ${today()}\nEmployer: ${JSON.stringify(employer)}\n${history.length ? `More statements:\n${numbered.slice(-history.length).join("\n")}\n` : ""}${postings.map((p) => `<posting>\n${p.company} - ${p.title}\n${p.location}\n${p.description.slice(0, postings.length > 1 ? 3000 : 6000)}\n</posting>\n`).join("")}<questions>\n${JSON.stringify(fields.map((f, i) => ({ id: `Q${i + 1}`, question: f.label, under: f.under, type: f.kind, options: f.options.length ? f.options : undefined, dateFormat: f.format })))}\n</questions>`,
         },
       ],
     },

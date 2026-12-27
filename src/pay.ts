@@ -25,7 +25,7 @@ export function salaryRange(summary?: string): { salaryMin?: number; salaryMax?:
 
 const ABOUT_PAY = /\b(salary|pays?|wages?|compensation|hourly|per hour|an hour|per year|annually)\b/i;
 /** The figure is a floor, a part of the pay, or for some other period, so it doesn't say what the job pays at most. */
-const NOT_THE_TOP = /\b(commissions?|bonus(es)?|tips?|incentives?|overtime|plus|stipend|starting|starts|from|at least|minimum|depending|differential|weekly|monthly|biweekly|daily)\b|\bper (week|month|day|diem)\b|\d\+/i;
+const NOT_THE_TOP = /\b(commissions?|bonus(es)?|tips?|incentives?|overtime|plus|stipend|starting|starts|from|at least|minimum|depending|differential|weekly|monthly|biweekly|daily|budgets?|grants?|funding|revenue)\b|\bper (week|month|day|diem)\b|\d\+/i;
 
 /** The most a posting's own text says it pays in a year. Undefined unless every line about pay settles it. */
 export function statedPay(text: string): number | undefined {

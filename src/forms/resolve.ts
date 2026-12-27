@@ -7,7 +7,7 @@ import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
 import { type Job, type Pool } from "../schema.ts";
 import { STATES, statesIn } from "../places.ts";
-import { escapeRegex, normalize } from "../util.ts";
+import { escapeRegex, normalize, today } from "../util.ts";
 import { BACKGROUND, CITY, EMAIL, LEVELS, PHONE, asksForContact, attained, educationDate, fieldFor, inProgress, maybeUnfinished, nameParts, placeOf, school, statedDegree, streetParts, studied } from "./background.ts";
 import { type FormField, UNREAD, theySign } from "./extract.ts";
 import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutThisJob, sentStatement, withAnswers } from "./judge.ts";
@@ -257,13 +257,20 @@ export function settle(field: FormField, answer: string | string[], source: Answ
 }
 
 const missing = (field: FormField, reason: string): Resolution => {
-  // A value the site already shows (its default, or your saved draft) stands for ordinary
-  // questions. For personal and legal ones it's shown to you instead: it may not be yours.
-  if (field.value && !SENSITIVE.test(field.label) && !AI_CHECK.test(field.label)) {
-    return { field, status: "skip", reason: `the form already says "${field.value}"` };
-  }
-  if (field.value && field.required) return { field, status: "needs_human", reason: `${reason} (the form currently says "${field.value}")` };
+  // What the site already shows would be sent as their answer, so an optional box doesn't make it harmless.
+  if (field.value) return { field, status: "needs_human", reason: `${reason} (the form currently says "${field.value}")` };
   return field.required ? { field, status: "needs_human", reason } : { field, status: "skip", reason };
+};
+
+/** Settings of the form itself, which say nothing about the person. */
+const FORM_SETTING = /\bcountry\b|\b(phone|device|number) type\b|\b(dial(ing)?|area|phone) code\b|\bcurrency\b|\bpay period\b|\bsame as\b|\bfill (out|in) (the |this |my )?application\b/i;
+/** Whether a value the site filled in can stay: it repeats what they have said, or was read from their resume. */
+const mayStay = (f: FormField, p: Pool) => {
+  if (f.value && /\b(decline|prefer not|(do not|don t) (wish|want) to)\b/.test(normalize(f.value))) return true;
+  if (!f.value || SENSITIVE.test(f.label) || AI_CHECK.test(f.label)) return false;
+  if (f.history || f.section || FORM_SETTING.test(f.label)) return true;
+  const value = normalize(f.value);
+  return value.length >= 4 && ` ${normalize([docToText(p), ...Object.values(p.contact).flat()].join(" "))} `.includes(` ${value} `);
 };
 
 /** The label without the parts that change from one employer's form to the next. */
@@ -276,7 +283,8 @@ export const isCoverField = (f: Pick<FormField, "kind" | "label">) =>
 /** Consent and marketing boxes. One the site ticked in advance is not the applicant's yes. */
 const CONSENT_BOX = /market|newsletter|promot|special offers|talent (pool|community|network)|job alerts|consent|agree|text messag|\bsms\b/i;
 
-const tickedForYou = (f: FormField) => Boolean(f.value) && ((f.kind === "checkbox" && CONSENT_BOX.test(f.label)) || (f.kind === "checkbox-group" && CONSENT_BOX.test(`${f.label} ${f.options.join(" ")}`)));
+const tickedForYou = (f: FormField) => Boolean(f.value) && !f.history && !f.section && !FORM_SETTING.test(f.label) &&
+  ((f.kind === "checkbox" && (!f.required || CONSENT_BOX.test(f.label))) || (f.kind === "checkbox-group" && (!f.required || CONSENT_BOX.test(`${f.label} ${f.options.join(" ")}`))));
 
 /** "May we text you?" The "No" to pick when nothing they've said agrees to it: it commits them to nothing. */
 const refusal = (f: FormField) =>
@@ -288,6 +296,14 @@ const refusal = (f: FormField) =>
 export const declines = (f: Pick<FormField, "label" | "kind" | "required" | "options">): string | undefined => {
   if (!f.required || !/^(what are your |your )?(preferred )?(gender )?pronouns\b|gender identity|sexual orientation|\b(race|ethnicity)\b|transgender|veteran status|disability status/i.test(f.label)) return undefined;
   return f.options.length ? matchOption("Prefer not to say", f.options) : f.kind === "text" ? "Prefer not to say" : undefined;
+};
+
+/** A full date from the last two months: an answer saved then may have meant "today", so it's worked out again. */
+const dayGoneBy = (value: string | string[]) => {
+  const s = String(value).trim();
+  const day = /^(\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d\d-\d\d|[A-Z][a-z]+ \d{1,2},? \d{4})$/.test(s) ? Date.parse(/^\d{4}-/.test(s) ? `${s}T00:00` : s) : NaN;
+  const start = Date.parse(`${today()}T00:00`);
+  return day < start && day > start - 60 * 86_400_000;
 };
 
 /** A date in a past job or school entry. "Start date" there is never the day they can start a new job. */
@@ -387,11 +403,14 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   const [street, unit] = streetParts(pool.contact.address);
   const box = (re: RegExp) => fields.find((f) => !f.history && re.test(normalize(f.label)));
   const address = box(/^((home|mailing|current) )?address$/);
+  const line = box(/^((home|mailing|current) )?street( address)?( line 1)?$|^address line 1$/);
+  if (line && street && unit && !box(/^(address (line )?2|street address (line )?2|apartment|apt|suite|unit)\b/) && out.get(line)?.status === "fill") out.set(line, { field: line, status: "fill", value: `${street}, ${unit}`, source: "identity" });
   if (address && street && box(/^((home|current) )?city$/) && out.get(address)?.status === "fill") {
     out.set(address, { field: address, status: "fill", value: unit && !box(/^(address line 2|apartment|apt|suite|unit)\b/) ? `${street}, ${unit}` : street, source: "identity" });
   }
   return fields.map((f) => {
     const r = out.get(f)!; // page order
+    if (r.status !== "fill" && r.status !== "draft" && f.value) return mayStay(f, pool) ? { field: f, status: "skip", reason: `the form already says "${f.value}"` } : r.status === "skip" ? missing(f, "the form came with this answer, and you haven't said it") : r;
     if (r.status === "fill" && f.kind === "checkbox" && f.required && r.value === "false") return missing(f, "the form only goes out with this box ticked, and nothing you've said agrees to it");
     return r.status === "fill" && malformed(f, r.value) ? missing(f, f.kind === "url" ? "it only takes a link" : passed(f, r.value) ? "the date has already passed" : "your answers don't hold this contact detail") : r;
   });
@@ -489,8 +508,8 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     const settled = settle(f, value, "identity");
     if (settled.status === "fill") return settled;
   }
-  if (known?.status === "skip") return { field: f, status: "skip", reason: known.reason };
-  if (known?.status === "fill" && !passed(f, known.value)) {
+  if (known?.status === "skip" && !f.value) return { field: f, status: "skip", reason: known.reason };
+  if (known?.status === "fill" && !passed(f, known.value) && !dayGoneBy(known.value)) {
     const again = settle(f, known.value, known.source, known.because);
     if (again.status === "fill") return again;
   }

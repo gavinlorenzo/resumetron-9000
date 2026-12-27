@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BrowserHost } from "../src/browser.ts";
-import { extractFields } from "../src/forms/extract.ts";
+import { type FormField, extractFields } from "../src/forms/extract.ts";
 import { declineCookies, fillForm } from "../src/forms/fill.ts";
 import { type Resolution, exactMatch, matchOption, resolveFields } from "../src/forms/resolve.ts";
 import { examplePool, formInputs } from "./helpers.ts";
@@ -584,6 +584,34 @@ test("a page that scrolls smoothly reads the same when it was left scrolled down
   assert.deepEqual((await extractFields(page)).map((f) => f.label), first);
   assert.equal(first.length, 4);
   await page.close();
+});
+
+test("a day saved as today's date is worked out again later", async () => {
+  const f: FormField = { rtId: "a", kind: "text", label: "Today's date", required: true, options: [] };
+  const saved = (days: number) => {
+    const d = new Date(Date.now() - days * 86_400_000);
+    return { label: f.label, kind: f.kind, status: "fill" as const, value: `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`, source: "llm" as const };
+  };
+  const status = async (days: number) => (await resolveFields([f], { ...formInputs(pool, []), known: [saved(days)] }))[0].status;
+  assert.equal(await status(0), "fill");
+  assert.notEqual(await status(3), "fill", "it is put to the model again");
+});
+
+test("the resume box that fills in the form stays ticked", async () => {
+  const [r] = await resolveFields([{ rtId: "a", kind: "checkbox", label: "Fill out application with my resume", required: false, options: [], value: "Yes" }], formInputs(pool, []));
+  assert.equal(r.status, "skip");
+});
+
+test("an answer the form came with is never sent as the applicant's own", async () => {
+  const pool = examplePool();
+  const preset = (label: string, value: string, more: Partial<FormField> = {}): FormField => ({ rtId: label, kind: "select", label, required: false, options: [value, "Something else"], value, ...more });
+  const fields = [
+    preset("Are you forklift certified?", "Yes"), preset("Years of grant writing", "10+", { required: true }), preset("Reason for leaving your last job", "Laid off"),
+    preset("Send me news from our partners", "Yes", { kind: "checkbox", options: [] }), preset("Country", "United States"), preset("Which town are you in?", pool.contact.city!), preset("Race", "Decline to answer"),
+  ];
+  const is = await resolveFields(fields, formInputs(pool, []));
+  assert.deepEqual(is.map((r) => r.status), ["needs_human", "needs_human", "needs_human", "fill", "fill", "skip", "skip"]);
+  assert.equal((is[3] as { value: string }).value, "false", "a box ticked in advance is unticked");
 });
 
 test("the text above a box goes along with its question, word for word", async () => {

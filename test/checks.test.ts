@@ -206,6 +206,15 @@ test("the line says how much of each form is answered", async () => {
   assert.equal(formsRead([]), "");
 });
 
+test("an employer to avoid is known by either way of writing its name, and a budget isn't pay", async () => {
+  const { namesEmployer } = await import("../src/ledger.ts");
+  const { statedPay } = await import("../src/pay.ts");
+  assert.ok(namesEmployer("Rivera & Rivera", "Rivera and Rivera, Inc."));
+  assert.ok(!namesEmployer("Rivera & Sons", "Rivera Foods"));
+  assert.equal(statedPay("You will run a $25,000 annual budget. Salary: $55,000 per year"), undefined);
+  assert.equal(statedPay("Salary: $55,000 per year"), 55_000);
+});
+
 test("job dates are read the ways people write them", async () => {
   const { endOf } = await import("../src/latest.ts");
   const { inProgress } = await import("../src/forms/background.ts");
