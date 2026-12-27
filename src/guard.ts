@@ -186,6 +186,7 @@ function unknownNames(text: string, allowed: string): string[] {
 
 /** Degrees and licenses by their letters, and the words that say the same. */
 const CREDENTIALS: Record<string, RegExp> = {
+  aa: /associate'?s? of arts/i, aas: /associate'?s? of applied science/i, bsw: /bachelor'?s? of social work/i, mpa: /master'?s? of public administration/i,
   ba: /bachelor'?s? of arts/i, bs: /bachelor'?s? of (applied )?science/i, bba: /bachelor'?s? of business/i, bfa: /bachelor'?s? of fine arts/i, bsn: /bachelor'?s? of science in nursing/i,
   ma: /master'?s? of arts/i, ms: /master'?s? of science/i, mba: /master'?s? of business/i, mfa: /master'?s? of fine arts/i, msw: /master'?s? of social work/i, phd: /doctor(ate)? (of|in) philosophy|doctorate/i,
   jd: /juris doctor/i, md: /doctor of medicine/i, rn: /registered nurse/i, lpn: /licensed practical nurse/i, cna: /certified nurs(e|ing) assistant/i, cpa: /certified public accountant/i, emt: /emergency medical technician/i,
@@ -232,7 +233,7 @@ export function checkBullet(rewrite: string, source: string, context: string): s
   const problems: string[] = [];
   const nums = unbackedNumbers(rewrite, source);
   if (nums.length) problems.push(`adds numbers not in the source: ${nums.join(", ")}`);
-  const names = unknownNames(rewrite, `${source} ${context}`);
+  const names = [...unknownNames(rewrite, `${source} ${context}`), ...unbackedCredentials(rewrite, `${source} ${context}`)];
   if (names.length) problems.push(`adds names not in the source: ${names.join(", ")}`);
   const raised = raisedScope(rewrite, `${source} ${context}`);
   if (raised.length) problems.push(`claims more scope than the source (${raised.join(", ")})`);
@@ -299,7 +300,8 @@ export function checkProse(text: string, allowed: string, posting = ""): { sente
       return !(restating && postSentences.some((p) => p.q.some((s) => supports(s, q)) && [...p.stems].some((w) => w.length >= 4 && stems.has(w))));
     });
     const names = unknownNames(sentence, `${allowed}\n${posting}`);
-    if (FIRST_PERSON.test(sentence)) names.push(...unbackedCredentials(sentence, allowed).filter((c) => !names.includes(c.toLowerCase())));
+    // "You ask for a B.S." claims nothing.
+    if (FIRST_PERSON.test(sentence) || !ADDRESSES_THEM.test(sentence)) names.push(...unbackedCredentials(sentence, allowed).filter((c) => !names.includes(c.toLowerCase())));
     const claimed = FIRST_PERSON.test(sentence) ? [...toolsIn(sentence)].filter((t) => !inCorpus(t, ownCorpus) && !names.includes(t)) : [];
     if (nums.length || names.length || claimed.length) {
       bad.push({ sentence, problem: [...nums.map((q) => q.raw), ...names, ...claimed.map((t) => `${t} (only the posting names it)`)].join(", ") });
