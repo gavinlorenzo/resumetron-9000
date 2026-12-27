@@ -283,7 +283,7 @@ export const GoalFile = Goal.extend({
       ...(typeof said.degree === "string" && { degree: degreeHeld(said.degree) }),
       ...(said.clearance === false && { clearance: "none" }),
       ...(typeof said.clearance === "string" && { clearance: said.clearance.trim().toLowerCase().replace(/^no$/, "none") }),
-      ...("yearsExperience" in said && { yearsExperience: plainNumber(said.yearsExperience) }),
+      ...("yearsExperience" in said && { yearsExperience: typeof said.yearsExperience === "string" && /^(none|no|no experience|zero)$/i.test(said.yearsExperience.trim()) ? 0 : plainNumber(said.yearsExperience) }),
       ...("languages" in said && { languages: listOf(said.languages) }),
     };
   }, Eligibility),

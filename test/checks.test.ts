@@ -231,6 +231,16 @@ test("a question about the employer asking is kept apart from one anybody could 
   for (const q of ["Tell us about a time you solved a problem", "May we contact your current employer?", "How did you hear about us?", "Do you accept our privacy policy?", "Are you authorized to work in the US?", "Are you a US citizen?", "Please let us know your pronouns", "Desired pay", "Can we text you?"]) assert.ok(!aboutAsker(q), q);
 });
 
+test("an answer written for every employer isn't held back, and one saved from a form about its employer is", async () => {
+  const { statements } = await import("../src/forms/judge.ts");
+  const { examplePool } = await import("./helpers.ts");
+  const said = statements({ pool: examplePool(), bank: { answers: [{ match: "worked for this employer before", answer: "No" }, { match: "^have you used our services", answer: "Yes" }] } });
+  assert.doesNotMatch(said.find((s) => s.includes("worked for this employer"))!, /settles nothing/);
+  assert.match(said.find((s) => s.includes("our services"))!, /settles nothing/);
+  const { GoalFile } = await import("../src/schema.ts");
+  assert.equal(GoalFile.parse({ eligibility: { yearsExperience: "none" } }).eligibility.yearsExperience, 0);
+});
+
 test("job dates are read the ways people write them", async () => {
   const { endOf } = await import("../src/latest.ts");
   const { inProgress } = await import("../src/forms/background.ts");
