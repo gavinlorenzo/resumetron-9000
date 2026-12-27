@@ -635,6 +635,16 @@ test("the apartment number always goes in one box or the other", async () => {
   }
 });
 
+test("a personal question the site answered in advance is still put to the model", async () => {
+  const f: FormField = { rtId: "a", kind: "select", label: "Are you a protected veteran?", required: false, options: ["Yes", "No"], value: "Yes" };
+  let asked = 0;
+  const llm = { name: "one", complete: async () => (asked++, { text: "{}", usage: { input: 0, output: 0 } }) } as never;
+  await resolveFields([{ ...f, value: undefined }], formInputs(pool, [], { llm })).catch(() => {});
+  assert.equal(asked, 0, "left blank, an optional one is nobody's business");
+  await resolveFields([f], formInputs(pool, [], { llm })).catch(() => {});
+  assert.ok(asked > 0);
+});
+
 test("the resume box that fills in the form stays ticked", async () => {
   const [r] = await resolveFields([{ rtId: "a", kind: "checkbox", label: "Fill out application with my resume", required: false, options: [], value: "Yes" }], formInputs(pool, []));
   assert.equal(r.status, "skip");

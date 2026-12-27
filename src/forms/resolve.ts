@@ -382,7 +382,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else if (FOLLOWS_YES.test(f.label)) open.push(f);
     // Optional questions with a list of answers may be what a recruiter filters on, so they're judged too.
     // Personal ones, and ones to write, are left blank unless you've said something about them. Your goal says whether you may work here.
-    else if (f.required || tickedForYou(f) || (f.options.length > 0 && (!SENSITIVE.test(f.label) || WORK_STATUS.test(f.label))) || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);
+    else if (f.required || tickedForYou(f) || (f.options.length > 0 && (!SENSITIVE.test(f.label) || WORK_STATUS.test(f.label) || (f.value && !mayStay(f, pool)))) || bank.answers.some((a) => mentions(a.match, f.label))) open.push(f);
     else out.set(f, { field: f, status: "skip", reason: "optional" });
   }
 
