@@ -232,7 +232,7 @@ test("an earlier title at the employer they are still with is no previous job", 
 test("a line that would drop a job is read with the heading above it first", async () => {
   const { onlyPreferred } = await import("../src/instructions.ts");
   const { examplePool, mockLlm } = await import("./helpers.ts");
-  const posting = (id: string, heading: string) => ({ id, quote: "- Fluent in Spanish", job: { title: "Clerk", description: `${heading}\n- Fluent in Spanish` } });
+  const posting = (id: string, heading: string) => ({ id, quote: "- Fluent in Spanish", has: "languages: English", job: { title: "Clerk", description: `${heading}\n- Fluent in Spanish` } });
   assert.deepEqual([...(await onlyPreferred(mockLlm(examplePool()), [posting("a", "Even better if you have"), posting("b", "Requirements")]))], ["a"]);
 });
 

@@ -256,7 +256,7 @@ async function filterNew(ctx: Ctx, { home, bump }: Run): Promise<void> {
         const gates = checkGates(job, { ...goal.eligibility, languages });
         const signals = postingSignals(job, row.reposts ?? 0);
         if (signals.severe.length) why = `scam signal: ${signals.severe[0]}`;
-        else if (gates.reject && ["years", "degree", "language"].includes(gates.reject.gate)) {
+        else if (gates.reject && ["years", "degree", "language", "citizenship"].includes(gates.reject.gate)) {
           const screen = { gates: [...gates.unknown, gates.reject].map(said), warnings: [...signals.warn, ...(job.flags ?? [])] };
           unmet.push({ row, job, hit: gates.reject, screen });
           continue;
@@ -277,8 +277,15 @@ async function filterNew(ctx: Ctx, { home, bump }: Run): Promise<void> {
     for (const [id, n] of hits) ledger.hitExclusion(id, n);
   });
   if (!unmet.length) return;
+  const e = goal.eligibility;
+  const has = [
+    e.degree && (e.degree === "none" ? "no finished college degree" : `${e.degree} degree`),
+    e.yearsExperience !== null && `${e.yearsExperience} years of experience`,
+    e.languages.length && `languages: ${e.languages.join(", ")}`,
+    e.usCitizen !== null && (e.usCitizen ? "US citizen" : `not a US citizen${e.needsSponsorship === false ? ", and needs no sponsorship" : e.needsSponsorship ? ", and needs sponsorship" : ""}`),
+  ].filter(Boolean).join("; ");
   // Employers head their lists of wishes in endless ways, so a model reads those lines before a job is dropped over one.
-  const wishes = await onlyPreferred(ctx.llm, unmet.map(({ row, job, hit }) => ({ id: row.id, quote: hit.quote, job }))).catch(() => undefined);
+  const wishes = await onlyPreferred(ctx.llm, unmet.map(({ row, job, hit }) => ({ id: row.id, quote: hit.quote, has, job }))).catch(() => undefined);
   if (!wishes) return; // the next run asks again
   ledger.batch(() => {
     for (const { row, job, hit, screen } of unmet) {
