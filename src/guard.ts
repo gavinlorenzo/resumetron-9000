@@ -186,9 +186,9 @@ function unknownNames(text: string, allowed: string): string[] {
 
 /** Degrees and licenses by their letters, and the words that say the same. */
 const CREDENTIALS: Record<string, RegExp> = {
-  aa: /associate'?s? of arts/i, aas: /associate'?s? of applied science/i, bsw: /bachelor'?s? of social work/i, mpa: /master'?s? of public administration/i,
-  ba: /bachelor'?s? of arts/i, bs: /bachelor'?s? of (applied )?science/i, bba: /bachelor'?s? of business/i, bfa: /bachelor'?s? of fine arts/i, bsn: /bachelor'?s? of science in nursing/i,
-  ma: /master'?s? of arts/i, ms: /master'?s? of science/i, mba: /master'?s? of business/i, mfa: /master'?s? of fine arts/i, msw: /master'?s? of social work/i, phd: /doctor(ate)? (of|in) philosophy|doctorate/i,
+  aas: /associate'?s? (of|in) applied science/i, bsw: /bachelor'?s? (of|in) social work/i, mpa: /master'?s? (of|in) public administration/i,
+  ba: /bachelor'?s? (of|in) arts/i, bs: /bachelor'?s? (of|in) (applied )?science/i, bba: /bachelor'?s? (of|in) business/i, bfa: /bachelor'?s? (of|in) fine arts/i, bsn: /bachelor'?s? (of|in) science in nursing/i,
+  ma: /master'?s? (of|in) arts/i, ms: /master'?s? (of|in) science/i, mba: /master'?s? (of|in) business/i, mfa: /master'?s? (of|in) fine arts/i, msw: /master'?s? (of|in) social work/i, phd: /doctor(ate)? (of|in) philosophy|doctorate/i,
   jd: /juris doctor/i, md: /doctor of medicine/i, rn: /registered nurse/i, lpn: /licensed practical nurse/i, cna: /certified nurs(e|ing) assistant/i, cpa: /certified public accountant/i, emt: /emergency medical technician/i,
 };
 /** A degree or license in `text` that `own` doesn't hold. "Boston, MA" is a place, and "MS Office" a product. */
