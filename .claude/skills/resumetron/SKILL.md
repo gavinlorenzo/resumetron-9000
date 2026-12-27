@@ -103,6 +103,8 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - When can you start, which hours can you work, and what pay should I ask for? (Some forms take only a number, so save one with its period: "$18 an hour".)
 - What is your LinkedIn address, if you have one?
 - For your last job: its street address with ZIP code and county, why you left, and your supervisor's name, title, phone and email if I may give them out.
+- If you want remote work: do you have your own computer and a quiet room, and who is your internet provider and how fast is it?
+- One or two short true stories, such as a problem you solved at work or a difficult customer. Many forms ask for one.
 - When did you start and finish your last school, or when will you graduate?
 - Unless you say otherwise, I'll accept privacy notices and texts about an application, certify that your answers are true, and decline questions about gender, race, orientation, veteran status and disability. Is that all right?
 
@@ -126,9 +128,9 @@ Pick the best result from `resumetron queue`, open its resume PDF from `applicat
 
 Then offer Workday if the run said how many openings are there, and give that number. Large employers use it, and each one wants an account. If the person agrees to accounts being opened in their name, they choose a password used nowhere else and set it as `RESUMETRON_WORKDAY_PASSWORD`, and you set `workday: { createAccounts: true }` in `config.yaml`.
 
-Forms often ask "tell us about a time". When one does, ask for two or three short true stories: a problem they solved, a difficult customer or coworker, something they made better. Add them to `facts:` in `pool.yaml` in the person's own words.
+When a form asks "tell us about a time" and their stories don't cover it, ask for one that does. Add their stories to `facts:` in `pool.yaml` in the person's own words.
 
-**6. Turn it on.** Recommend automatic sending and a schedule once they like what they see. Applications already waiting for their approval go out too, so first go through those with them and run `resumetron skip <id>` on any they don't want. Then set `submit: auto` in `config.yaml` and run `resumetron schedule install --every 6`. On a Mac or Linux it then checks that a scheduled run can find everything, and says what to fix. If they'd rather approve each one, leave `submit: review` and go through the queue together.
+**6. Turn it on.** Recommend automatic sending and a schedule once they like what they see. Applications already waiting for their approval go out too, so first go through those with them and run `resumetron skip <id>` on any they don't want. Then set `submit: auto` in `config.yaml` and run `resumetron schedule install --every 6`. On a Mac or Linux it then checks that a scheduled run can find everything, and says what to fix. If they'd rather approve each one, leave `submit: review` and go through the queue together: `resumetron apply <id> <id>` sends the ones they like, and `resumetron apply --ready` sends all that are ready.
 
 Offer email at this point, because it adds the most: the tool then emails applications and hiring managers, follows up, and reads replies. A separate Gmail address for the job search is a good idea; Outlook and Hotmail addresses don't work. They create an app password (Google Account → Security → App passwords) and set it as `RESUMETRON_EMAIL_PASSWORD`. You add the `email:` section to `config.yaml` and run `resumetron email test`. If their account can't make app passwords, the README explains Google sign-in. Suggest setting up LinkedIn job alerts that go to the same address: the tool finds those jobs on the employers' own sites.
 

@@ -44,7 +44,7 @@ import {
   type Workspace, findProvider, initWorkspace, loadAnswers, loadConfig, loadGoal, loadPool, loadStandards, loadStories, workspaceAt, writeYaml,
 } from "./workspace.ts";
 import { Goal, bullets } from "./schema.ts";
-import { nameParts } from "./forms/resolve.ts";
+import { nameParts } from "./forms/background.ts";
 import { tooVague, wholeState } from "./places.ts";
 
 const log = (s: string) => console.log(s);
@@ -664,39 +664,58 @@ async function handOff(ctx: Ctx, row: JobRow, job: Job, packet: Packet, createAc
   return result.status;
 }
 
+interface ApplyFlags {
+  ready?: boolean;
+  handoff?: boolean;
+  force?: boolean;
+  createAccount?: boolean;
+}
+/** Sends one application, or opens it for the person to finish. */
+async function applyTo(ctx: Ctx, id: string, o: ApplyFlags): Promise<void> {
+  const row = ctx.ledger.must(id);
+  // An unconfirmed submission may well have arrived: sending again risks a duplicate application.
+  if (SENT.has(row.status) && !o.force) {
+    throw new Error(`${row.company} | ${row.title} is ${row.status} (${row.reason ?? ""}); check ${join(row.packet_dir ?? "", "after-submit.png")} before using --force`);
+  }
+  const job = ctx.ledger.job(row);
+  const employers = screenOf(row).employerUrl;
+  if (o.handoff && employers && !employerForm(job)) job.applyUrl = employers;
+  if (!job.description) job.description = (await readPosting(job.url)).description; // dropped when it was skipped
+  if (ctx.cfg.matching.checkLiveness) {
+    const live = await checkLiveness(job);
+    if (live.state === "closed") {
+      ctx.ledger.setStatus(row.id, "rejected", { reason: `closed: ${live.detail}` });
+      return log(`Not applying: ${live.detail}.`);
+    }
+  }
+  const packet = (row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name)) || (await preparePacket(ctx, job, ctx.cfg.mode));
+  if (o.handoff) {
+    const result = await handOff(ctx, row, job, packet, o.createAccount);
+    return log(result === "submitted" ? "Sent, and recorded." : result === "unconfirmed" ? "It may have gone out, so it is recorded as sent but unconfirmed." : `Left in your queue. If you did send it, run: resumetron outcome ${row.id.slice(0, 8)} submitted`);
+  }
+  const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount, insist: true });
+  ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
+  log(`${result.status}: ${result.detail}`);
+}
+
 program
   .command("apply").helpGroup("Every day:")
-  .argument("<id>")
-  .description("submit an application you've reviewed")
+  .argument("[ids...]")
+  .description("submit applications you've reviewed")
+  .option("--ready", "submit every application that is ready")
   .option("--handoff", "open it in a visible browser, filled in as far as possible; you finish and press Submit")
   .option("--force", "submit even though it may already have gone out (status submitted or unconfirmed)")
   .option("--create-account", "on a Workday site, register an account for you if signing in fails (uses the password in RESUMETRON_WORKDAY_PASSWORD)")
-  .action(async (id: string, o) =>
+  .action(async (ids: string[], o: ApplyFlags) =>
     (o.handoff ? (f: () => Promise<void>) => f() : alone)(() => withCtx(async (ctx) => {
-      const row = ctx.ledger.must(id);
-      // An unconfirmed submission may well have arrived: sending again risks a duplicate application.
-      if (SENT.has(row.status) && !o.force) {
-        throw new Error(`${row.company} | ${row.title} is ${row.status} (${row.reason ?? ""}); check ${join(row.packet_dir ?? "", "after-submit.png")} before using --force`);
+      const chosen = o.ready ? ctx.ledger.byStatus("ready").map((r) => r.id) : ids;
+      if (!chosen.length) return log(o.ready ? "No application is ready." : "Name an application by its id, or use --ready for all that are ready.");
+      for (const id of chosen) {
+        if (chosen.length === 1) return await applyTo(ctx, id, o);
+        const { company, title } = ctx.ledger.must(id);
+        log(`\n> ${company} | ${title}`);
+        await applyTo(ctx, id, o).catch((e: unknown) => log(errorMessage(e))); // one that fails doesn't hold up the rest
       }
-      const job = ctx.ledger.job(row);
-      const employers = screenOf(row).employerUrl;
-      if (o.handoff && employers && !employerForm(job)) job.applyUrl = employers;
-      if (!job.description) job.description = (await readPosting(job.url)).description; // dropped when it was skipped
-      if (ctx.cfg.matching.checkLiveness) {
-        const live = await checkLiveness(job);
-        if (live.state === "closed") {
-          ctx.ledger.setStatus(row.id, "rejected", { reason: `closed: ${live.detail}` });
-          return log(`Not applying: ${live.detail}.`);
-        }
-      }
-      const packet = (row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name)) || (await preparePacket(ctx, job, ctx.cfg.mode));
-      if (o.handoff) {
-        const result = await handOff(ctx, row, job, packet, o.createAccount);
-        return log(result === "submitted" ? "Sent, and recorded." : result === "unconfirmed" ? "It may have gone out, so it is recorded as sent but unconfirmed." : `Left in your queue. If you did send it, run: resumetron outcome ${row.id.slice(0, 8)} submitted`);
-      }
-      const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount, insist: true });
-      ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
-      log(`${result.status}: ${result.detail}`);
     })),
   );
 

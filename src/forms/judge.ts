@@ -5,7 +5,7 @@ import type { AnswerBank, Goal, Job, Pool } from "../schema.ts";
 import { collapse, normalize, shortHash } from "../util.ts";
 import type { FormField } from "./extract.ts";
 import { listsJobs } from "../latest.ts";
-import { statedDegree } from "./resolve.ts";
+import { statedDegree } from "./background.ts";
 
 // Forms ask the same things in endless wordings, and a small difference turns a true answer into
 // a false one: "without sponsorship", "in Canada", "and free of contractual restrictions". So a
@@ -68,7 +68,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
     ...(e?.clearance === "active" ? ["They hold an active security clearance."] : e?.clearance ? ["They hold no security clearance."] : []),
     ...(typeof e?.yearsExperience === "number" ? [`They put their relevant work experience at about ${e.yearsExperience} year${e.yearsExperience === 1 ? "" : "s"}. For one field or one tool, count it from the jobs and dates in their background.`] : []),
     ...(degree ? [`Highest degree they have finished: ${degree === "none" ? "none" : `${degree}'s`.replace("doctorate's", "doctorate")}.`] : []),
-    ...(e?.languages.length ? [`Languages they work in: ${e.languages.join(", ")}.`] : []),
+    ...(e?.languages.length ? [`Languages they work in${e.languages.some((l) => /english/i.test(l)) ? "" : ", besides any English on their resume"}: ${e.languages.join(", ")}.`] : []),
     ...(goal?.minSalary ? [`${FLOOR} $${goal.minSalary.toLocaleString("en-US")} a year for full-time work, which is $${(goal.minSalary / 2080).toFixed(2)} an hour. Pay that reaches this is acceptable to them. It is private: it settles whether a stated pay is enough, and is never given as the pay they want or would accept.`] : []),
     `Their own contact details: full legal name ${c.name}${[["email", c.email], ["mobile phone", c.phone], ["street address", c.address], ["city", c.city], ["state", c.state], ["ZIP code", c.zip], ["country", c.country], ["links", c.links.join(" ")]].map(([k, v]) => (v ? `; ${k} ${v}` : "")).join("")}.`,
     `They live in ${[c.city, c.state, c.country].filter(Boolean).join(", ") || "a place they haven't given"}.`,

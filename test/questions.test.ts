@@ -563,6 +563,29 @@ test("a follow-up carries its question, and a row of a table says which one it i
   await page.close();
 });
 
+test("an upload is read by its own label, and a numbered title starts a part of its own", async () => {
+  const page = await browser.newPage();
+  await page.route("**/*", (r) => r.fulfill({ contentType: "text/html", body: `<form><fieldset><legend>Your details</legend><label for="n">Full name</label><input id="n"><label for="r">Resume *</label><input id="r" type="file"></fieldset>
+    <h3>5. Anyone we both know?</h3><label>Name <input></label><h3>6. Mailing address</h3><label>Street address <input></label><label>City <input></label></form>` }));
+  await page.goto("https://careers.example.org/apply");
+  const fields = await extractFields(page);
+  assert.equal(fields.find((f) => f.kind === "file")!.label, "Resume");
+  assert.deepEqual(fields.slice(-2).map((f) => [f.label, f.unclear]), [["Street address", undefined], ["City", undefined]]);
+  assert.match(fields.at(-3)!.label, /Anyone we both know/);
+  await page.close();
+});
+
+test("a page that scrolls smoothly reads the same when it was left scrolled down", async () => {
+  const page = await browser.newPage();
+  await page.route("**/*", (r) => r.fulfill({ contentType: "text/html", body: `<style>html{scroll-behavior:smooth}label{display:block;height:900px}</style><form>${["First name", "Email", "City", "Why this job?"].map((l) => `<label>${l} <input></label>`).join("")}</form>` }));
+  await page.goto("https://careers.example.org/apply");
+  const first = (await extractFields(page)).map((f) => f.label);
+  await page.evaluate(() => scrollTo({ top: 5000, behavior: "instant" }));
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), first);
+  assert.equal(first.length, 4);
+  await page.close();
+});
+
 test("the text above a box goes along with its question, word for word", async () => {
   const page = await browser.newPage();
   await page.setContent(`<form><label>Full name <input></label><div>Tell us about the job you had before this one</div><label>Employer <input></label><label>Job title <input></label></form>`);
@@ -869,7 +892,7 @@ test("a resume left on the Workday profile by another application is replaced, n
 });
 
 test("the field of study is read from every usual way of writing a degree", async () => {
-  const { fieldOfStudy } = await import("../src/forms/resolve.ts");
+  const { fieldOfStudy } = await import("../src/forms/background.ts");
   for (const d of ["Bachelor of Arts, Public Policy", "Bachelor of Arts (Public Policy)", "Bachelor of Arts in Public Policy", "B.A. Public Policy"]) assert.equal(fieldOfStudy(d), "Public Policy", d);
   assert.equal(fieldOfStudy("Bachelor of Science"), undefined);
 });

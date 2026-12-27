@@ -201,7 +201,7 @@ test("an answer cut off at a comma is refused, and a setting left blank is not",
 
 test("job dates are read the ways people write them", async () => {
   const { endOf } = await import("../src/latest.ts");
-  const { inProgress } = await import("../src/forms/resolve.ts");
+  const { inProgress } = await import("../src/forms/background.ts");
   for (const d of ["2023 - Present", "Since March 2025", "2024 - till date", "03/2025 -", "2023 –"]) assert.ok(endOf(d) === Infinity && inProgress(d), d);
   assert.equal(endOf("2025-03 - 2025-11"), 2025 * 12 + 11);
   assert.equal(endOf("June 2022 - Aug 2024"), 2024 * 12 + 8);
@@ -239,7 +239,8 @@ test("what someone answers on forms reaches their letters, except matters of rec
 });
 
 test("form answers pick the right option and the right part of an address", async () => {
-  const { matchOption, streetParts, resolveFields, SENSITIVE } = await import("../src/forms/resolve.ts");
+  const { matchOption, resolveFields, SENSITIVE } = await import("../src/forms/resolve.ts");
+  const { streetParts } = await import("../src/forms/background.ts");
   const { fullState } = await import("../src/places.ts");
   const states = ["Georgia", "Michigan", "Maine", "Washington"];
   assert.equal(matchOption("GA", states), "Georgia", "a state code is its state");
@@ -364,7 +365,8 @@ test("pay ranges from Ashby, DC is not Washington State, and agent-building jobs
 });
 
 test("answers your pool states outright: latest employer and title, school, degree level", async () => {
-  const { resolveFields, degreeLevel } = await import("../src/forms/resolve.ts");
+  const { resolveFields } = await import("../src/forms/resolve.ts");
+  const { degreeLevel } = await import("../src/forms/background.ts");
   const { examplePool, formInputs } = await import("./helpers.ts");
   assert.equal(degreeLevel("Honors Bachelor of Arts"), "Bachelor's Degree");
   assert.equal(degreeLevel("M.P.P., Public Policy"), "Master's Degree");

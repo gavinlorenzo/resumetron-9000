@@ -35,7 +35,7 @@ test("a gender answer matches the form's other common wording", async () => {
 });
 
 test("a degree counts only once it is finished, and the highest one is given", async () => {
-  const { attained, inProgress } = await import("../src/forms/resolve.ts");
+  const { attained, inProgress } = await import("../src/forms/background.ts");
   const march = new Date(2026, 2, 1);
   assert.equal(inProgress("Aug 2022 - May 2026", march), true);
   assert.equal(inProgress("Aug 2022 - May 2026", new Date(2026, 5, 2)), false);
@@ -63,7 +63,7 @@ test("questions about using AI for the application are the person's, and questio
 });
 
 test("a degree they left without is never claimed", async () => {
-  const { attained } = await import("../src/forms/resolve.ts");
+  const { attained } = await import("../src/forms/background.ts");
   const pool = (degree: string, date: string, left: string[] = []) => ({ sections: [{ type: "education", entries: [{ degree, date, left, right: [] }] }] }) as unknown as Parameters<typeof attained>[0];
   assert.equal(attained(pool("Coursework toward Bachelor of Arts (90 credits, degree not completed)", "2016 - 2018")), "Some College");
   assert.equal(attained(pool("Bachelor of Science", "2016 - 2018", ["Did not finish"])), "Some College");
@@ -71,7 +71,7 @@ test("a degree they left without is never claimed", async () => {
 });
 
 test("a name splits only where it plainly does", async () => {
-  const { nameParts } = await import("../src/forms/resolve.ts");
+  const { nameParts } = await import("../src/forms/background.ts");
   assert.deepEqual(nameParts({ name: "Ana Ruiz, PMP" }), { first: "Ana", last: "Ruiz" });
   assert.deepEqual(nameParts({ name: "Dr. Ana Ruiz" }), { first: "Ana", last: "Ruiz" });
   assert.deepEqual(nameParts({ name: "Ana M. Ruiz" }), { first: "Ana", last: "Ruiz" });

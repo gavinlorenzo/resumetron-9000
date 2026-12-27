@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { hiringSystem } from "../lookup.ts";
-import { asksForContact, fillsFromResume } from "./resolve.ts";
+import { asksForContact, fillsFromResume } from "./background.ts";
 
 export type FieldKind =
   | "text" | "email" | "tel" | "url" | "number" | "date" | "textarea"
@@ -42,7 +42,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
   const ownSite = hiringSystem(page.url()) === "employer site";
   const fields: (FormField & { many?: boolean })[] = await page.evaluate(([ownSite, unread]) => {
     // Boxes above the window's top edge count as hidden, so a form that was scrolled down is read from its start.
-    for (const e of [document.scrollingElement, ...document.querySelectorAll("*")]) if (e && e.scrollTop > 0) e.scrollTop = 0;
+    for (const e of [document.scrollingElement, ...document.querySelectorAll("*")]) if (e && e.scrollTop > 0) e.scrollTo({ top: 0, behavior: "instant" }); // some sites glide there otherwise, and the form is read halfway
     // Continue from an earlier reading of the page: questions can appear while a form is filled in.
     let counter = Math.max(0, ...[...document.querySelectorAll("[data-rt-id^=rt]")].map((e) => Number(e.getAttribute("data-rt-id")!.slice(2)) || 0));
     const tag = (el: Element) => {
@@ -255,7 +255,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     const namesOrg = (t: string) => ORG.test(t) || (t.length <= 70 && NAMES_ORG.test(t) && !/^(have|did|do|are|were|how|why|which|if)\b/i.test(t));
     /** Titles over the address or details of something other than the applicant, on any site. */
     const ELSEWHERE = /^(place|city|country) of birth\b|^birth ?place\b|\b(licen[sc]e|licensure|military service|service record)\b|\bwhich (office|store|location|branch|restaurant|site)\b|\b(office|store|branch|restaurant) (you|location|preference)/i;
-    const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)|^\s*\d+\.(?=\s*[a-z])/gi, " ").replace(/\s+/g, " ").trim();
+    const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)|^\s*\d+[.)](?=\s*[a-z])/gi, " ").replace(/\s+/g, " ").trim();
     const aboutOthers = (t: string) => t.length <= 80 && ((PERSON.test(t) && (/\b(witness|notary|other than|recommended)\b/i.test(t) || !/\b(position|job|role|apply|application|opening)\b/i.test(t))) || HIGH_SCHOOL.test(t));
     const isHeading = (e: Element) => e.matches("h2,h3,h4,h5,h6,[role=heading]");
     // A block's title may be a heading, a line in bold, or plain text that says whose block it is.
@@ -291,6 +291,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     let near = ""; // what the boxes just above are about, when no title says
     let mine = 0; // which title saying the boxes are the applicant's these stand under; 0 for none
     let mineSoFar = 0;
+    const NUMBERED = /^\s*\d+[.)]\s/;
+    let numbered = false; // the block was opened by a numbered title
     let named = false; // the applicant's own name or email has been asked for
     /** Called for each box in page order: the block it is in when that may not be the applicant's own, and `from` when only a box above says so. `whole` when every box in it is about someone else. */
     const whoseBlock = (el: Element, rawLabel: string): { block?: string; from?: "person" | "org"; whole?: boolean; above?: string; mine: number } => {
@@ -300,8 +302,12 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const title = titles.shift()!;
         const t = bare(textOf(title));
         if (t === label) continue; // the box's own question
+        const partOfOwn = numbered && NUMBERED.test(textOf(title));
+        if (!DETAIL_TITLE.test(t)) numbered = NUMBERED.test(textOf(title));
         if (aboutOthers(t) || PAST.test(t)) [section, near, mine] = [t, "", 0];
         else if (MINE.test(t)) [section, near, mine] = ["", "", ++mineSoFar];
+        // "6. Mailing address" after "5. Anyone we both know?" starts a part of its own.
+        else if (DETAIL_TITLE.test(t) && partOfOwn) [section, near, mine] = ["", "", ++mineSoFar];
         // "Address" under "References" is the reference's.
         else if (DETAIL_TITLE.test(t)) section &&= `${section}: ${t}`;
         // On an employer's own site, once they have given their name, a title nobody foresaw ("People who can vouch for you") may open someone else's block.
@@ -347,7 +353,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       if (type === "file") {
         // Upload buttons say "Attach"; the field's own heading says what to attach.
         const c = container(el);
-        const raw = textOf(entryTitle(el)) || textOf(c?.querySelector("label,legend,[class*='label'],[class*='Label']") ?? null) || questionLabel(el);
+        const own = [...(input.labels ?? [])].map((l) => textOf(l)).find((t) => /\b(resume|cv|curriculum|cover|letter|transcript|portfolio|samples?|certificat\w*|licen[sc]e|photo|references?|diploma)\b/i.test(t));
+        const raw = textOf(entryTitle(el)) || own || textOf(c?.querySelector("label,legend,[class*='label'],[class*='Label']") ?? null) || questionLabel(el);
         out.push({ rtId: tag(el), kind: "file", label: clean(raw), required: requiredOf(el, raw), options: [] });
         continue;
       }
