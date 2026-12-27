@@ -180,7 +180,8 @@ const inCorpus = (n: string, corpus: string) => corpus.includes(` ${n.replace(/[
 function unknownNames(text: string, allowed: string): string[] {
   const corpus = corpusOf(allowed);
   const inits = initialisms(allowed);
-  return [...namesIn(text)].filter((n) => !inCorpus(n, corpus) && !inits.has(n));
+  // "B.S." is the BS that "Bachelor of Science" gives.
+  return [...namesIn(text)].filter((n) => ![n, n.replace(/\./g, "")].some((w) => w === "us" || inCorpus(w, corpus) || inits.has(w)));
 }
 
 // ---------------- scope ----------------
@@ -245,7 +246,8 @@ export function unfinished(text: string, quoted: string[] = []): string | undefi
   return rest.match(UNFINISHED)?.[0];
 }
 
-const sentencesOf = (text: string) => text.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
+/** "B.S. in Biology", "the U.S. and" and "Dr. Lee" don't end a sentence. */
+const sentencesOf = (text: string) => text.split(/(?<=[.!?])(?<!\b[A-Z][a-z]?\.(?:[A-Z]\.)+(?=\s+[a-z]))(?<!\b(?:Dr|Mr|Ms|Mrs|St|Ft)\.)\s+|\n+/).filter((s) => s.trim());
 const FIRST_PERSON = /\b(i|i'm|i've|i'd|my|me|myself)\b/i;
 const ADDRESSES_THEM = /\b(you|your|yours|the (role|position|posting|team|job)|this (role|position|posting|job))\b/i;
 

@@ -575,18 +575,25 @@ async function writeAnswers(llm: Llm, fields: FormField[], inp: ResolveInputs, f
   let { answers } = await completeJson(llm, { ...req, messages: [ask] }, Answers, shape);
   // A second reader looks for anything they never said. Those answers are rewritten once, then left to the person.
   const texts = () => new Map(answers.flatMap((a) => (a.answer?.trim() ? [[a.id, a.answer] as const] : [])));
-  let invented = await inventedIn(llm, texts(), own);
+  // What they never said, by the second reader and by the names and numbers in it.
+  const unsaid = async () => {
+    const found = await inventedIn(llm, texts(), own);
+    const cited = [...texts()].flatMap(([id, text]) => {
+      const bad = checkProse(text, `${own}\n${inp.job.company}\n${inp.job.title}`, inp.job.description);
+      return bad.length && !found.has(id) ? [[id, bad.map((b) => ({ sentence: b.sentence, claim: `${b.problem} isn't in what they have told us` }))] as const] : [];
+    });
+    return new Map([...found, ...cited]);
+  };
+  let invented = await unsaid();
   if (invented.size) {
     const fix = `These answers say things the candidate never said. Rewrite them without that, using "they" for anyone whose gender isn't given, and return every answer:\n${[...invented].map(([id, claims]) => `- ${id}: ${claimList(claims)}`).join("\n")}`;
     answers = (await completeJson(llm, { ...req, messages: [ask, { role: "assistant", content: JSON.stringify({ answers }) }, { role: "user", content: fix }] }, Answers, shape)).answers;
-    invented = await inventedIn(llm, texts(), own);
+    invented = await unsaid();
   }
   return fields.map((f) => {
     const text = answers.find((x) => x.id === f.rtId)?.answer?.trim();
     if (!text) return missing(f, "your background doesn't hold an answer to this");
     if (invented.has(f.rtId)) return missing(f, `the drafted answer said something you haven't told Resumetron (${claimList(invented.get(f.rtId)!)})`);
-    const bad = checkProse(text, `${own}\n${inp.job.company}\n${inp.job.title}`, inp.job.description);
-    if (bad.length) return missing(f, `drafted answer cited unverified facts (${bad.map((b) => b.problem).join("; ")})`);
     return settle(f, text, "llm", "written from your background");
   });
 }

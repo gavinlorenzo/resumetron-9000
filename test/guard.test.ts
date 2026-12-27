@@ -144,3 +144,9 @@ test("a number joined to a word is checked as the number", () => {
 test("running a team is a claim to lead it", () => {
   assert.match(checkBullet("Ran a team of 40 members", "Joined a team of 40 members", "").join(), /ran a team/i);
 });
+
+test("a dotted abbreviation neither ends a sentence nor hides the degree it stands for", () => {
+  const own = "Bachelor of Arts in Public Policy. Speaks Spanish. Worked for Dr. Lee.";
+  for (const fine of ["I hold a B.A. in Public Policy.", "I hold a BA in Public Policy.", "I work in the U.S. and speak Spanish.", "I worked for Dr. Lee and spoke Spanish."]) assert.deepEqual(checkProse(fine, own), [], fine);
+  for (const not of ["I hold a B.S. in Physics.", "I earned an M.B.A. in 2015."]) assert.deepEqual(checkProse(not, own).map((b) => b.sentence), [not]);
+});
