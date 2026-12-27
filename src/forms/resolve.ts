@@ -493,6 +493,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     if (theirs.status === "fill") return theirs;
   }
   if (label.includes(UNREAD)) return missing(f, "the form doesn't say in a readable way what it asks; open it to see");
+  if (f.unreadTerms) return missing(f, "it agrees to terms the tool couldn't read in full; open the form to read them");
   if (AI_CHECK.test(label)) return { field: f, status: "needs_human", reason: "this looks like a check for AI-written applications; answer it yourself" };
   const own = bank.answers.find((a) => a.match === exactMatch(label));
   if (!own && /^(previous|prior|former|past|old)\b.{0,20}\baddress\b/i.test(label)) return missing(f, "only you know where you lived before");

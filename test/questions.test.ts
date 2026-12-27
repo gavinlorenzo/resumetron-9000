@@ -304,14 +304,40 @@ test("a box that accepts \"the above\" is read with the text above it", async ()
   await page.close();
 });
 
-test("a box to agree to, under a list whose label is tied to nothing, is not read as the list's question", async () => {
+test("a box to agree to is read with all of its terms, or left to the person", async () => {
   const page = await browser.newPage();
-  await page.setContent(`<form><section><label>Are you authorized to work lawfully in the United States? (required)</label><div role="combobox" tabindex="0" style="width:100px;height:30px">Select</div>
-    <h2>Acknowledgement</h2><p>I agree to a background check and certify that the facts in this application are true.</p>
-    <div><input type="checkbox" id="a"><label for="a">I have read and accept the above acknowledgement (required)</label></div></section></form>`);
-  const [list, box] = await extractFields(page);
-  assert.equal(list.label, "Are you authorized to work lawfully in the United States?");
-  assert.match(box.label, /above acknowledgement: .*background check/);
+  const filler = "We keep your application on file and handle it with care, as the law requires. ".repeat(4);
+  const box = async (terms: string, says: string, wrapper = "section") => {
+    await page.setContent(`<form><label>First name <input></label><div class="${wrapper}"><label>Are you authorized to work lawfully in the United States?</label><div role="combobox" tabindex="0" style="width:100px;height:30px">Select</div>
+      ${terms}<div><input type="checkbox" id="a"><label for="a">${says} (required)</label></div></div></form>`);
+    return (await extractFields(page)).find((f) => f.kind === "checkbox")!;
+  };
+  for (const wrapper of ["section", "form-group questions"]) {
+    for (const says of ["I have read and accept the above acknowledgement", "I have read and accept the acknowledgement", "I agree"]) {
+      for (const terms of [`<h2>Acknowledgement</h2><p>${filler}I agree to a background check. ${filler}</p>`, `<p>By applying:</p><ul><li>I agree to a background check</li><li>My answers are true</li></ul><p>Thank you.</p><p>Good luck!</p>`]) {
+        const f = await box(terms, says, wrapper);
+        assert.ok(f.label.startsWith(`${says}: `), f.label);
+        assert.match(f.label, /background check/);
+        assert.ok(f.required && !f.unreadTerms);
+      }
+    }
+  }
+  assert.equal((await box(`<iframe></iframe>`, "I have read and accept the above")).label.startsWith("I have read"), true);
+  assert.ok((await box(`<p>${filler.repeat(30)}</p>`, "I agree")).unreadTerms);
+  await page.setContent(`<form><h2>Acknowledgement</h2><iframe></iframe><label><input type="checkbox" required> I have read and accept the acknowledgement</label></form>`);
+  const [unread] = await extractFields(page);
+  assert.equal(unread.unreadTerms, true);
+  assert.equal((await resolveFields([unread], formInputs(pool, [{ match: "acknowledg", answer: "Yes" }])))[0].status, "needs_human");
+  // Two boxes under the same terms, and terms that come after the box.
+  await page.setContent(`<form><p>I agree to a drug test and to settle any dispute by arbitration.</p><label><input type="checkbox" name="a"> I certify my answers are true</label><label><input type="checkbox" name="b"> I accept the above</label>
+    <label><input type="checkbox" name="c"> I agree to the following:</label><ul><li>Weekend work every week</li></ul><button>Submit</button></form>`);
+  const [, above, below] = await extractFields(page);
+  assert.match(above.label, /drug test/);
+  assert.match(below.label, /Weekend work/);
+  await page.setContent(`<form><p>${filler}By signing I agree to arbitration. ${filler}</p><label>Signature <input></label><label>Confirm email <input></label></form>`);
+  const [signature, email] = await extractFields(page);
+  assert.match(signature.label, /^Signature: .*arbitration/);
+  assert.equal(email.label, "Confirm email");
   await page.close();
 });
 
