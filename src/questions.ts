@@ -1,7 +1,7 @@
-import { type Applicant, applicantKey, judge, aboutThisJob, sentStatement } from "./forms/judge.ts";
+import { type Applicant, applicantKey, judge, aboutAsker, aboutThisJob, sentStatement } from "./forms/judge.ts";
 import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, bareDate, notOffered, malformed, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
-import type { JobRow, Ledger } from "./ledger.ts";
+import { type JobRow, type Ledger, companyKey } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
 import { escapeRegex, shortHash } from "./util.ts";
 import { ABOUT_A_JOB, jobName, listsJobs } from "./latest.ts";
@@ -64,7 +64,7 @@ const NOT_TERMS = /\b(unable|not|cannot|need|require|restrict\w*|limit\w*|preven
  * Saves an answer: for every form that asks this (answers.yaml), or for one application only.
  * An answer about the employer or the posting ("Have you worked here before?", "Does this schedule suit you?") stays there.
  */
-export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, answer: string, onlyJob?: string): void {
+export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, answer: string, onlyJob?: string, shared = false): void {
   if (settle({ rtId: "", label: q.label, kind: q.kind, required: true, options: q.options }, answer, "saved").status !== "fill" || (q.kind === "combobox" && notOffered(q, answer))) {
     throw new Error(`"${answer}" isn't one of the form's choices for "${q.label}": ${q.options.join(" / ")}`);
   }
@@ -77,15 +77,16 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
     const match = exactMatch(q.label);
     bank.answers = [...bank.answers.filter((a) => a.match !== match), { match, answer, ...(ABOUT_A_JOB.test(q.label) ? { latestJob: jobName(loadPool(ws)) } : {}) }];
     writeYaml(ws.answers, bank);
-    // On these forms it is their answer to the question itself, which the last reading doesn't question.
-    for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
+    // The last reading doesn't question what they said to one employer. Said to several, it may suit only one of them.
+    const several = new Set(q.jobs.map((j) => companyKey(j.company))).size > 1;
+    for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id, several);
     return;
   }
   const row = ledger.must(onlyJob);
   const data = row.packet_dir ? readFields(row.packet_dir) : undefined;
   if (!row.packet_dir || !data) throw new Error(`${row.company} | ${row.title} has no form waiting on answers`);
   data.fields = data.fields.map((f) =>
-    questionKey(f.label) === questionKey(q.label) ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill" as const, source: "saved" as const, value: answer } : f,
+    questionKey(f.label) === questionKey(q.label) ? { label: f.label, kind: f.kind, required: f.required, options: f.options, status: "fill" as const, source: shared ? ("bank" as const) : ("saved" as const), value: answer } : f,
   );
   writeFieldsFile(row.packet_dir, data);
   if (row.status === "needs_human" && turnsDown(q.label, answer)) {
@@ -163,7 +164,7 @@ const keyOf = (f: Pick<FieldRecord, "label" | "options">) => `${questionKey(f.la
 const ABOUT_EMPLOYER = /\b(work(ed|ing)?|employ(ed|ee|ment)|appl(y|ied)|interviewed|relatives?|related|family|friends?|know|referred|contractor|intern(ed)?)\b.*\b(us|here|(this|our|the) (company|employer|organi[sz]ation|firm|agency|team))\b|\b(our|this) (communit(y|ies)|products?|platform|app|customers?)\b/i;
 /** A history or a tie with an employer. Asked without saying whose, it means the one asking, so its answer is never used for another. */
 const TIES = /\b(former|current|previous(ly)?|past|prior|ever|before|already)\b.*\b(employees?|employed by|contractors?|interns?|interned|interviewed|appl(y|ied)|application)\b|\b(employee|employed by|interned|interviewed|appl(y|ied))\b.*\b(before|previously|ever|already|in the past|past)\b|\bre-?hire\b|\b(terminated|dismissed|discharged|fired|let go|asked to (leave|resign))\b|\brelat(ed|ives?)\b|\breferred\b|\bworked (for|at|in) (one of|any of|a|an|this|these|the)\b.*\b(location|store|branch|office|site|subsidiar\w*|affiliate|compan(y|ies)|organi[sz]ation)/i;
-const theirsAlone = (label: string) => ABOUT_EMPLOYER.test(label) || TIES.test(label);
+const theirsAlone = (label: string) => aboutAsker(label) || ABOUT_EMPLOYER.test(label) || TIES.test(label);
 /** "If yes, when?", "Comments", "Years": these mean something else on every form, so an answer stays with the form that asked. */
 const saysTooLittle = (label: string) => /^if\b/i.test(label.trim()) || (label.trim().split(/\s+/).length <= 3 && !/\b(you|your)\b|name|county|\bpay\b|salary|pronoun|gender|school|degree|gpa|language|phone|address|city|state|zip|country|birth|linked ?in|website|github|portfolio|skill|certif|licen|citizen|veteran|race|ethnic|disab|start date|sms|text messag/i.test(label));
 /** One entry in the queue: a question asked by several employers, or one that is about this employer or this job. */

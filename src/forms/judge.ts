@@ -45,6 +45,13 @@ export const aboutThisJob = (label: string) =>
   /\b(this|the|our) ([\w-]+ )?(role|position|job|posting|opportunity|opening|schedule|shifts?|hours|office|location|salary|pay|compensation|range|requirements?|qualifications?|duties|responsibilities)\b|\b(described|listed|stated|posted|mentioned|outlined|advertised|above|below)\b|\bwhy (are|do|did|would) you\b|\binterest(s|ed)? (you )?(in|about)\b/i.test(label) &&
   !/\b(citizen\w*|sponsor\w*|visa|authori[sz]\w*|right to work|how did you (hear|find|learn))\b/i.test(label);
 
+/** "Us" and "we" where any employer could be asking: "Tell us about a time", "May we text you?", "our privacy policy". */
+const ANY_EMPLOYER = /\b(tell|let|give|send|show|help|provide|assist|share with|inform|email|call) us\b|\b(may|can|could|should|shall) we\b|\b(hear|heard|find|found|learn|learned) (out )?(about|of) (us|our)\b|\bour (privacy|terms|data|text|sms|communications?|messages?|policy|policies)\b/gi;
+/** Whether the employer asking is part of the question: "our mission", "Have you spoken with us?". The answer holds for them alone. */
+export const aboutAsker = (label: string) =>
+  /\b(our|ours|we|us)\b|\bjoining\b|\b(this|the) (company|employer|organi[sz]ation|firm|agency)('s)?\b/i.test(label.replace(/\bU\.?S\.?(?![a-z])/g, " ").replace(ANY_EMPLOYER, " ")) &&
+  !/\b(citizen\w*|sponsor\w*|visa|authori[sz]\w*|right to work)\b/i.test(label);
+
 /** What they've said about when and where they can work, for judging postings before any form is read. */
 export const availability = (bank: AnswerBank) =>
   bank.answers.filter((a) => a.answer.trim() && /hour|weekend|evening|night|holiday|shift|schedule|on.?call|relocat|travel|commut|start date/i.test(topic(a.match).about)).map((a) => `${topic(a.match).about}: ${a.answer}`);
@@ -61,7 +68,7 @@ export function statements({ pool, bank, goal }: Applicant): string[] {
   return [
     ...bank.answers.map((a) => {
       const { about, never } = topic(a.match);
-      return `When a form asks about "${about}", they answer: ${a.answer.trim() ? `"${a.answer}"` : "nothing, because they have none"}${never ? `. This never covers a question that also involves: ${never}` : ""}${a.note ? ` (note: ${a.note})` : ""}${aboutThisJob(about) ? ". They said this about one posting: it settles the question for another only when that posting asks the same of them" : ""}`;
+      return `When a form asks about "${about}", they answer: ${a.answer.trim() ? `"${a.answer}"` : "nothing, because they have none"}${never ? `. This never covers a question that also involves: ${never}` : ""}${a.note ? ` (note: ${a.note})` : ""}${aboutThisJob(about) ? ". They said this about one posting: it settles the question for another only when that posting asks the same of them" : aboutAsker(about) ? ". They said this about one employer, which their answer doesn't name: it settles nothing for another" : ""}`;
     }),
     ...(typeof e?.needsSponsorship === "boolean" ? [`They ${e.needsSponsorship ? "need" : "do not need, now or later,"} visa sponsorship to work in ${c.country ?? "their country"}.`] : []),
     ...(typeof e?.usCitizen === "boolean" ? [`They are ${e.usCitizen ? "" : "not "}a US citizen.`] : []),

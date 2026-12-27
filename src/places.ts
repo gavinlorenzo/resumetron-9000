@@ -67,12 +67,19 @@ function plainPlace(l: string): string {
 }
 
 /** A county or a region: postings name a town instead, so it would match next to nothing. */
-export const tooVague = (l: string) => /^\d{5}$/.test(l.trim()) || (/\b(county|parish|bay area|tri-?state|valley|midwest|northeast|southeast|southwest|northwest|new england|\w+land area|chicagoland|dfw|socal|norcal)\b/i.test(l) && !/^(sun|castro|apple|simi|moreno|spring|golden|west) valley\b/i.test(l));
+export const tooVague = (l: string) => /^\d{5}$/.test(l.trim()) || (/\b(county|parish|bay area|tri-?state|valley|midwest|northeast|southeast|southwest|northwest|new england|\w+land area|chicagoland|dfw|socal|norcal|suburbs)\b/i.test(l) && !/^(sun|castro|apple|simi|moreno|spring|golden|west) valley\b/i.test(l));
 
 const DC = /\bwashington,? d\.?\s?c\b|\bdistrict of columbia\b|^d\.?c\.?$/i;
 
 /** A location that is a whole state, by its name or code. */
 export const wholeState = (l: string) => statesIn(l).length > 0 && onlyStates(l) && !DC.test(l) && !/^new york, /i.test(l);
+
+/** "Cicero and Berwyn, IL" is two towns, and the state holds for both. */
+const townsIn = (written: string): string[] => {
+  const parts = written.split(/\s+(?:or|and)\s+|\s*[/&]\s*/i).filter((t) => !/^(the )?(suburbs|surrounding|nearby)\b/i.test(t));
+  const state = parts.at(-1)?.match(/,\s*[^,]+$/)?.[0] ?? "";
+  return parts.map((t) => (state && !t.includes(",") && !statesIn(t).length ? t + state : t));
+};
 
 type Place = Pick<Goal, "locations" | "remoteOk" | "remoteOnly">;
 export interface Home {
@@ -132,7 +139,7 @@ export function placeProblem(job: Pick<Job, "location" | "title" | "remote" | "r
   const text = normalize(loc.replace(new RegExp(`,\\s*(${Object.values(STATES).join("|")})\\b`, "gi"), ",").replace(/\bsaint\b/gi, "St"));
   const states = statesIn(loc);
   const abroad = us && !states.length && !HERE.test(loc) ? abroadIn(loc) : undefined;
-  const near = goal.locations.flatMap((l) => l.split(/\s+or\s+|\s*\/\s*/i)).some((written) => {
+  const near = goal.locations.flatMap(townsIn).some((written) => {
     const l = plainPlace(written);
     if (DC.test(l)) return DC.test(loc);
     if (us && HERE.test(l) && !statesIn(l).length) return !abroad; // "United States": anywhere in it

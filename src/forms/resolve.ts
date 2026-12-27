@@ -10,7 +10,7 @@ import { STATES, statesIn } from "../places.ts";
 import { escapeRegex, normalize, today } from "../util.ts";
 import { BACKGROUND, CITY, EMAIL, LEVELS, PHONE, asksForContact, attained, educationDate, fieldFor, inProgress, maybeUnfinished, nameParts, placeOf, school, statedDegree, streetParts, studied } from "./background.ts";
 import { type FormField, UNREAD, theySign } from "./extract.ts";
-import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutThisJob, sentStatement, withAnswers } from "./judge.ts";
+import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutAsker, aboutThisJob, sentStatement, withAnswers } from "./judge.ts";
 
 /** bank: something you said settles it. identity: your contact details, jobs and schools. llm: written or read from your background. saved: your answer to this one form. */
 export type AnswerSource = "file" | "bank" | "identity" | "cover" | "llm" | "saved";
@@ -517,7 +517,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   const toThem = Boolean(inp.sentBefore?.length) && APPLIED_BEFORE.test(label) && appliedToThem(label, inp.job.company);
   if (toThem && !own && inp.sentBefore!.every((s) => s.endsWith(MAY_NOT_HAVE_ARRIVED))) return missing(f, `an application may have reached them: ${inp.sentBefore!.join("; ")}`);
   if (toThem && inp.sentBefore!.some((s) => !s.endsWith(MAY_NOT_HAVE_ARRIVED))) return DATED.test(label) || (f.options.length > 0 && !matchOption("Yes", f.options)) ? undefined : settle(f, "Yes", "identity", `applied before: ${inp.sentBefore!.join("; ")}`);
-  if (own && !aboutThisJob(label) && !bareDate(label)) return settle(f, own.answer, "bank", "your answer to this question");
+  if (own && !aboutThisJob(label) && !aboutAsker(label) && !bareDate(label)) return settle(f, own.answer, "bank", "your answer to this question");
   // "Start date year", "End date month": a date inside an education or work-history entry, not when you can start.
   if (HISTORY_DATE.test(label.trim())) {
     const date = f.section === "education" ? educationDate(label, education?.date) : undefined;

@@ -215,6 +215,22 @@ test("an employer to avoid is known by either way of writing its name, and a bud
   assert.equal(statedPay("Salary: $55,000 per year"), 55_000);
 });
 
+test("two towns written together are both searched", async () => {
+  const { placeProblem, tooVague } = await import("../src/places.ts");
+  const ok = (written: string, location: string) => !placeProblem({ location, title: "Clerk", remote: false }, { locations: [written], remoteOk: false, remoteOnly: false }, { country: "United States", state: "IL" });
+  for (const town of ["Cicero, IL", "Berwyn, Illinois"]) assert.ok(ok("Cicero and Berwyn, IL", town), town);
+  assert.ok(ok("Cicero & Oak Park, IL", "Oak Park, IL"));
+  assert.ok(!ok("Cicero and Berwyn, IL", "Berwyn, PA"));
+  assert.ok(ok("Portland, OR", "Portland, OR"));
+  assert.ok(tooVague("Chicago, IL and suburbs"));
+});
+
+test("a question about the employer asking is kept apart from one anybody could ask", async () => {
+  const { aboutAsker } = await import("../src/forms/judge.ts");
+  for (const q of ["What draws you to our mission?", "Have you used our services?", "Have you spoken with one of our recruiters?", "Which of our values matters most to you?", "What excites you about joining?", "Do you know anyone at this company?", "Have you attended any of our events?"]) assert.ok(aboutAsker(q), q);
+  for (const q of ["Tell us about a time you solved a problem", "May we contact your current employer?", "How did you hear about us?", "Do you accept our privacy policy?", "Are you authorized to work in the US?", "Are you a US citizen?", "Please let us know your pronouns", "Desired pay", "Can we text you?"]) assert.ok(!aboutAsker(q), q);
+});
+
 test("job dates are read the ways people write them", async () => {
   const { endOf } = await import("../src/latest.ts");
   const { inProgress } = await import("../src/forms/background.ts");
