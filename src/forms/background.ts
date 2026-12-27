@@ -1,6 +1,6 @@
 import { OPEN_ENDED, ended, latestJob } from "../latest.ts";
 import { fullState } from "../places.ts";
-import { MAY_HAVE_STOPPED, type Pool, UNFINISHED } from "../schema.ts";
+import type { Pool } from "../schema.ts";
 import { normalize } from "../util.ts";
 import type { Applicant } from "./judge.ts";
 
@@ -147,13 +147,15 @@ export const inProgress = (date: string, now = new Date()) => {
 /** "Coursework toward a B.A. (90 credits)": they left without the degree. */
 export interface Studies { degree: string; date: string; left?: string[]; right?: string[] }
 const detailsOf = (e: Studies) => [...(e.left ?? []), ...(e.right ?? [])].join(" ");
+/** Words in a degree line that say it isn't finished. */
+const UNFINISHED = /\b(expected|in progress|pursuing|studying|student|candidate|candidacy|abd|all but dissertation|current\w*|not (yet )?(finished|completed?|done|earned)|unfinished|incomplete|partial|dropped|working (on|towards?))\b/i;
 const unfinishedDegree = (e: Studies) =>
   UNFINISHED.test(e.degree.replace(/\bstud(y|ies)\b|\bstudent (affairs|development|services|personnel)\b/gi, "")) || /\babd\b|\ball but dissertation\b|\b(doctoral|ph\.?d\.?) candidate\b/i.test(detailsOf(e)) ||
-  /\b(not (completed?|finished|awarded|conferred|earned)|incomplete|unfinished|did not (finish|complete|graduate)|didn['’]t (finish|complete|graduate)|no degree|non-?degree|withdr[ae]w\w*|left (school|early)|courses?|coursework|credits?|toward|studied|studies toward|attended|some college|partial)\b/i.test([e.degree, e.date].join(" ")) ||
+  /\b(not (completed?|finished|awarded|conferred|earned)|incomplete|unfinished|did not (finish|complete|graduate)|didn['’]t (finish|complete|graduate)|no degree|non-?degree|withdr[ae]w\w*|left (school|early|studies)|courses?|coursework|credits?|toward|studied|studies toward|attended|some college|partial)\b/i.test([e.degree, e.date].join(" ")) ||
   /\b(not (completed|finished|awarded|earned)|did not (finish|complete|graduate)|no degree|withdr[ae]w\w*|(degree|program) (incomplete|unfinished))\b/i.test(detailsOf(e));
 
 /** "60 credits completed" beside a degree: it may be all they did there, so only they can say whether they finished. */
-export const maybeUnfinished = (e: Studies) => /\b\d{1,2} (\w+ )?credits?\b/i.test(detailsOf(e)) || MAY_HAVE_STOPPED.test(e.degree);
+export const maybeUnfinished = (e: Studies) => /\b\d{1,2} (\w+ )?credits?\b/i.test(detailsOf(e));
 
 export const LEVELS = [/^associate/i, /^bachelor/i, /^master/i, /^(doctor|juris)/i];
 

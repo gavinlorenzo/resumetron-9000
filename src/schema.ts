@@ -134,7 +134,7 @@ export const Eligibility = z
     /** none: can't get one. eligible: could obtain one. active: holds one now. */
     clearance: z.enum(["none", "eligible", "active"]).nullable().default(null),
     yearsExperience: z.number().nullable().default(null),
-    degree: z.enum(["none", "associate", "bachelor", "master", "doctorate"]).nullable().default(null),
+    degree: z.enum(["none", "associate", "bachelor", "master", "doctorate"], { error: "write the highest degree they have finished, as one word: none, associate, bachelor, master or doctorate. One still being worked on doesn't count" }).nullable().default(null),
     /** Languages other than English they work in. Empty means "not said". */
     languages: z.array(z.string()).default([]),
   })
@@ -211,34 +211,19 @@ const yesOrNo = (v: unknown) => (typeof v === "string" && /^(yes|no)$/i.test(v.t
 /** "Chase, Walmart" is two entries. A place keeps its state: "Chicago, IL; Peoria, IL". */
 const split = (v: unknown, at: RegExp) => (typeof v === "string" ? v.split(at).map((s) => s.trim()).filter(Boolean) : v);
 const listOf = (v: unknown) => split(v, /[,;\n]|\s\/\s/);
-const DEGREES: [string, RegExp][] = [
-  ["associate", /^(an? )?(associate('?s)?|a\.?a\.?s?|a\.?s\.?)\b/],
-  ["bachelor", /^(an? )?(bachelor('?s)?|b\.?a\.?|b\.?s\.?c?\.?|b\.?b\.?a\.?)(?=\W|$)/],
-  ["master", /^(an? )?(master('?s)?|m\.?a\.?|m\.?s\.?c?\.?|m\.?b\.?a\.?)(?=\W|$)/],
-  ["doctorate", /^(an? )?(doctor(ate)?|ph\.?\s?d\.?)(?=\W|$)/],
-];
-/**
- * The highest finished degree, from what a person wrote. Anything beyond the degree and its subject
- * ("not finished", "student") may mean it isn't finished, so it is only taken when it plainly says so,
- * and otherwise handed back to be refused.
- */
-const degreeHeld = (said: string): string | null => {
+const YEAR = String.raw`(degree)?[\s,(]*(finished|completed|earned)?[\s,]*((19|20)\d\d)?\)?$`;
+const DEGREES = Object.entries({
+  none: /^(none|no degree|high school( diploma)?|ged|some college)$/,
+  associate: new RegExp(String.raw`^(an? )?(associate('?s)?( of (applied )?(arts|science))?|a\.?a\.?s?\.?|a\.?s\.?)\s*${YEAR}`),
+  bachelor: new RegExp(String.raw`^(an? )?(bachelor('?s)?( of (arts|science|fine arts|business administration))?|b\.?a\.?|b\.?s\.?c?\.?|b\.?b\.?a\.?)\s*${YEAR}`),
+  master: new RegExp(String.raw`^(an? )?(master('?s)?( of (arts|science|business administration))?|m\.?a\.?|m\.?s\.?c?\.?|m\.?b\.?a\.?)\s*${YEAR}`),
+  doctorate: new RegExp(String.raw`^(an? )?(doctor(ate)?|ph\.?\s?d\.?)\s*${YEAR}`),
+});
+/** Only a plain level is taken. "BA in History, left early" can be worded in endless ways, so anything longer is refused. */
+const degreeHeld = (said: string): string => {
   const text = said.trim().toLowerCase().replace(/’/g, "'");
-  if (/^(none|no degree|high school.*|ged|hs|some college.*|(college )?(freshman|sophomore|junior|senior)( (in|at) (college|university).*)?)$/.test(text)) return "none";
-  const at = DEGREES.findIndex(([, re]) => re.test(text));
-  if (at < 0) return text;
-  const rest = text.replace(DEGREES[at][1], "").replace(/^\.?\s*(degree)?\s*((of|in) [a-z&' ]+)?/, (m) => (UNFINISHED.test(m) ? m : "")).trim();
-  // "Bachelor's, working on my master's": the first is finished.
-  if (/^[\s,;.&]*(and |but )*((now|currently|i am|i'm) )*((working|pursuing|studying|enrolled)\b[^,;]*\b(master|mba|m\.?[as]\b|ph\.?\s?d|doctor|law degree|j\.?d)|(master'?s?|mba|ph\.?\s?d\.?|doctoral|law|j\.?d\.?) (degree )?(student|candidate|in progress))/i.test(rest)) return DEGREES[at][0];
-  // Someone working toward a master's or a doctorate may hold a bachelor's or more. Their schools say which, so nothing is assumed.
-  if (UNFINISHED.test(rest)) return at < 2 ? "none" : null;
-  if (MAY_HAVE_STOPPED.test(text)) return text;
-  return rest === "" || /^\(?(finished|completed|earned|done)?[, ]*((19|20)\d\d)?\)?$/.test(rest) && !(Number(rest.match(/\d{4}/)?.[0]) > new Date().getFullYear()) ? DEGREES[at][0] : text;
+  return Number(text.match(/\d{4}/)?.[0]) > new Date().getFullYear() ? text : (DEGREES.find(([, re]) => re.test(text))?.[0] ?? text);
 };
-/** Words that tell more than a degree and its subject, such as "BA in History, left early". What happened is theirs to say plainly. */
-export const MAY_HAVE_STOPPED = /\b(left|still|paused|on hold|on (a )?(break|leave)|semesters?|almost|nearly|(first|second|third|fourth|final|last)[- ]year|now|quit|stopped|withdr\w+|never|remaining|to go|short of|until|which|yet to)\b/i;
-/** Words beside a degree that say it isn't finished. "Communication Studies" and "Student Affairs" are subjects. */
-export const UNFINISHED = /\b(expected|in progress|pursuing|studying|years? of stud(y|ies)|my studies|stud(y|ies) (ongoing|continu\w+)|student(?! (affairs|development|services|personnel|counsel\w+))|candidate|candidacy|abd|all but dissertation|current\w*|not (yet )?(finished|completed?|done|earned)|unfinished|incomplete|partial|dropped|working (on|towards?))\b/i;
 
 /** "Chicago, Illinois, USA" and "The Loop, Chicago, IL" are both Chicago. */
 const cityOf = (v: unknown) => {
