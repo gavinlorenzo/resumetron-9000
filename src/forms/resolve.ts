@@ -306,6 +306,17 @@ const dayGoneBy = (value: string | string[]) => {
   return day < start && day > start - 60 * 86_400_000;
 };
 
+/** The date beside a signature is the day the form is sent, whatever was answered before. A bare "Date" counts only right after a name or a signature. */
+const signingDate = (f: FormField, before: FormField[], pool: Pool): string | undefined => {
+  if (f.history || f.section || f.unclear || !["text", "date"].includes(f.kind)) return undefined;
+  const label = normalize(f.label);
+  const bare = label === "date" && before.some((b) => !b.history && !b.section && !b.unclear && /^((your |applicant )?(full |legal |printed )?name|.*\b(signature|signed|sign|certify|acknowledge)\b.*)$/i.test(normalize(b.label)));
+  if (!bare && !/^(todays? date|today s date|date today|date signed|date of (signature|signing)|(applicant )?(signature|signed|signing) date)$/.test(label)) return undefined;
+  const [y, m, d] = today().split("-");
+  const as = f.format ?? (f.kind === "date" || !/^(united states|usa?)\b/i.test(pool.contact.country ?? "United States") ? "YYYY-MM-DD" : "MM/DD/YYYY");
+  return as.replace("YYYY", y).replace("MM", m).replace("DD", d);
+};
+
 /** A date in a past job or school entry. "Start date" there is never the day they can start a new job. */
 export const HISTORY_DATE = /^((school|past job): )?(start|end|from|to)( date)? (month|year)\s*\*?$/i;
 /** The same with nothing to say whose date it is, so an answer to it holds for that one form. */
@@ -360,8 +371,9 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   const education = fields.some((f) => /^(school|university|college|degree)\b/i.test(f.label)) ? school(pool) : undefined;
 
   const datesDegree = fields.some((f) => saysUnfinished(f));
-  for (const f of fields) {
-    const first = byCode(f, { ...inp, datesDegree }, education);
+  for (const [i, f] of fields.entries()) {
+    const signed = signingDate(f, fields.slice(Math.max(0, i - 2), i), pool);
+    const first = signed ? settle(f, signed, "identity", "today's date") : byCode(f, { ...inp, datesDegree }, education);
     if (first) out.set(f, first);
     else if (inp.known?.some((k) => sameField(k, f) && k.status === "draft") && !NEVER_DRAFTED.test(f.label)) toWrite.push(f);
     // A past job named on the form without its title or duties says too little, so those are filled in when they are known.
@@ -530,7 +542,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   // A list may word it its own way ("Cybersecurity" under "Computer Science"): worth a closer look.
   if (!detail || value) return undefined;
   // Without a value, a list or something you've said may still settle it.
-  return f.options.length || bank.answers.some((a) => mentions(a.match, label)) ? undefined : missing(f, "not in your contact details");
+  return f.options.length || bank.answers.some((a) => mentions(a.match, label) || (/^current\b/i.test(label) && /\b(current\w*|employ\w*|working)\b/i.test(a.match))) ? undefined : missing(f, "not in your contact details");
 }
 
 const Answers = z.object({ answers: z.array(z.object({ id: z.string(), answer: z.string().nullable() })) });

@@ -586,15 +586,21 @@ test("a page that scrolls smoothly reads the same when it was left scrolled down
   await page.close();
 });
 
-test("a day saved as today's date is worked out again later", async () => {
-  const f: FormField = { rtId: "a", kind: "text", label: "Today's date", required: true, options: [] };
-  const saved = (days: number) => {
-    const d = new Date(Date.now() - days * 86_400_000);
-    return { label: f.label, kind: f.kind, status: "fill" as const, value: `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`, source: "llm" as const };
+test("the date beside a signature is always today's", async () => {
+  const text = (label: string, more: Partial<FormField> = {}): FormField => ({ rtId: label, kind: "text", label, required: true, options: [], ...more });
+  const old = { label: "Date", kind: "text" as const, status: "fill" as const, value: "12/10/2020", source: "saved" as const };
+  const dates = async (...fields: FormField[]) => {
+    const r = (await resolveFields(fields, { ...formInputs(pool, [{ match: "^Date$", answer: "12/10/2020" }, { match: "^Today's date$", answer: "12/10/2020" }]), known: [old] })).at(-1)!;
+    return r.status === "fill" ? r.value : r.status;
   };
-  const status = async (days: number) => (await resolveFields([f], { ...formInputs(pool, []), known: [saved(days)] }))[0].status;
-  assert.equal(await status(0), "fill");
-  assert.notEqual(await status(3), "fill", "it is put to the model again");
+  const d = new Date();
+  const [y, m, day] = [String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")];
+  assert.equal(await dates(text("Name"), text("Date")), `${m}/${day}/${y}`);
+  assert.equal(await dates(text("Today's date")), `${m}/${day}/${y}`);
+  assert.equal(await dates(text("Signature"), text("Date", { kind: "date", format: "YYYY-MM-DD" })), `${y}-${m}-${day}`);
+  assert.equal(await dates(text("Signature"), text("Date", { format: "DD/MM/YYYY" })), `${day}/${m}/${y}`);
+  assert.notEqual(await dates(text("Date of birth")), `${m}/${day}/${y}`);
+  assert.notEqual(await dates(text("Last job"), text("Date")), `${m}/${day}/${y}`);
 });
 
 test("answers a site chose in advance stop the form, whatever they are drawn with", async () => {
