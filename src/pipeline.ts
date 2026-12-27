@@ -11,6 +11,7 @@ import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { type GateHit, checkGates, withLevels } from "./gates.ts";
 import { onlyPreferred } from "./instructions.ts";
+import { judgeAgain } from "./limits.ts";
 import { ASKED_FOR, companyKey, type JobRow, type Ledger, screenOf, type ScreenDetail } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
@@ -101,6 +102,8 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   await requeue(ctx);
   await widenSearch(ctx, r);
   try {
+    const again = await judgeAgain(camp, minFit).catch((e) => void log(`  jobs ruled out by your old limits not looked at again yet: ${errorMessage(e)}`));
+    if (again) log(`Your limits changed, so ${again} job(s) they had ruled out are judged again.`);
     await search(ctx, r);
     await filterNew(ctx, r);
     await apply(ctx, r, await choose(ctx, r));

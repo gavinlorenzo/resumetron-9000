@@ -509,8 +509,8 @@ export class Ledger {
   }
 
   /** Jobs that scored high enough but were turned down for another reason this past week, best first. */
-  turnedDown(minFit: number): JobRow[] {
-    return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND screened_at IS NOT NULL AND fit >= ? AND reason LIKE 'screened:%' AND COALESCE(updated_at, discovered_at) >= ? ORDER BY fit DESC").all(minFit, daysAgo(7)) as unknown as JobRow[];
+  turnedDown(minFit: number, days = 7): JobRow[] {
+    return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND screened_at IS NOT NULL AND fit >= ? AND reason LIKE 'screened:%' AND COALESCE(updated_at, discovered_at) >= ? ORDER BY fit DESC").all(minFit, daysAgo(days)) as unknown as JobRow[];
   }
 
   /** Puts back this past week's jobs that only fell short of a bar that has since been lowered. */
@@ -536,6 +536,10 @@ export class Ledger {
   }
 
   /** Puts a turned-down job back in line because the person wants it. */
+  judgeAgain(row: JobRow, description: string): void {
+    this.db.prepare("UPDATE jobs SET status = 'discovered', screened_at = NULL, fit = NULL, reason = NULL, stop = NULL, job_json = json_set(job_json, '$.description', ?) WHERE id = ? AND status = 'rejected'").run(description, row.id);
+  }
+
   restore(row: JobRow, description: string): void {
     this.db.prepare("UPDATE jobs SET job_json = json_set(job_json, '$.description', ?) WHERE id = ?").run(description, row.id);
     this.setStatus(row.id, "matched", { fit: 100, reason: ASKED_FOR, screened: true, force: true });
