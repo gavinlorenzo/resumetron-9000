@@ -14,7 +14,13 @@ export const workdayReady = (cfg: Pick<Config, "workday">) => cfg.workday.create
 /** Workable checks for a person on every application, so these never go out by themselves. */
 export const wantsPerson = (url: string) => /^https:\/\/apply\.workable\.com\//i.test(url);
 
-/** Workday asked for a person lately, so its jobs wait. */
+/** Leaves every employer on Workday alone for a while. A longer pause already in place stays. */
+export function restWorkday(ledger: Ledger, hours: number): void {
+  const until = new Date(Date.now() + hours * 3_600_000).toISOString();
+  if (until > (ledger.meta("workdayPausedUntil") ?? "")) ledger.setMeta("workdayPausedUntil", until);
+}
+
+/** Workday asked for a person or for fewer requests lately, so its jobs wait. */
 export const resting = (ledger: Ledger, url: string) => isWorkdayUrl(url) && (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString();
 
 /**

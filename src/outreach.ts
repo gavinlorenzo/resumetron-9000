@@ -321,7 +321,8 @@ async function writeTo(ctx: OutreachCtx, row: JobRow, job: Job, packet: Packet, 
 
 export const summaryTo = (cfg: Config) => cfg.outreach.summaryTo ?? cfg.email!.address;
 
-const NEWS = { offer: "Offer", interview: "Interview request", action: "They need something from you", unclear: "A reply to read", rejected: "They chose someone else" };
+const FAKE = "The company says this posting isn't theirs. If anyone writes or calls about this job, don't reply, don't deposit a check, and don't share bank details, an ID or a Social Security number. Resumetron won't apply to this company again.";
+const NEWS = { offer: "Offer", interview: "Interview request", action: "They need something from you", scam: "Fake job posting", unclear: "A reply to read", rejected: "They chose someone else" };
 
 /**
  * Passes on every message that needs the person, as soon as it arrives. One that can't be sent is
@@ -338,7 +339,7 @@ export async function passOn(ctx: Pick<OutreachCtx, "cfg" | "ledger" | "mailbox"
     await ctx.mailbox!.send({
       to: summaryTo(ctx.cfg),
       subject: `${NEWS[r.kind]}: ${row.title} at ${row.company}`,
-      text: `${NEWS[r.kind]}, from ${row.company} about ${row.title}.\n${row.url}\n\nReply to: ${r.from}\nSubject: ${r.subject}\n\n${r.text || "The message is in the inbox used for applications."}`,
+      text: `${NEWS[r.kind]}, from ${row.company} about ${row.title}.\n${row.url}${r.kind === "scam" ? `\n\n${FAKE}` : ""}\n\nReply to: ${r.from}\nSubject: ${r.subject}\n\n${r.text || "The message is in the inbox used for applications."}`,
       attachments: [],
     });
     waiting.shift();

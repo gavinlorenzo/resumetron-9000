@@ -101,6 +101,23 @@ test("a reply that needs the person reaches them, even when sending the notice f
   assert.equal(box.sent.length, 1, "and only once");
 });
 
+test("when the company says the posting is fake, nothing more goes there and the person is warned", async () => {
+  const { passOn } = await import("../src/outreach.ts");
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  ledger.addJobs([{ id: "j1", source: "x", company: "Finch Care", title: "Support Agent", location: "", url: "https://x.example/1", applyUrl: "https://x.example/1", description: "", remote: true, autoApplicable: true } as Job], "q:1");
+  ledger.setStatus("j1", "matched");
+  ledger.setStatus("j1", "submitted");
+  const llm = { complete: async () => ({ text: `{"kind":"scam"}`, usage: { input: 1, output: 1, cached: 0 } }) };
+  const box = fakeMailbox([{ uid: 1, messageId: "<1>", inReplyTo: [], from: "hello@finchcare.com", subject: "RE: Support Agent application", date: "", text: "This posting is part of a scam impersonating Finch Care." }]);
+  const r = await syncInbox(box, ledger, { llm, limit: 50, log: () => {} });
+  assert.equal(ledger.get("j1")!.status, "rejected");
+  assert.deepEqual(ledger.exclusions().map((e) => [e.kind, e.pattern]), [["company", "Finch Care"]]);
+  await passOn({ cfg: { outreach: { summaryTo: "me@example.com" } } as any, ledger, mailbox: box }, r.replies);
+  assert.match(box.sent[0].subject, /^Fake job posting: Support Agent at Finch Care/);
+  assert.match(box.sent[0].text, /don't deposit a check/);
+});
+
 test("an employer's own email is read whatever its words, and an advert or the news is not taken for a reply", async () => {
   const ledger = new Ledger(":memory:");
   ledgers.push(ledger);

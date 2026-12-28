@@ -5,7 +5,7 @@ import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
-import { canSend, formsRead, resting, wantsPerson } from "./sendable.ts";
+import { canSend, formsRead, resting, restWorkday, wantsPerson } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
@@ -26,7 +26,7 @@ import { docToText } from "./resume/compose.ts";
 import { type Job, type Pool, type Standard, bullets } from "./schema.ts";
 import { liveSources } from "./sources.ts";
 import { allocate, maybeReview, slots, trackStats } from "./strategy.ts";
-import { errorMessage, sleep } from "./util.ts";
+import { HttpError, errorMessage, sleep } from "./util.ts";
 
 interface RunOptions {
   dryRun?: boolean;
@@ -71,7 +71,13 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, log, meter: ctx.meter });
   const posting: typeof live.posting = live.posting && (async (url, company, title) => {
     if (resting(ledger, url)) throw new Error("its form is on Workday, which is paused for now; trying again once it lets us back in");
-    return live.posting!(url, company, title);
+    try {
+      return await live.posting!(url, company, title);
+    } catch (e) {
+      // One limit covers all its employers, so asking the next one only makes it last longer.
+      if (isWorkdayUrl(url) && e instanceof HttpError && e.status === 429) restWorkday(ledger, 3);
+      throw e;
+    }
   });
   const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: { ...live, posting, openings: live.openings && ((limit, pick) => live.openings!(limit, pick, (url) => resting(ledger, url))) }, log };
   const minFit = goal.breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit;
@@ -462,7 +468,7 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
       const result = "packet" in prepared ? await processForm(ctx, p.job, prepared.packet, { submit: sending, mode, signIn: !dryRun }) : prepared.blocked;
       if (onWorkday && result.stop === "human_check") {
         // Asking again right away only makes it worse. Each job gets one more try after a day, then it's yours.
-        ledger.setMeta("workdayPausedUntil", new Date(Date.now() + 86_400_000).toISOString());
+        restWorkday(ledger, 24);
         if (p.row.stop !== "human_check") {
           log(`  ${result.detail}. Leaving Workday alone until tomorrow.`);
           ledger.setStatus(p.job.id, "matched", { reason: `${result.detail}; trying once more tomorrow`, stop: "human_check" });

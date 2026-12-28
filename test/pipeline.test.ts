@@ -575,6 +575,26 @@ test("while Workday is paused, none of its pages are read", async () => {
   ledger.close();
 });
 
+test("when Workday asks for fewer requests, its other employers aren't asked either", async () => {
+  const { HttpError } = await import("../src/util.ts");
+  const { ctx, ledger } = makeCtx({ submit: "auto" });
+  const listing = (n: number, company: string) => ({ id: `wd${n}`, source: "himalayas", company, title: "Policy Analyst, Community", location: "Remote", url: `https://x.example/wd${n}`, applyUrl: `https://x.example/wd${n}`, description: "Research local government policy, write briefing memos and support community programs.", remote: true, autoApplicable: false }) as Job;
+  let read = 0;
+  ctx.sources = {
+    ...ctx.sources!,
+    sweep: async () => ["Civic Trust", "Harbor Fund", "Finch Care", "Maple Aid", "Orchard Bank", "Lantern Media", "Quarry Health", "Willow Legal"].map((c, i) => listing(i, c)),
+    lookup: async (company: string) => [`https://${company.split(" ")[0].toLowerCase()}.wd1.myworkdayjobs.com/jobs/job/Policy-Aide_R1`],
+    posting: async (url: string) => {
+      read++;
+      throw new HttpError(429, new URL(url).host);
+    },
+  } as any;
+  await run(ctx);
+  assert.ok(read >= 1 && read <= 3, `only the lookups already under way finish; ${read} were made`);
+  assert.ok(ledger.meta("workdayPausedUntil")! > new Date().toISOString());
+  ledger.close();
+});
+
 test("jobs past an employer's monthly limit aren't counted as ready to go out", () => {
   const { ledger, ctx } = makeCtx({ submit: "auto" });
   const jobs = ["Billing", "Claims", "Travel"].map((t, i) => ({ id: `c${i}`, source: "greenhouse", company: "Civic Trust, Inc.", title: `${t} Agent`, location: "Remote", url: `https://x.example/${t}`, applyUrl: `https://x.example/${t}`, description: "Answer calls.", remote: true, autoApplicable: true }) as Job);
