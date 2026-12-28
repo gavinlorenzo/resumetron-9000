@@ -392,7 +392,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   const datesDegree = fields.some((f) => saysUnfinished(f));
   for (const [i, f] of fields.entries()) {
     const signed = signingDate(f, fields.slice(Math.max(0, i - 2), i), pool);
-    const first = signed ? settle(f, signed, "identity", "today's date") : byCode(f, { ...inp, datesDegree }, education);
+    const first = signed ? settle(f, signed, "identity", "today's date") : datedByTheSite(f) ? missing(f, "a date") : byCode(f, { ...inp, datesDegree }, education);
     if (first) out.set(f, first);
     else if (isCoverField(f)) toWrite.push(f);
     else if (inp.known?.some((k) => sameField(k, f) && k.status === "draft") && !NEVER_DRAFTED.test(f.label)) toWrite.push(f);
