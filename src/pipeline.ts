@@ -5,7 +5,7 @@ import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
-import { canSend, formsRead, resting, restWorkday, wantsPerson } from "./sendable.ts";
+import { canSend, formsRead, leastFit, restIfRefused, resting, restWorkday, sparesWorkday, wantsPerson } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
@@ -24,9 +24,9 @@ import { preparePacket } from "./prepare.ts";
 import { releaseAnswered } from "./questions.ts";
 import { docToText } from "./resume/compose.ts";
 import { type Job, type Pool, type Standard, bullets } from "./schema.ts";
-import { liveSources } from "./sources.ts";
+import { type SourceSet, liveSources } from "./sources.ts";
 import { allocate, maybeReview, slots, trackStats } from "./strategy.ts";
-import { HttpError, errorMessage, sleep } from "./util.ts";
+import { errorMessage, sleep } from "./util.ts";
 
 interface RunOptions {
   dryRun?: boolean;
@@ -69,25 +69,27 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const tally: Record<string, number> = {};
   const bump = (k: string) => void (tally[k] = (tally[k] ?? 0) + 1);
   const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, log, meter: ctx.meter });
-  const minFit = goal.breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit;
-  // One limit covers all of Workday's employers, so asking the next one only makes it last longer.
-  const refused = (url: string, e: unknown) => {
-    if (isWorkdayUrl(url) && e instanceof HttpError && e.status === 429) restWorkday(ledger, 3);
-  };
-  const unlessResting = (read: typeof live.posting): typeof live.posting => read && (async (url, company, title) => {
+  const minFit = leastFit(cfg, goal.breadth);
+  const refused = (url: string, e: unknown) => restIfRefused(ledger, url, e);
+  const unlessSpared = (read: typeof live.posting): typeof live.posting => read && (async (url, company, title) => {
     if (resting(ledger, url)) throw new Error("its form is on Workday, which is paused for now; trying again once it lets us back in");
+    if (isWorkdayUrl(url) && sparesWorkday(ctx)) throw new Error("its form is on Workday, where the applications already waiting go first");
     return read(url, company, title).catch((e) => {
       refused(url, e);
       throw e;
     });
   });
-  // Reading new openings and applying count toward the same Workday limit, so a full run of applications goes first.
-  const waiting = () => ledger.screened(minFit).filter((row) => isWorkdayUrl(ledger.job(row).applyUrl) && canSend(ledger.job(row), cfg));
-  const workdayFull = () => ledger.underCompanyLimit(waiting(), cfg.quota.maxPerCompanyPer30Days).length >= cfg.quota.maxPerRun;
-  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: { ...live, posting: unlessResting(live.posting), opening: unlessResting(live.opening), openings: live.openings && ((limit, pick) => {
-    const full = workdayFull();
-    return live.openings!(limit, pick, (url) => resting(ledger, url) || (full && isWorkdayUrl(url)), refused);
-  }) }, log };
+  const sources: SourceSet = {
+    ...live,
+    posting: unlessSpared(live.posting),
+    opening: unlessSpared(live.opening),
+    openings: live.openings && (async (limit, pick) => {
+      const spared = sparesWorkday(ctx);
+      return live.openings!(limit, pick, (url) => isWorkdayUrl(url) && (spared || resting(ledger, url)), refused);
+    }),
+    employerPosting: live.employerPosting && ((company, title) => live.employerPosting!(company, title, (url) => isWorkdayUrl(url) && sparesWorkday(ctx), refused)),
+  };
+  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources, log };
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
     // A trial run is there to show a few finished applications soon. The runs after it fill the line.

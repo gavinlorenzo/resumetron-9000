@@ -1,6 +1,6 @@
 import { COMMON_WORD, ownSite } from "./domains.ts";
 import type { Alert } from "./inbox.ts";
-import { resting } from "./sendable.ts";
+import { restIfRefused, sparesWorkday, tooMany } from "./sendable.ts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, NO_ROOM, companyKey, namesEmployer, employerForm, sameJob, screenOf } from "./ledger.ts";
@@ -71,6 +71,7 @@ export async function gather(ctx: CampaignCtx, pick: TitlePicker): Promise<{ req
 
   for (const b of ledger.boards("active")) {
     if (budget <= 0) break;
+    if (b.ats === "workday" && sparesWorkday(ctx)) continue;
     if (b.last_swept_at && Date.now() - Date.parse(b.last_swept_at) < c.boardSweepHours * 3_600_000) continue;
     budget--;
     out.requests++;
@@ -149,7 +150,9 @@ async function sweepBoard(ctx: CampaignCtx, b: BoardRow): Promise<{ fresh: numbe
     await sleep(POLITE_DELAY_MS);
     return r;
   } catch (e) {
-    ctx.ledger.boardSwept(b, null);
+    // A board that asks for fewer requests still works: the next run reads it.
+    if (b.ats === "workday") restIfRefused(ctx.ledger, `https://${b.token.split("/").slice(0, 2).join(".")}.myworkdayjobs.com/`, e);
+    if (!tooMany(e)) ctx.ledger.boardSwept(b, null);
     ctx.log(`  board ${b.ats}:${b.token} failed: ${errorMessage(e)}`);
     return { fresh: 0, seen: 0 };
   }
@@ -161,7 +164,7 @@ async function sweepBoard(ctx: CampaignCtx, b: BoardRow): Promise<{ fresh: numbe
  */
 export async function sweepNewBoards(ctx: CampaignCtx): Promise<number> {
   let fresh = 0;
-  for (const b of ctx.ledger.boards("active").filter((x) => !x.last_swept_at)) fresh += (await sweepBoard(ctx, b)).fresh;
+  for (const b of ctx.ledger.boards("active").filter((x) => !x.last_swept_at && !(x.ats === "workday" && sparesWorkday(ctx)))) fresh += (await sweepBoard(ctx, b)).fresh;
   return fresh;
 }
 
@@ -367,8 +370,9 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
   const found: string[] = [];
   const tally: Record<string, number> = {};
   let left = cfg.campaign.maxLookupsPerRun;
-  /** Its employer is known to use Workday, which is paused, so looking again finds nothing new. */
-  const onPause = (j: Pick<Job, "company">) => resting(ledger, ledger.probe(workdayKey(j.company)) ?? "");
+  const spared = (url: string) => isWorkdayUrl(url) && sparesWorkday(ctx);
+  /** Its employer is known to use Workday, which is left alone for now, so looking again finds nothing new. */
+  const onPause = (j: Pick<Job, "company">) => spared(ledger.probe(workdayKey(j.company)) ?? "");
   const worthSearch = (j: Pick<Job, "id">) => (ledger.get(j.id)?.fit ?? 0) >= searchFrom;
   const waiting = fromJobs.filter((j) => worthSearch(j) && !employerForm(j) && ledger.probe(lookupKey(j)) === undefined && !onPause(j)).length;
   if (sources.lookup && waiting) log(`Looking for employers' own forms for ${Math.min(waiting, left)} good match(es)...`);
@@ -394,7 +398,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
     }
     const { url } = answer;
     if (isWorkdayUrl(url)) ledger.setProbe(workdayKey(j.company), url);
-    if (resting(ledger, url)) return true;
+    if (spared(url)) return true;
     let posting: Job | null | undefined;
     try {
       if (!selfServicePage(url)) posting = await sources.opening?.(url, j.company, j.title); // linkForm checks whose those are
@@ -426,7 +430,8 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
   const lookUp = async (j: (typeof fromJobs)[number]): Promise<void> => {
     const key = lookupKey(j);
     if (employerForm(j)) return;
-    const listed = await sources.employerPosting?.(j.company, j.title);
+    const listed = await sources.employerPosting?.(j.company, j.title).catch(() => "later" as const);
+    if (listed === "later") return;
     if (listed) {
       ledger.addJobs([listed], `b:${listed.source}`);
       found.push(`${j.company} (${listed.source} posting)`);

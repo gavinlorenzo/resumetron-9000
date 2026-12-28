@@ -599,7 +599,7 @@ for (const route of ["a web search", "Himalayas"]) test(`when Workday asks for f
   ledger.close();
 });
 
-for (const waiting of [0, 5]) test(`with ${waiting} applications waiting on Workday, ${waiting ? "no more of its" : "its"} openings are read`, async () => {
+for (const waiting of [0, 1]) test(`with ${waiting} application(s) waiting on Workday, ${waiting ? "no more of its" : "its"} openings are read`, async () => {
   const { ctx, ledger } = makeCtx({ submit: "review" });
   ctx.cfg.workday.createAccounts = true;
   process.env[ctx.cfg.workday.passwordEnv] = "example-only";

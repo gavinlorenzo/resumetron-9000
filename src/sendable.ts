@@ -3,6 +3,7 @@ import { ownAddress } from "./email.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { type JobRow, type Ledger, type ScreenDetail, employerForm, screenOf } from "./ledger.ts";
 import type { Goal, Job } from "./schema.ts";
+import { HttpError } from "./util.ts";
 
 /** Whether Resumetron can send this application itself: a form it fills, or an email address the posting gives. */
 export const canSend = (job: Job, cfg: Pick<Config, "email" | "workday">) =>
@@ -20,8 +21,30 @@ export function restWorkday(ledger: Ledger, hours: number): void {
   if (until > (ledger.meta("workdayPausedUntil") ?? "")) ledger.setMeta("workdayPausedUntil", until);
 }
 
+/** One limit covers all of Workday's employers, so asking the next one after a refusal only makes it last longer. */
+export function restIfRefused(ledger: Ledger, url: string, e: unknown): void {
+  if (isWorkdayUrl(url) && tooMany(e)) restWorkday(ledger, 3);
+}
+
+export const tooMany = (e: unknown) => e instanceof HttpError && e.status === 429;
+
+/**
+ * Whether the search leaves Workday alone: during a pause, and while applications wait there, since
+ * reading postings and applying count toward the same limit.
+ */
+export function sparesWorkday({ ledger, cfg, goal }: { ledger: Ledger; cfg: Config; goal: Goal }): boolean {
+  if (workdayPaused(ledger)) return true;
+  const waiting = ledger.screened(leastFit(cfg, goal.breadth)).filter((r) => isWorkdayUrl(ledger.job(r).applyUrl) && canSend(ledger.job(r), cfg));
+  return ledger.underCompanyLimit(waiting, cfg.quota.maxPerCompanyPer30Days).length > 0;
+}
+
+/** The lowest fit that counts as a good match. */
+export const leastFit = (cfg: Pick<Config, "matching">, breadth: Goal["breadth"]) => (breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit);
+
+const workdayPaused = (ledger: Ledger) => (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString();
+
 /** Workday asked for a person or for fewer requests lately, so its jobs wait. */
-export const resting = (ledger: Ledger, url: string) => isWorkdayUrl(url) && (ledger.meta("workdayPausedUntil") ?? "") > new Date().toISOString();
+export const resting = (ledger: Ledger, url: string) => isWorkdayUrl(url) && workdayPaused(ledger);
 
 /**
  * Applications waiting to go out, best fit first: `queued` go by themselves, `person` need someone
@@ -29,7 +52,7 @@ export const resting = (ledger: Ledger, url: string) => isWorkdayUrl(url) && (le
  * have no form Resumetron can fill in.
  */
 export function matchesWaiting(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]): { queued: JobRow[]; person: JobRow[]; held: number; yours: JobRow[] } {
-  const rows = ledger.screened(breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit);
+  const rows = ledger.screened(leastFit(cfg, breadth));
   const sendable = rows.filter((r) => canSend(ledger.job(r), cfg));
   const allowed = ledger.underCompanyLimit(sendable, cfg.quota.maxPerCompanyPer30Days);
   const waits = (r: JobRow) => resting(ledger, ledger.job(r).applyUrl) || wantsPerson(ledger.job(r).applyUrl);

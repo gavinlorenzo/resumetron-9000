@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { Directory, type Opening, type TitlePicker } from "./directory.ts";
 import type { Home } from "./places.ts";
-import { workdayReady } from "./sendable.ts";
+import { tooMany, workdayReady } from "./sendable.ts";
 import type { Goal, Job } from "./schema.ts";
 import { type Liveness, checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
@@ -36,8 +36,8 @@ export interface SourceSet {
   opening?(url: string, company: string, title: string): Promise<Job | null>;
   /** One page of keyword results. `more` is false once the result list has been read to its end. */
   search(source: SearchSource, query: string, location: string, page: number): Promise<{ jobs: Job[]; more: boolean }>;
-  /** The employer's own posting for a job an aggregator listed, from the job index. */
-  employerPosting?(company: string, title: string): Promise<Job | null>;
+  /** The employer's own posting for a job an aggregator listed, from the job index. Throws when its site has to be left alone for now. */
+  employerPosting?(company: string, title: string, skip?: (url: string) => boolean, refused?: (url: string, e: unknown) => void): Promise<Job | null>;
   /** The next openings from the job index that `pick` chose by title, read in full. */
   openings?(limit: number, pick: TitlePicker, skip?: (url: string) => boolean, refused?: (url: string, e: unknown) => void): Promise<Job[]>;
   /** Openings the job index left out: on Workday when it isn't set up, and on site elsewhere in their state. */
@@ -301,7 +301,9 @@ async function workday(board: string, name?: string, keep?: TitleFilter): Promis
     try {
       const j = await workdayDetail(tenant, dc, site, path, name ?? tenant);
       if (j) out.push(j);
-    } catch {}
+    } catch (e) {
+      if (tooMany(e)) break;
+    }
   }
   return out;
 }
@@ -671,9 +673,15 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: s
     ? new Directory({ dir: join(camp.root, "cache"), goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays * 2, titles: Math.floor(cfg.quota.maxTokensPerRun / 3 / TOKENS_PER_TITLE), workday: workdayReady(cfg), log: camp.log })
     : undefined;
   return {
-    async employerPosting(company, title) {
+    async employerPosting(company, title, skip, refused) {
       const hit = await directory?.find(company, title);
-      return hit ? readOpening(hit[3], hit[0], hit[1], hit[2]).catch(() => null) : null;
+      if (!hit) return null;
+      if (skip?.(hit[3])) throw new Error("its site is left alone for now");
+      return readOpening(hit[3], hit[0], hit[1], hit[2]).catch((e) => {
+        refused?.(hit[3], e);
+        if (tooMany(e)) throw e;
+        return null;
+      });
     },
     openings: directory && (async (limit, pick, skip, refused) => {
       const site = (url: string) => new URL(url).hostname.split(".").slice(-2).join(".");

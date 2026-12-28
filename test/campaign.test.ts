@@ -12,6 +12,7 @@ import { prune } from "../src/retention.ts";
 import { Goal, type Job } from "../src/schema.ts";
 import type { SourceSet } from "../src/sources.ts";
 import { workspaceAt } from "../src/workspace.ts";
+import { HttpError } from "../src/util.ts";
 import { examplePool } from "./helpers.ts";
 
 const dirs: string[] = [];
@@ -392,4 +393,34 @@ test("Himalayas's reply is read for its link, and anything unknown stops the ask
   assert.deepEqual(readApplyLink("No application link found for 'acme/clerk'. The job may have closed."), { kind: "closed" });
   assert.deepEqual(readApplyLink("This job has screening questions. Answer them first."), { kind: "questions" });
   assert.throws(() => readApplyLink("You have used today's 50 apply links."), /50 apply links/);
+});
+
+test("a board that asks for fewer requests is kept, and Workday's other boards aren't asked", async () => {
+  const { ledger, sources, ctx } = setup({ boardSweepHours: 0 });
+  for (const t of ["a", "b"]) ledger.addBoard("workday", `${t}/wd1/jobs`, `Employer ${t}`, "user");
+  ledger.addBoard("lever", "acme", "Acme", "user");
+  const asked: string[] = [];
+  sources.sweep = async (ats: string, token: string) => {
+    asked.push(`${ats}:${token}`);
+    throw new HttpError(429, "x.example");
+  };
+  for (let run = 1; run <= 4; run++) await gather(ctx, async (o) => o);
+  assert.equal(asked.filter((b) => b.startsWith("workday")).length, 1);
+  assert.equal(asked.filter((b) => b.startsWith("lever")).length, 4);
+  assert.equal(ledger.boards("active").length, 3);
+});
+
+test("an employer's posting that has to wait isn't searched for on the web meanwhile", async () => {
+  const { ledger, sources, ctx } = setup();
+  const listing = { id: "w1", source: "himalayas", company: "Civic Trust", title: "Policy Analyst", location: "Remote", remote: true, url: "https://x.example/1", applyUrl: "https://x.example/1", description: "Policy.", autoApplicable: false };
+  ledger.addJobs([listing], "q:1");
+  ledger.setStatus("w1", "matched", { fit: 90, screened: true });
+  let searched = 0;
+  sources.lookup = async () => (searched++, []);
+  sources.employerPosting = async () => { throw new Error("its site is left alone for now"); };
+  await discoverBoards(ctx, [], [ledger.job(ledger.get("w1")!)]);
+  assert.equal(searched, 0);
+  sources.employerPosting = async () => null;
+  await discoverBoards(ctx, [], [ledger.job(ledger.get("w1")!)]);
+  assert.equal(searched, 1);
 });
