@@ -1031,6 +1031,10 @@ test("an emailed code is read from Greenhouse's own new email only, and entered 
   const box = { fetchHeaders: async (after: number) => mail.filter((m) => m.uid > after), fetchText: async (uids: number[]) => new Map(mail.filter((m) => uids.includes(m.uid)).map((m) => [m.uid, m.text])), send: async () => "", verify: async () => {} };
   const code = await awaitEmail(box, { since, waitSeconds: 1, wanted: isCodeEmail, read: codeIn });
   assert.equal(code, "37aB1812");
+  assert.equal(await awaitEmail(box, { since: new Date("2026-05-01T12:00:03Z"), waitSeconds: 1, wanted: isCodeEmail, read: codeIn }), "37aB1812", "the two clocks differ a little");
+  let tries = 0;
+  const flaky = { ...box, fetchText: async (uids: number[]) => { if (!tries++) throw new Error("connection lost"); return box.fetchText(uids); } };
+  assert.equal(await awaitEmail(flaky, { since, waitSeconds: 1, wanted: isCodeEmail, read: codeIn }), "37aB1812", "a failed reading is tried again");
   assert.equal(await awaitEmail(box, { since: new Date("2026-05-02"), waitSeconds: 0.2, wanted: isCodeEmail, read: codeIn }), null);
 
   const page = await browser.newPage();

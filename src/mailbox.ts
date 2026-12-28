@@ -152,11 +152,11 @@ export async function awaitEmail(mailbox: Mailbox, o: { since: Date; waitSeconds
   while (Date.now() < until) {
     await sleep(Math.min(10_000, o.waitSeconds * 100));
     const heads = await mailbox.fetchHeaders(after, new Date(o.since.getTime() - 86_400_000), 5000).catch(() => []);
+    // The sender's clock and this computer's can differ by some seconds.
+    const fresh = heads.filter((h) => new Date(h.date).getTime() >= o.since.getTime() - 15_000 && o.wanted(h));
+    const bodies = fresh.length ? await mailbox.fetchText(fresh.map((h) => h.uid)).catch(() => undefined) : new Map<number, string>();
+    if (!bodies) continue; // read again on the next round
     if (heads.length) after = Math.max(after, ...heads.map((h) => h.uid));
-    // An email's own date has no milliseconds.
-    const fresh = heads.filter((h) => new Date(h.date).getTime() >= o.since.getTime() - 1000 && o.wanted(h));
-    if (!fresh.length) continue;
-    const bodies = await mailbox.fetchText(fresh.map((h) => h.uid)).catch(() => new Map<number, string>());
     for (const h of fresh.reverse()) {
       const found = o.read(bodies.get(h.uid) ?? "");
       if (found) return found;
