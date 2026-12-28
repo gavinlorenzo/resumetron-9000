@@ -88,7 +88,7 @@ test("a waiting application is dropped when what you said since rules it out", a
 
 test("a date a form wants in full is read again with its format, so a year alone doesn't put the job back in line", async () => {
   const { releaseAnswered } = await import("../src/questions.ts");
-  const { asField, readFields, writeFieldsFile } = await import("../src/packets.ts");
+  const { readFields, writeFieldsFile } = await import("../src/packets.ts");
   const { Ledger } = await import("../src/ledger.ts");
   const ledger = new Ledger(":memory:");
   const dir = mkdtempSync(join(tmpdir(), "rt-dates-"));
@@ -150,7 +150,7 @@ test("a late confirmation keeps the day the application was sent", async () => {
 
 test("a past job's start date is taken as given, and each form gets it the way it wants it", async () => {
   const { answerQuestion, openQuestions } = await import("../src/questions.ts");
-  const { readFields, writeFieldsFile } = await import("../src/packets.ts");
+  const { asField, readFields, writeFieldsFile } = await import("../src/packets.ts");
   const { initWorkspace, loadAnswers, workspaceAt } = await import("../src/workspace.ts");
   const { Ledger } = await import("../src/ledger.ts");
   const root = mkdtempSync(join(tmpdir(), "rt-dates-"));
