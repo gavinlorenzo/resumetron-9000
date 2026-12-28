@@ -69,6 +69,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const tally: Record<string, number> = {};
   const bump = (k: string) => void (tally[k] = (tally[k] ?? 0) + 1);
   const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, log, meter: ctx.meter });
+  const minFit = goal.breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit;
   // One limit covers all of Workday's employers, so asking the next one only makes it last longer.
   const refused = (url: string, e: unknown) => {
     if (isWorkdayUrl(url) && e instanceof HttpError && e.status === 429) restWorkday(ledger, 3);
@@ -80,8 +81,13 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
       throw e;
     });
   });
-  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: { ...live, posting: unlessResting(live.posting), opening: unlessResting(live.opening), openings: live.openings && ((limit, pick) => live.openings!(limit, pick, (url) => resting(ledger, url), refused)) }, log };
-  const minFit = goal.breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit;
+  // Reading new openings and applying count toward the same Workday limit, so a full run of applications goes first.
+  const waiting = () => ledger.screened(minFit).filter((row) => isWorkdayUrl(ledger.job(row).applyUrl) && canSend(ledger.job(row), cfg));
+  const workdayFull = () => ledger.underCompanyLimit(waiting(), cfg.quota.maxPerCompanyPer30Days).length >= cfg.quota.maxPerRun;
+  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: { ...live, posting: unlessResting(live.posting), opening: unlessResting(live.opening), openings: live.openings && ((limit, pick) => {
+    const full = workdayFull();
+    return live.openings!(limit, pick, (url) => resting(ledger, url) || (full && isWorkdayUrl(url)), refused);
+  }) }, log };
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
     // A trial run is there to show a few finished applications soon. The runs after it fill the line.

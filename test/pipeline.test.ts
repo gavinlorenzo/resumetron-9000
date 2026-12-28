@@ -599,6 +599,25 @@ for (const route of ["a web search", "Himalayas"]) test(`when Workday asks for f
   ledger.close();
 });
 
+for (const waiting of [0, 5]) test(`with ${waiting} applications waiting on Workday, ${waiting ? "no more of its" : "its"} openings are read`, async () => {
+  const { ctx, ledger } = makeCtx({ submit: "review" });
+  ctx.cfg.workday.createAccounts = true;
+  process.env[ctx.cfg.workday.passwordEnv] = "example-only";
+  const form = (n: number) => `https://employer${n}.wd1.myworkdayjobs.com/jobs/job/Policy-Aide_R${n}`;
+  const jobs = Array.from({ length: waiting }, (_, n) => job(n, "Policy Analyst", { company: `Employer ${n}`, applyUrl: form(n) }));
+  ledger.addJobs(jobs, "q:1");
+  for (const j of jobs) ledger.setStatus(j.id, "matched", { fit: 90, screened: true });
+  const skipped: boolean[] = [];
+  ctx.sources = { ...ctx.sources!, alive: async () => ({ state: "closed", detail: "ends before a form is opened" }), openings: async (_limit: number, _pick: unknown, skip: (url: string) => boolean) => {
+    skipped.push(skip(form(99)), skip("https://boards.greenhouse.io/acme/jobs/1"));
+    return [];
+  } } as any;
+  await run(ctx, { dryRun: true });
+  delete process.env[ctx.cfg.workday.passwordEnv];
+  assert.deepEqual(skipped.slice(0, 2), [waiting > 0, false]);
+  ledger.close();
+});
+
 test("jobs past an employer's monthly limit aren't counted as ready to go out", () => {
   const { ledger, ctx } = makeCtx({ submit: "auto" });
   const jobs = ["Billing", "Claims", "Travel"].map((t, i) => ({ id: `c${i}`, source: "greenhouse", company: "Civic Trust, Inc.", title: `${t} Agent`, location: "Remote", url: `https://x.example/${t}`, applyUrl: `https://x.example/${t}`, description: "Answer calls.", remote: true, autoApplicable: true }) as Job);
