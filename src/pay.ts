@@ -8,6 +8,13 @@ export function yearly(amount: unknown, period?: string): number | undefined {
   return times && Number(amount) > 0 ? Math.round(Number(amount) * times) : undefined;
 }
 
+/** No full-time year pays less than this, so a smaller figure is by the hour, the month or the season, whatever its site calls it. */
+const LEAST_A_YEAR = 10_000;
+
+/** A job's pay without figures that can't be a year's. */
+export const yearsPay = <J extends { salaryMin?: number; salaryMax?: number }>(job: J): J =>
+  (job.salaryMax ?? job.salaryMin ?? LEAST_A_YEAR) < LEAST_A_YEAR ? { ...job, salaryMin: undefined, salaryMax: undefined } : job;
+
 const FIGURE = String.raw`(\d[\d,]*(?:\.\d+)?)\s?(k\b)?`;
 const RANGE = new RegExp(String.raw`\$\s?${FIGURE}(?:\s*(?:-|–|—|to)\s*\$?\s?${FIGURE})?([^$]{0,30})`, "i");
 
@@ -20,7 +27,7 @@ export function salaryRange(summary?: string): { salaryMin?: number; salaryMax?:
   const amount = (v: string, k?: string) => Number(v.replace(/,/g, "")) * (hourly ? 2080 : k ? 1000 : 1);
   const lo = amount(low, lowK ?? highK);
   const hi = high ? amount(high, highK) : lo;
-  return lo >= 10_000 && hi >= lo ? { salaryMin: lo, salaryMax: hi } : {};
+  return lo >= LEAST_A_YEAR && hi >= lo ? { salaryMin: lo, salaryMax: hi } : {};
 }
 
 const ABOUT_PAY = /\b(salary|pays?|wages?|compensation|hourly|per hour|an hour|per year|annually)\b/i;

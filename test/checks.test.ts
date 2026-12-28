@@ -388,7 +388,8 @@ test("sentences from real postings: no false alarms, real tricks still caught", 
 });
 
 test("pay ranges from Ashby, DC is not Washington State, and agent-building jobs aren't injections", async () => {
-  const { salaryRange, statedPay } = await import("../src/pay.ts");
+  const { salaryRange, statedPay, yearsPay } = await import("../src/pay.ts");
+  assert.deepEqual([yearsPay({ salaryMin: 17.47, salaryMax: 18.79 }).salaryMax, yearsPay({ salaryMin: 1800 }).salaryMin, yearsPay({ salaryMax: 22_880 }).salaryMax], [undefined, undefined, 22_880], "an hourly or monthly figure a site calls yearly");
   assert.deepEqual(salaryRange("$207K - $285K"), { salaryMin: 207_000, salaryMax: 285_000 });
   assert.deepEqual(salaryRange("$95,000 – $120,000 • Offers Equity"), { salaryMin: 95_000, salaryMax: 120_000 });
   assert.deepEqual(salaryRange("€60K - €80K"), {});

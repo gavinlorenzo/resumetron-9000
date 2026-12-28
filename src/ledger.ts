@@ -4,6 +4,7 @@ import type { LlmUsage } from "./llm/index.ts";
 import type { Job } from "./schema.ts";
 import type { Ats } from "./sources.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
+import { yearsPay } from "./pay.ts";
 import { canonicalUrl, normalize } from "./util.ts";
 
 type JobStatus =
@@ -480,7 +481,7 @@ export class Ledger {
 
   /** The posting. Its text is dropped some time after a job is finished with, so one that came back may have none. */
   job(row: Pick<JobRow, "job_json">): Job {
-    return { description: "", ...JSON.parse(row.job_json) };
+    return yearsPay({ description: "", ...JSON.parse(row.job_json) });
   }
 
   byStatus(...statuses: JobStatus[]): JobRow[] {

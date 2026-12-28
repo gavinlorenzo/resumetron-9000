@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Config } from "./config.ts";
 import { DASHBOARD_HTML, DASHBOARD_JS } from "./dashboard-page.ts";
 import { usedToday } from "./ledger.ts";
+import { yearsPay } from "./pay.ts";
 import type { Workspace } from "./workspace.ts";
 
 // A read-only web view of one workspace: what was submitted, what is waiting, why jobs were
@@ -172,7 +173,7 @@ class DashboardData {
   job(id: string) {
     const row = this.db.prepare("SELECT * FROM jobs WHERE id = ?").get(id) as any;
     if (!row) return null;
-    const job = parse<Record<string, any>>(row.job_json, {});
+    const job = yearsPay(parse<Record<string, any>>(row.job_json, {}));
     const screen = parse<Record<string, any>>(row.screen, {});
     const dir = packetDirIn(this.ws.applications, row.packet_dir);
     const files = dir ? readdirSync(dir).filter((f) => FILE_TYPES[extname(f).toLowerCase()]) : [];
