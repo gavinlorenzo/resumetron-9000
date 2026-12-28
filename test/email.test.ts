@@ -120,15 +120,22 @@ test("when the company says the posting is fake, nothing more goes there and the
   assert.match(box.sent[0].text, /Don't deposit a check/);
   assert.match(box.sent[0].text, /exclude --remove/);
 
+  // Whoever posted it writes next: the warning comes again, and it's no interview.
+  assert.ok(ledger.get("j1")!.outreach_at, "nobody there is written to");
+  const next = fakeMailbox([{ uid: 9, messageId: "<9>", inReplyTo: [], from: "hr.finchcare@mail.example", subject: "Interview for Support Agent at Finch Care", date: "", text: "We'd like to interview you for Support Agent at Finch Care." }]);
+  const again = await syncInbox(next, ledger, { llm, limit: 50, log: () => {} });
+  assert.deepEqual(again.replies.map((x) => x.kind), ["scam"]);
+  assert.equal(ledger.get("j1")!.outcome, "acknowledged");
+
   // Anything less certain is only passed on for the person to read.
   const kindOf = async (m: ReturnType<typeof fakeMailbox>) => (await syncInbox(m, ledger, { llm, limit: 50, log: () => {} })).replies.map((x) => x.kind);
   ledger.removeExclusion(ledger.exclusions()[0].id);
-  assert.deepEqual(await kindOf(mail(2, "Fraud notice from Finch Care")), ["unclear"], "it names no application");
+  assert.deepEqual(await kindOf(mail(12, "Fraud notice from Finch Care")), ["unclear"], "it names no application");
   quote = "Every posting of ours is fake, sorry about that.";
-  assert.deepEqual(await kindOf(mail(3, "Support Agent application at Finch Care")), ["unclear"], "the email doesn't say so");
+  assert.deepEqual(await kindOf(mail(13, "Support Agent application at Finch Care")), ["unclear"], "the email doesn't say so");
   quote = "This posting is part of a scam impersonating Finch Care.";
   ledger.setOutcome("j1", "interview");
-  assert.deepEqual(await kindOf(mail(4, "Support Agent application at Finch Care")), ["unclear"], "they have asked to talk");
+  assert.deepEqual(await kindOf(mail(14, "Support Agent application at Finch Care")), ["unclear"], "they have asked to talk");
   assert.equal(ledger.exclusions().length, 0);
 });
 

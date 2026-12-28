@@ -22,8 +22,8 @@ export type SearchSource = "usajobs" | "adzuna" | "himalayas";
 
 /** Everything the campaign needs from the outside world. Swappable in tests. */
 export interface SourceSet {
-  /** Every open role on one company's board. `keep` limits boards that charge a request per posting. */
-  sweep(ats: Ats, token: string, company: string, keep?: TitleFilter): Promise<Job[]>;
+  /** Every open role on one company's board. `keep` limits boards that charge a request per posting; `refused` hears when one stops answering partway. */
+  sweep(ats: Ats, token: string, company: string, keep?: TitleFilter, refused?: (e: unknown) => void): Promise<Job[]>;
   /** One posting read from its employer URL, for boards too large to sweep for one job (Workday). */
   posting?(url: string, company: string, title: string): Promise<Job | null>;
   /** A public page's HTML (GET only), to follow a careers page to the form it links to. */
@@ -280,7 +280,7 @@ async function recruitee(sub: string, name?: string): Promise<Job[]> {
  * datacenter can't be guessed, so a Workday board comes from a URL you or an aggregator supply.
  * Each posting's text costs a second request, so titles are filtered first and reads are capped.
  */
-async function workday(board: string, name?: string, keep?: TitleFilter): Promise<Job[]> {
+async function workday(board: string, name?: string, keep?: TitleFilter, refused?: (e: unknown) => void): Promise<Job[]> {
   const [tenant, dc, site] = board.split("/");
   if (!tenant || !/^wd\d+$/.test(dc ?? "") || !site) throw new Error(`a Workday board looks like tenant/wd5/site, not "${board}"`);
   const host = `https://${tenant}.${dc}.myworkdayjobs.com`;
@@ -302,7 +302,9 @@ async function workday(board: string, name?: string, keep?: TitleFilter): Promis
       const j = await workdayDetail(tenant, dc, site, path, name ?? tenant);
       if (j) out.push(j);
     } catch (e) {
-      if (tooMany(e)) break;
+      if (!tooMany(e)) continue;
+      refused?.(e);
+      break;
     }
   }
   return out;
@@ -469,7 +471,7 @@ const gone = (e: unknown) => {
 type TitleFilter = (title: string) => boolean;
 const DETAIL_CAP = 40;
 
-const BOARDS: Record<Ats, (token: string, name?: string, keep?: TitleFilter) => Promise<Job[]>> = {
+const BOARDS: Record<Ats, (token: string, name?: string, keep?: TitleFilter, refused?: (e: unknown) => void) => Promise<Job[]>> = {
   greenhouse, lever, ashby, smartrecruiters, workable, recruitee, workday,
 };
 export const ATS_NAMES = Object.keys(BOARDS) as Ats[];
@@ -710,7 +712,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: s
     }),
     leftOut: async () => (await directory?.leftOut()) ?? { onWorkday: 0, elsewhere: 0 },
     alive: checkLiveness,
-    sweep: (ats, token, company, keep) => BOARDS[ats](token, company, keep),
+    sweep: (ats, token, company, keep, refused) => BOARDS[ats](token, company, keep, refused),
     posting: singlePosting,
     applyLink: himalayasLinks(himalayasToken(camp.root)),
     // Any other site could have an address that looks like one of these systems' own.

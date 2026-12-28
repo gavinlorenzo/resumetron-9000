@@ -321,7 +321,7 @@ async function writeTo(ctx: OutreachCtx, row: JobRow, job: Job, packet: Packet, 
 
 export const summaryTo = (cfg: Config) => cfg.outreach.summaryTo ?? cfg.email!.address;
 
-const FAKE = "The company says this posting isn't theirs; its message is below. If someone else writes or calls about this job, check with the company before you reply. Don't deposit a check, and don't share bank details, an ID or a Social Security number. Resumetron won't send this company anything more. If that's a mistake, `resumetron exclude --list` shows the entry, and `resumetron exclude --remove <id>` takes it out.";
+const FAKE = "The company has told you this posting isn't theirs. Check with the company before you answer anyone who writes or calls about this job, and that includes the message below if it came from someone else. Don't deposit a check, and don't share bank details, an ID or a Social Security number. Resumetron won't send this company anything more. If that's a mistake, `resumetron exclude --list` shows the entry, and `resumetron exclude --remove <id>` takes it out.";
 const NEWS = { offer: "Offer", interview: "Interview request", action: "They need something from you", scam: "Fake job posting", unclear: "A reply to read", rejected: "They chose someone else" };
 
 /**
@@ -355,7 +355,7 @@ export async function followUp(ctx: Omit<OutreachCtx, "prepare" | "researcher" |
   for (const due of dueFollowups(ledger, cfg.followup)) {
     if (sent >= cfg.outreach.maxPerDay) break;
     const threads = threadsOf(ledger, due.row);
-    if (!threads.length || (due.row.channel === "email" && unproven(ledger, due.row)) || ledger.hasReplyInThread(due.row.id) || asksNoContact(ledger.job(due.row).description)) continue;
+    if (!threads.length || (due.row.channel === "email" && unproven(ledger, due.row)) || ledger.reportedFake(due.row) || ledger.hasReplyInThread(due.row.id) || asksNoContact(ledger.job(due.row).description)) continue;
     try {
       const path = await draftFollowup(ctx.llm, ledger, pool, due.row, due.n, due.days);
       await sendFollowup(mailbox, ledger, due.row, path, threads);

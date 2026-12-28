@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { emailTarget } from "./aftercare.ts";
 import { COMMON_WORD, domainOf, sentFrom } from "./domains.ts";
-import { type Ledger, type Outcome, type SentApplication, companyKey } from "./ledger.ts";
+import { type Ledger, type Outcome, type SentApplication, companyKey, screenOf } from "./ledger.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import type { InboundMessage, Mailbox } from "./mailbox.ts";
 import { normalize } from "./util.ts";
@@ -234,6 +234,14 @@ export async function syncInbox(
       continue;
     }
     matched++;
+    const certain = ["thread", "company+title"].includes(hit.by);
+    if (certain && ledger.reportedFake(ledger.must(hit.app.id))) {
+      // Whoever posted it may be writing now, so this is never an interview or an offer.
+      ledger.recordEmail({ messageId: m.messageId, jobId: hit.app.id, fromDomain: domainOf(m.from), subject: m.subject, kind: "scam", matchedBy: hit.by });
+      replies.push({ jobId: hit.app.id, kind: "scam", from: m.from, subject: m.subject, text: m.text });
+      outcomes.push(`${hit.app.company} | ${hit.app.title}: another email about the posting the company says is fake`);
+      continue;
+    }
     const byWording = classifyReply(m.subject, m.text);
     // When the model can't be reached, only a plain rejection is taken at its word; the person reads the rest.
     let kind = opts.llm ? await readReply(opts.llm, hit.app, m.subject, m.text).catch(() => (byWording === "rejected" ? byWording : "unclear")) : byWording;
@@ -242,7 +250,7 @@ export async function syncInbox(
       kind = "unclear"; // it answers an email of ours, so it does concern the application
     }
     // It has to be about this very application, and an employer that has already asked to talk is no stranger to it.
-    if (kind === "scam" && (!["thread", "company+title"].includes(hit.by) || ["interview", "offer"].includes(ledger.must(hit.app.id).outcome ?? ""))) kind = "unclear";
+    if (kind === "scam" && (!certain || ["interview", "offer"].includes(ledger.must(hit.app.id).outcome ?? ""))) kind = "unclear";
     ledger.recordEmail({ messageId: m.messageId, jobId: hit.app.id, fromDomain: domainOf(m.from), subject: m.subject, kind, matchedBy: hit.by });
     // The interview still counts in the statistics, but someone waiting to hear must be told.
     const afterInterview = kind === "rejected" && ["interview", "offer"].includes(ledger.must(hit.app.id).outcome ?? "");
@@ -252,6 +260,8 @@ export async function syncInbox(
       // Whoever posted it posts more of them, and the rest of the line is checked against this list. What was sent stays on record.
       ledger.addExclusion("company", hit.app.company, "agent", "the company says a posting in its name is fake");
       ledger.setOutcome(hit.app.id, "acknowledged");
+      ledger.setScreen(hit.app.id, { ...screenOf(ledger.must(hit.app.id)), fake: true });
+      ledger.outreachDone(hit.app.id);
       outcomes.push(`${hit.app.company} | ${hit.app.title}: the company says this posting is fake, so nothing more is sent there`);
       continue;
     }

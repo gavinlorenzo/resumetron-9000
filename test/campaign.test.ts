@@ -3,13 +3,15 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { type CampaignCtx, applyPlan, discoverBoards, gather, matchesExclusion } from "../src/campaign.ts";
+import { type CampaignCtx, addAlerts, applyPlan, discoverBoards, gather, matchesExclusion } from "../src/campaign.ts";
 import { Config } from "../src/config.ts";
 import { readApplyLink } from "../src/himalayas.ts";
 import { Ledger, NO_ROOM, screenOf } from "../src/ledger.ts";
 import { employerUrls, fillableUrls, hiringSystem } from "../src/lookup.ts";
 import { prune } from "../src/retention.ts";
+import { checkLiveness } from "../src/liveness.ts";
 import { Goal, type Job } from "../src/schema.ts";
+import { takesWorkdayTurn } from "../src/sendable.ts";
 import type { SourceSet } from "../src/sources.ts";
 import { workspaceAt } from "../src/workspace.ts";
 import { HttpError } from "../src/util.ts";
@@ -423,4 +425,51 @@ test("an employer's posting that has to wait isn't searched for on the web meanw
   sources.employerPosting = async () => null;
   await discoverBoards(ctx, [], [ledger.job(ledger.get("w1")!)]);
   assert.equal(searched, 1);
+});
+
+test("a refusal partway through a Workday board rests the others too", async () => {
+  const { ledger, sources, ctx } = setup({ boardSweepHours: 0 });
+  for (const t of ["a", "b"]) ledger.addBoard("workday", `${t}/wd1/jobs`, `Employer ${t}`, "user");
+  let asked = 0;
+  sources.sweep = async (_ats, _token, _company, _keep, refused) => {
+    asked++;
+    refused!(new HttpError(429, "x.example"));
+    return [];
+  };
+  await gather(ctx, async (o) => o);
+  assert.equal(asked, 1);
+});
+
+test("a LinkedIn alert whose site has to wait is kept for a later run", async () => {
+  const { sources, ctx } = setup();
+  sources.employerPosting = async () => { throw new Error("its site is left alone for now"); };
+  assert.equal(await addAlerts(ctx, [{ title: "Policy Analyst", company: "Civic Trust" }]), 0);
+  sources.employerPosting = async (company, title) => ({ id: "w1", source: "workday", company, title, location: "Remote", remote: true, url: "https://x.example/1", applyUrl: "https://x.example/1", description: "Policy.", autoApplicable: false });
+  assert.equal(await addAlerts(ctx, []), 1);
+  assert.equal(ctx.ledger.meta("waitingAlerts"), "[]");
+});
+
+test("checking whether a Workday job is still open asks Workday nothing", async () => {
+  const real = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = async () => (asked++, new Response("ok"));
+  try {
+    const live = await checkLiveness({ url: "https://x.example/1", applyUrl: "https://acme.wd1.myworkdayjobs.com/jobs/job/Policy-Aide_R1" } as Job);
+    assert.equal(live.state, "unknown");
+    assert.equal(asked, 0);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("Workday gets one search every two days however long applications wait there, and never during a pause", () => {
+  const { ledger } = setup();
+  const past = new Date(Date.now() - 1000).toISOString();
+  assert.equal(takesWorkdayTurn(ledger), false, "waiting applications go first");
+  ledger.setMeta("workdaySearchAt", past);
+  ledger.setMeta("workdayPausedUntil", new Date(Date.now() + 60_000).toISOString());
+  assert.equal(takesWorkdayTurn(ledger), false);
+  ledger.setMeta("workdayPausedUntil", past);
+  assert.equal(takesWorkdayTurn(ledger), true);
+  assert.equal(takesWorkdayTurn(ledger), false);
 });

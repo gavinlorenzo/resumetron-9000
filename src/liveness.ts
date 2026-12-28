@@ -1,3 +1,4 @@
+import { isWorkdayUrl } from "./forms/workday.ts";
 import type { Job } from "./schema.ts";
 import { errorMessage } from "./util.ts";
 
@@ -99,6 +100,8 @@ async function viaPage(job: Job): Promise<Liveness> {
 }
 
 export async function checkLiveness(job: Job): Promise<Liveness> {
+  // Workday answers only a few requests, and applying needs them; the form page says when a job is closed.
+  if (isWorkdayUrl(job.applyUrl) || isWorkdayUrl(job.url)) return { state: "unknown", detail: "checked when its form opens" };
   try {
     return (await viaApi(job)) ?? (await viaPage(job));
   } catch (e) {

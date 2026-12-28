@@ -5,7 +5,7 @@ import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
-import { canSend, formsRead, leastFit, restIfRefused, resting, restWorkday, sparesWorkday, wantsPerson } from "./sendable.ts";
+import { canSend, formsRead, leastFit, restIfRefused, resting, restWorkday, sparesWorkday, takesWorkdayTurn, wantsPerson } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
@@ -71,9 +71,11 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, log, meter: ctx.meter });
   const minFit = leastFit(cfg, goal.breadth);
   const refused = (url: string, e: unknown) => restIfRefused(ledger, url, e);
+  const searchesWorkday = takesWorkdayTurn(ledger);
+  const spared = () => sparesWorkday({ ledger, cfg, goal, searchesWorkday });
   const unlessSpared = (read: typeof live.posting): typeof live.posting => read && (async (url, company, title) => {
     if (resting(ledger, url)) throw new Error("its form is on Workday, which is paused for now; trying again once it lets us back in");
-    if (isWorkdayUrl(url) && sparesWorkday(ctx)) throw new Error("its form is on Workday, where the applications already waiting go first");
+    if (isWorkdayUrl(url) && spared()) throw new Error("its form is on Workday, where the applications already waiting go first");
     return read(url, company, title).catch((e) => {
       refused(url, e);
       throw e;
@@ -84,12 +86,12 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     posting: unlessSpared(live.posting),
     opening: unlessSpared(live.opening),
     openings: live.openings && (async (limit, pick) => {
-      const spared = sparesWorkday(ctx);
-      return live.openings!(limit, pick, (url) => isWorkdayUrl(url) && (spared || resting(ledger, url)), refused);
+      const skip = spared();
+      return live.openings!(limit, pick, (url) => isWorkdayUrl(url) && (skip || resting(ledger, url)), refused);
     }),
-    employerPosting: live.employerPosting && ((company, title) => live.employerPosting!(company, title, (url) => isWorkdayUrl(url) && sparesWorkday(ctx), refused)),
+    employerPosting: live.employerPosting && ((company, title) => live.employerPosting!(company, title, (url) => isWorkdayUrl(url) && spared(), refused)),
   };
-  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources, log };
+  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources, log, searchesWorkday };
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
     // A trial run is there to show a few finished applications soon. The runs after it fill the line.
@@ -153,7 +155,8 @@ async function readMail(ctx: Ctx, camp: CampaignCtx, dryRun: boolean): Promise<b
   if (!ctx.mailbox || dryRun) return false; // news of an interview is emailed on
   try {
     const inbox = await syncInbox(ctx.mailbox, ledger, { llm: ctx.llm, limit: cfg.email?.maxPerSync ?? 200, log, self: cfg.email?.address });
-    if (inbox.alerts.length) log(`LinkedIn alerts: ${inbox.alerts.length} job(s) named, ${await addAlerts(camp, inbox.alerts)} new one(s) found on the employer's own board.`);
+    const added = await addAlerts(camp, inbox.alerts);
+    if (inbox.alerts.length || added) log(`LinkedIn alerts: ${inbox.alerts.length} job(s) named, ${added} new one(s) found on the employer's own board.`);
     if (inbox.outcomes.length) log(`Inbox: ${inbox.outcomes.join("; ")}`);
     for (const o of inbox.outcomes) ledger.note("outcome", o);
     await passOn(ctx, inbox.replies);

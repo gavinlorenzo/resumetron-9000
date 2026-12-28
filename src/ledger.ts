@@ -78,6 +78,8 @@ export interface ScreenDetail {
   under?: number;
   /** It was in a daily email already. */
   emailed?: boolean;
+  /** The company said this posting isn't its own. */
+  fake?: boolean;
 }
 
 export const screenOf = (row: Pick<JobRow, "screen">): ScreenDetail => (row.screen ? JSON.parse(row.screen) : {});
@@ -813,6 +815,11 @@ export class Ledger {
         .prepare("INSERT OR IGNORE INTO exclusions (kind, pattern, origin, reason, created_at) VALUES (?, ?, ?, ?, ?)")
         .run(kind, pattern.trim(), origin, reason, now()).changes > 0
     );
+  }
+
+  /** Whether the company said this job's posting is fake. Removing the company's exclusion takes that back. */
+  reportedFake(row: JobRow): boolean {
+    return Boolean(screenOf(row).fake) && this.exclusions().some((e) => e.kind === "company" && e.pattern === row.company.trim());
   }
 
   exclusions(): ExclusionRow[] {

@@ -21,21 +21,33 @@ export function restWorkday(ledger: Ledger, hours: number): void {
   if (until > (ledger.meta("workdayPausedUntil") ?? "")) ledger.setMeta("workdayPausedUntil", until);
 }
 
+/** How long Workday is left alone after it asked for fewer requests. */
+export const REST_HOURS = 3;
+
 /** One limit covers all of Workday's employers, so asking the next one after a refusal only makes it last longer. */
 export function restIfRefused(ledger: Ledger, url: string, e: unknown): void {
-  if (isWorkdayUrl(url) && tooMany(e)) restWorkday(ledger, 3);
+  if (isWorkdayUrl(url) && tooMany(e)) restWorkday(ledger, REST_HOURS);
 }
 
 export const tooMany = (e: unknown) => e instanceof HttpError && e.status === 429;
 
 /**
  * Whether the search leaves Workday alone: during a pause, and while applications wait there, since
- * reading postings and applying count toward the same limit.
+ * reading postings and applying count toward the same limit. One run every two days searches it anyway.
  */
-export function sparesWorkday({ ledger, cfg, goal }: { ledger: Ledger; cfg: Config; goal: Goal }): boolean {
+export function sparesWorkday({ ledger, cfg, goal, searchesWorkday }: { ledger: Ledger; cfg: Config; goal: Goal; searchesWorkday?: boolean }): boolean {
   if (workdayPaused(ledger)) return true;
+  if (searchesWorkday) return false;
   const waiting = ledger.screened(leastFit(cfg, goal.breadth)).filter((r) => isWorkdayUrl(ledger.job(r).applyUrl) && canSend(ledger.job(r), cfg));
   return ledger.underCompanyLimit(waiting, cfg.quota.maxPerCompanyPer30Days).length > 0;
+}
+
+/** Whether this run is the one that searches Workday even while applications wait there, so they can't close that search for weeks. */
+export function takesWorkdayTurn(ledger: Ledger): boolean {
+  const next = ledger.meta("workdaySearchAt");
+  const turn = Boolean(next) && next! <= new Date().toISOString() && !workdayPaused(ledger);
+  if (!next || turn) ledger.setMeta("workdaySearchAt", new Date(Date.now() + 48 * 3_600_000).toISOString());
+  return turn;
 }
 
 /** The lowest fit that counts as a good match. */

@@ -1,6 +1,6 @@
 import { COMMON_WORD, ownSite } from "./domains.ts";
 import type { Alert } from "./inbox.ts";
-import { restIfRefused, sparesWorkday, tooMany } from "./sendable.ts";
+import { REST_HOURS, restWorkday, sparesWorkday, tooMany } from "./sendable.ts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { type BoardRow, type ExclusionKind, type ExclusionRow, type Ledger, NO_ROOM, companyKey, namesEmployer, employerForm, sameJob, screenOf } from "./ledger.ts";
@@ -27,6 +27,8 @@ export interface CampaignCtx {
   llm: Llm;
   sources: SourceSet;
   log: (s: string) => void;
+  /** This run searches Workday even while applications wait there. */
+  searchesWorkday?: boolean;
 }
 
 const POLITE_DELAY_MS = 300;
@@ -143,15 +145,18 @@ function titleFilter(ctx: Pick<CampaignCtx, "goal" | "ledger">): (title: string)
 }
 
 async function sweepBoard(ctx: CampaignCtx, b: BoardRow): Promise<{ fresh: number; seen: number }> {
+  const refused = (e: unknown) => {
+    if (b.ats === "workday" && tooMany(e)) restWorkday(ctx.ledger, REST_HOURS);
+  };
   try {
-    const jobs = await ctx.sources.sweep(b.ats, b.token, b.company, titleFilter(ctx));
+    const jobs = await ctx.sources.sweep(b.ats, b.token, b.company, titleFilter(ctx), refused);
     const r = ctx.ledger.addJobs(jobs, `b:${b.ats}:${b.token}`);
     ctx.ledger.boardSwept(b, r);
     await sleep(POLITE_DELAY_MS);
     return r;
   } catch (e) {
     // A board that asks for fewer requests still works: the next run reads it.
-    if (b.ats === "workday") restIfRefused(ctx.ledger, `https://${b.token.split("/").slice(0, 2).join(".")}.myworkdayjobs.com/`, e);
+    refused(e);
     if (!tooMany(e)) ctx.ledger.boardSwept(b, null);
     ctx.log(`  board ${b.ats}:${b.token} failed: ${errorMessage(e)}`);
     return { fresh: 0, seen: 0 };
@@ -552,12 +557,18 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
   return `miss:${hiringSystem(urls[0])}`;
 }
 
-/** Jobs LinkedIn emailed about, added from the employer's own board when the job index has it. LinkedIn itself is never opened. */
+/**
+ * Jobs LinkedIn emailed about, added from the employer's own board when the job index has it. LinkedIn itself
+ * is never opened. The email is read once, so jobs whose site has to be left alone for now are kept for later runs.
+ */
 export async function addAlerts(ctx: CampaignCtx, alerts: Alert[]): Promise<number> {
+  const { ledger, sources } = ctx;
   let added = 0;
-  for (const a of alerts) {
-    const job = await ctx.sources.employerPosting?.(a.company, a.title).catch(() => null);
-    if (job) added += ctx.ledger.addJobs([job], "alert").fresh;
+  const later: Alert[] = [];
+  for (const a of [...(JSON.parse(ledger.meta("waitingAlerts") || "[]") as Alert[]), ...alerts]) {
+    const job = await sources.employerPosting?.(a.company, a.title).catch(() => void later.push(a));
+    if (job) added += ledger.addJobs([job], "alert").fresh;
   }
+  ledger.setMeta("waitingAlerts", JSON.stringify(later.slice(-100)));
   return added;
 }
