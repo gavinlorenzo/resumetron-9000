@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { FieldKind } from "./forms/extract.ts";
+import type { FormField } from "./forms/extract.ts";
 import type { AnswerSource } from "./forms/resolve.ts";
 import type { Asks } from "./instructions.ts";
 import type { Job } from "./schema.ts";
@@ -22,8 +22,14 @@ export interface Packet {
 
 export const packetDir = (applications: string, job: Pick<Job, "company" | "id">) => join(applications, `${safeFileName(job.company)}-${job.id}`);
 
+/** What a saved form keeps about each box, so an answer given later is checked like one given on the page. */
+type Box = Pick<FormField, "label" | "kind" | "required" | "format" | "max" | "history" | "section"> & { options?: string[] };
+export const boxOf = ({ label, kind, required, options, format, max, history, section }: Box): Box => ({ label, kind, required, options: options?.length ? options : undefined, format, max, history, section });
+/** The same box as a form field, away from its page. */
+export const asField = (b: Box): FormField => ({ rtId: "", ...boxOf(b), options: b.options ?? [] });
+
 /** One form field as saved in a packet's fields.json. */
-export type FieldRecord = { label: string; kind: FieldKind; required: boolean; options?: string[]; /** How the box wants a date ("MM/DD/YYYY"). */ format?: string; /** The most characters it takes. */ max?: number } & (
+export type FieldRecord = Box & (
   | { status: "fill"; source: AnswerSource; value: string | string[]; because?: string }
   | { status: "skip" | "needs_human" | "draft"; reason: string }
 );

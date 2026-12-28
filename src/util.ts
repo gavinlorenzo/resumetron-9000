@@ -128,10 +128,16 @@ export function canonicalUrl(raw: string): string {
   return `${host}${path}${q ? `?${q}` : ""}`.toLowerCase();
 }
 
+/** "05/01/2021" typed for a "DD/MM/YYYY" box, as "January 5, 2021", which no other box can read the wrong way round. Anything else is left alone. */
+export function plainDate(format: string | undefined, value: string): string {
+  const day = format && /^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/.test(value.trim()) ? inFormat("YYYY-MM-DD", value, format) : undefined;
+  return day ? new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" }) : value;
+}
+
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-/** A date written the way a box wants it: "August 5, 2021" is "08/2021" for "MM/YYYY". Undefined when it lacks a part the box asks for. */
-export function inFormat(format: string, value: string): string | undefined {
+/** A date written the way a box wants it. `writtenIn` says whether its day or month comes first: "August 5, 2021" is "08/2021" for "MM/YYYY". Undefined when it lacks a part the box asks for. */
+export function inFormat(format: string, value: string, writtenIn = format): string | undefined {
   const text = value.trim();
   const parts: Record<string, number> = {};
   const words = text.match(/^(?:(\d{1,2})(?:st|nd|rd|th)? )?([a-z]{3,9})\.? (?:(\d{1,2})(?:st|nd|rd|th)?,? )?(\d{4})$/i);
@@ -141,7 +147,7 @@ export function inFormat(format: string, value: string): string | undefined {
   else if (iso) Object.assign(parts, { MM: Number(iso[2]), DD: Number(iso[3]), YYYY: Number(iso[1]) });
   else if (numbers) {
     const [first, second] = [Number(numbers[1]), Number(numbers[2])];
-    const dayFirst = numbers[2] !== undefined && (first > 12 || (/DD.*MM/.test(format) && second <= 12));
+    const dayFirst = numbers[2] !== undefined && (first > 12 || (/DD.*MM/.test(writtenIn) && second <= 12));
     Object.assign(parts, dayFirst ? { DD: first, MM: second } : { MM: first, DD: second }, { YYYY: Number(numbers[3]) });
   }
   const fits = (part: string) => parts[part] >= 1 && parts[part] <= { MM: 12, DD: 31, YYYY: 9999 }[part]!;

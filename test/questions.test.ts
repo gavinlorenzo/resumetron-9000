@@ -88,7 +88,7 @@ test("a waiting application is dropped when what you said since rules it out", a
 
 test("a date a form wants in full is read again with its format, so a year alone doesn't put the job back in line", async () => {
   const { releaseAnswered } = await import("../src/questions.ts");
-  const { readFields, writeFieldsFile } = await import("../src/packets.ts");
+  const { asField, readFields, writeFieldsFile } = await import("../src/packets.ts");
   const { Ledger } = await import("../src/ledger.ts");
   const ledger = new Ledger(":memory:");
   const dir = mkdtempSync(join(tmpdir(), "rt-dates-"));
@@ -146,6 +146,40 @@ test("a late confirmation keeps the day the application was sent", async () => {
   ledger.setStatus("j1", "submitted");
   assert.equal(ledger.get("j1")!.submitted_at, sent);
   ledger.close();
+});
+
+test("a past job's start date is taken as given, and each form gets it the way it wants it", async () => {
+  const { answerQuestion, openQuestions } = await import("../src/questions.ts");
+  const { readFields, writeFieldsFile } = await import("../src/packets.ts");
+  const { initWorkspace, loadAnswers, workspaceAt } = await import("../src/workspace.ts");
+  const { Ledger } = await import("../src/ledger.ts");
+  const root = mkdtempSync(join(tmpdir(), "rt-dates-"));
+  const ws = workspaceAt(root);
+  initWorkspace(ws);
+  writeFileSync(ws.pool, readFileSync(fileURLToPath(new URL("../examples/pool.example.yaml", import.meta.url))));
+  const ledger = new Ledger(":memory:");
+  const label = "Your latest job: Start Date";
+  const dirs = ["MM/YYYY", "MM/DD/YYYY", undefined].map((format, i) => {
+    const dir = mkdtempSync(join(root, "p-"));
+    ledger.addJobs([{ id: `j${i}`, source: "x", company: `Acme ${i}`, title: "Clerk", location: "", url: `https://x.example/${i}`, applyUrl: `https://x.example/${i}`, description: "", remote: true, autoApplicable: true } as any], "q:1");
+    ledger.setStatus(`j${i}`, "matched");
+    ledger.setStatus(`j${i}`, "needs_human", { packet_dir: dir });
+    writeFieldsFile(dir, { resumeText: "x", fields: [{ label, kind: "text", required: true, format, history: true, status: "needs_human", reason: "?" }] });
+    return dir;
+  });
+  const [q] = openQuestions(ledger);
+  assert.deepEqual([q.jobs.length, q.format], [3, "MM/DD/YYYY"]);
+  assert.throws(() => answerQuestion(ws, ledger, q, "08/2021"), /MM\/DD\/YYYY/);
+  answerQuestion(ws, ledger, q, "08/2021", "j0");
+  assert.equal(ledger.must("j0").status, "matched", "one form's own format decides for that form");
+  answerQuestion(ws, ledger, openQuestions(ledger)[0], "05/01/2021");
+  assert.deepEqual([1, 2].map((i) => ledger.must(`j${i}`).status), ["matched", "matched"]);
+  assert.equal(loadAnswers(ws).answers.find((a) => a.match === exactMatch(label))?.answer, "May 1, 2021", "saved so that no form reads the day as the month");
+  const saved = readFields(dirs[1])!.fields[0];
+  const [r] = await resolveFields([asField(saved)], { ...formInputs(examplePool()), known: [saved] });
+  assert.equal(r.status === "fill" && r.value, "05/01/2021");
+  ledger.close();
+  rmSync(root, { recursive: true, force: true });
 });
 
 test("two fields with one label keep their own answers on a second reading", async () => {
@@ -946,6 +980,8 @@ test("a date box that has its slashes in place already still gets its date", asy
   const { fillForm, holds } = await import("../src/forms/fill.ts");
   assert.ok(holds("2027-01-25", "01/25/2027", "MM/DD/YYYY"));
   assert.ok(!holds("2027-01-26", "01/25/2027", "MM/DD/YYYY"));
+  assert.ok(!holds("25/01/2027", "01/25/2027", "MM/DD/YYYY"), "the day and the month never trade places");
+  assert.ok(holds("1/5/2027", "01/05/2027", "MM/DD/YYYY"));
   const page = await browser.newPage();
   // Like Paylocity's: a slash typed by hand spoils it, and leaving the box turns the date around.
   await page.setContent(`<form><label for="d">Available to Start</label><input id="d" placeholder="MM/DD/YYYY" required></form><script>

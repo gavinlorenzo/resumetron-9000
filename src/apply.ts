@@ -18,7 +18,7 @@ import { SEL, advance, attachResume, enterWorkday, isWorkdayUrl, lengthened, ope
 import { unfinished } from "./guard.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { notAJob } from "./legitimacy.ts";
-import { type Packet, readFields, resumePathIn, writeFieldsFile } from "./packets.ts";
+import { boxOf, type Packet, readFields, resumePathIn, writeFieldsFile } from "./packets.ts";
 import { addCoverLetter } from "./prepare.ts";
 import type { ScreenDetail, Stop } from "./ledger.ts";
 import type { Job } from "./schema.ts";
@@ -562,7 +562,7 @@ function writeFields(ctx: Ctx, job: Job, packet: Packet, resolutions: Resolution
     coverText: packet.coverText,
     key: applicantKey(applicant(ctx), ctx.ledger.sentTo(job.company)),
     fields: resolutions.map((r) => {
-      const base = { label: r.field.label, kind: r.field.kind, required: r.field.required, options: r.field.options.length ? r.field.options : undefined, format: r.field.format, max: r.field.max };
+      const base = boxOf(r.field);
       return r.status === "fill" ? { ...base, status: r.status, source: r.source, value: r.value, because: r.because } : { ...base, status: r.status, reason: r.reason };
     }),
   });

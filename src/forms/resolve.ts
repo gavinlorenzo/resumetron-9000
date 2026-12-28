@@ -333,7 +333,7 @@ const sameField = (k: Known, f: FormField) => k.label === f.label && k.kind === 
 
 /** A day to start work that has already gone by. */
 const passed = (f: FormField, value: string | string[]) =>
-  (f.kind === "date" || Boolean(f.format) || /^\s*([a-z]{3,9}\.? \d{1,2}(st|nd|rd|th)?,? \d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d\d-\d\d)\s*$/i.test(String(value))) && !f.history && !f.section && /\b(start|available|availability|begin)\b/i.test(f.label) && Date.parse(String(value).replace(/(\d)(st|nd|rd|th)\b/i, "$1")) < Date.now() - 86_400_000;
+  (f.kind === "date" || Boolean(f.format) || /^\s*([a-z]{3,9}\.? \d{1,2}(st|nd|rd|th)?,? \d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d\d-\d\d)\s*$/i.test(String(value))) && !f.history && !f.section && !/^your latest job:/i.test(f.label) && /\b(start|available|availability|begin)\b/i.test(f.label) && Date.parse(String(value).replace(/(\d)(st|nd|rd|th)\b/i, "$1")) < Date.now() - 86_400_000;
 
 /** "2021" in a box that wants MM/YYYY: Paylocity's calendar turns it into nonsense without complaint. */
 const partDate = (f: FormField, value: string | string[]) => Boolean(f.format) && !inFormat(f.format!, String(value));
@@ -342,7 +342,7 @@ const partDate = (f: FormField, value: string | string[]) => Boolean(f.format) &
 const tooLong = (f: FormField, value: string | string[]) => Boolean(f.max) && String(value).length > f.max!;
 
 /** What a form that has "Currently Working Here" ticked no longer asks about that job. */
-const WORKS_THERE = /^(your latest job )?(((do|are) you|i|i am|i m) )?(currently|still|presently) (work|employ)\w*( here| there| (in|at|for) this \w+)$|^(your latest job )?(i )?(am )?(currently|still|presently) (work|employ)\w*$|^(your latest job )?((is )?this (is )?)?(my |your )?(current|present) (job|role|position|employer)$/;
+const WORKS_THERE = /^(your latest job )?(((do|are) you|i|i am|i m) )?(currently|still|presently) (work|employ)\w*( here| there| (in|at|for) this (job|role|position|company|employer|organi[sz]ation|business))$|^(your latest job )?(i )?(am )?(currently|still|presently) (work|employ)\w*$|^(your latest job )?((is )?this (is )?)?(my |your )?(current|present) (job|role|position|employer)$/;
 const worksThere = (r: Resolution) => r.status === "fill" && (r.field.kind === "checkbox" || isChoice(r.field)) && WORKS_THERE.test(normalize(r.field.label)) && /^(true|yes)\b/i.test(String(r.value));
 const ONCE_LEFT = /^your latest job: (end date|reason for leaving)\b/i;
 
@@ -499,7 +499,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
     if (!f.required && !inp.coverPath) return { field: f, status: "skip", reason: "cover letter not requested" };
     const value = f.kind === "file" ? inp.coverPath : inp.coverText;
     const before = inp.known?.find((k) => sameField(k, f));
-    if (f.kind !== "file" && before?.status === "fill" && (before.source === "saved" || before.source === "llm") && !tooLong(f, before.value)) return settle(f, before.value, before.source, before.because);
+    if (f.kind !== "file" && before?.status === "fill" && before.source !== "cover" && !tooLong(f, before.value)) return settle(f, before.value, before.source, before.because);
     if (value && f.kind !== "file" && tooLong(f, value)) return undefined; // a shorter one is written
     return value ? { field: f, status: "fill", value, source: f.kind === "file" ? "file" : "cover" } : missing(f, "no cover letter prepared");
   }
