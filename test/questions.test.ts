@@ -725,6 +725,8 @@ test("an answer the last reading finds wrong goes to the person, and their own a
   assert.match(doubt.reason, /seconds you/);
   const theirs: any[] = (await answers()).map((a) => ({ ...a, source: "saved" }));
   assert.deepEqual(await secondLook(llm, page, theirs, applicant), []);
+  const known: any[] = (await answers()).map((a) => ({ ...a, because: "They have applied to Civic Trust before: Clerk, on 2026-12-01." }));
+  assert.deepEqual(await secondLook(llm, page, known, applicant), [], "nor is what the tool's own records show");
   await page.close();
 });
 

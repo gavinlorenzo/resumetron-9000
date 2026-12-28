@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 import { z } from "zod";
 import { type Llm, completeJson } from "../llm/index.ts";
-import { type Applicant, statements } from "./judge.ts";
+import { type Applicant, fromOurRecords, statements } from "./judge.ts";
 import { docToText } from "../resume/compose.ts";
 import { today } from "../util.ts";
 import type { Resolution } from "./resolve.ts";
@@ -47,9 +47,9 @@ export async function secondLook(llm: Llm, page: Page, all: Resolution[], applic
   });
 }
 
-/** Answers that are plainly wrong where they stand, with the reason. What the person answered on this very form isn't questioned. */
+/** Answers that are plainly wrong where they stand, with the reason. What the person answered on this very form isn't questioned, and neither is what the tool's own records show. */
 export async function proofread(llm: Llm, page: Page, answered: Resolution[], applicant: Applicant): Promise<{ answer: Filled; why: string }[]> {
-  const filled = answered.filter((r): r is Filled => r.status === "fill" && r.source !== "saved" && r.field.kind !== "file" && r.source !== "cover");
+  const filled = answered.filter((r): r is Filled => r.status === "fill" && r.source !== "saved" && !fromOurRecords(r.because) && r.field.kind !== "file" && r.source !== "cover");
   if (!filled.length) return [];
   const { wrong } = await completeJson(
     llm,

@@ -23,6 +23,7 @@ export async function inventedIn(llm: Llm, texts: Map<string, string>, theirs: s
         "List each text that states something about their life or work that they didn't say or plainly mean: an event, duty, skill, tool, number, result, length of time, a favorite, a belief or value, a personal reason, or an opinion about their past work, how they went about a task (\"I compared them side by side\", \"I checked each one by hand\"), or a detail such as the gender of a customer. " +
         "These are fine: other words for the same thing, leaving things out, saying plainly that they want this job, saying how their experience would help, and what the text says about the employer. " +
         "Why they want it is a fact about them: \"what draws me most\", \"it appeals to me because\" or \"I have always cared about\" is made up unless they said so themselves. " +
+        "The exception is interest that rests on their record: saying the work interests them because it uses, builds on or leads toward something they said they did, studied or are aiming for is fine, as long as that part is true. " +
         "Give one entry for each such sentence. In \"sentence\", copy the whole sentence exactly. In \"claim\", quote the words and say in a few words what is made up.",
       stable: `<said>\n${theirs}\n</said>`,
       messages: [{ role: "user", content: `<texts>\n${JSON.stringify([...texts].map(([id, text]) => ({ id, text })))}\n</texts>` }],

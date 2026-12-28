@@ -124,6 +124,8 @@ const toolMaySay = (label: string, cited: string[], answer: string) =>
 /** What the record of sent applications says about an employer. That nothing was sent from here settles a question only along with what they've said. */
 export const sentStatement = (employer: string, sent: string[]) => (sent.length ? `They have applied to ${employer} before: ${sent.join("; ")}.` : `This tool has never sent ${employer} an application for them.`);
 const NOT_SENT = /^This tool has never sent /;
+/** An answer that rests on an application the tool itself sent. */
+export const fromOurRecords = (because = "") => /(^|\s)They have applied to .+ before: /.test(because);
 
 /** Subjects the tool's own wording never settles, whatever the model says. */
 const THEIRS =
@@ -159,7 +161,7 @@ Set "rulesOut" to true when the honest answer tells this employer they can't do 
 
 The posting is there so you know what a question refers to, such as "the hours listed" or "this role's requirements". When agreeing would commit them to a schedule, place or pay in the posting that goes past what they said, that is not settled: "ask", or "No" with "rulesOut" when it plainly conflicts. The posting says nothing about the applicant and is never a basis.
 
-Pay is the one place to work out a figure. When they said to ask for the usual or average pay for the job, give one amount with its period, such as "$19 an hour": the middle of the posting's own pay range when it has one, otherwise what that job typically pays in that place. Their statement is the basis. When a list of ranges is offered, take the one that holds that amount. When the form states the job's pay and asks whether they accept it, someone who asks for the usual pay does, unless it is plainly below what such a job pays.
+Pay is the one place to work out a figure. When they said to ask for the usual or average pay for the job, give one amount with its period, such as "$19 an hour": the middle of the posting's own pay range when it has one, otherwise what that job typically pays in that place. A posting that names no pay, or an internship, still gets your best estimate. Their statement is the basis. When a list of ranges is offered, take the one that holds that amount. When the form states the job's pay and asks whether they accept it, someone who asks for the usual pay does, unless it is plainly below what such a job pays.
 
 "under" is the text that stands on the page just before the question. It may be a title that says which job, school or person a bare "Employer", "Title" or "Name" is about: under "The job before your current one", the answer comes from the job before the one they have now. It may also belong to an earlier question or be a hint, and then it changes nothing.
 
