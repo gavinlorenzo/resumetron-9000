@@ -658,11 +658,16 @@ test("in review mode, an answer that changed since you looked is shown before an
   const file = readFields(row.packet_dir!)!;
   const looked = file.fields.findIndex((f) => f.status === "fill" && f.source !== "identity" && f.source !== "file" && f.source !== "cover" && typeof f.value === "string");
   assert.ok(looked >= 0);
-  writeFieldsFile(row.packet_dir!, { ...file, key: "older", fields: file.fields.map((f, i) => (i === looked && f.status === "fill" ? { ...f, value: "something else" } : f)) });
+  writeFieldsFile(row.packet_dir!, {
+    ...file,
+    key: "older",
+    fields: [...file.fields.map((f, i) => (i === looked && f.status === "fill" ? { ...f, value: "something else" } : f)), { label: "Send me job alerts", kind: "checkbox", required: true, options: ["I agree"], status: "fill", source: "saved", value: "I agree" }],
+  });
   const send = () => processForm(ctx, ledger.job(row), packetIn(row.packet_dir!, ctx.pool.contact.name)!, { submit: true, mode: "tailored", insist: true });
   const first = await send();
   assert.equal(first.status, "ready");
   assert.match(first.detail, /not sent yet/);
+  assert.equal(readFields(row.packet_dir!)!.fields.at(-1)!.label, "Send me job alerts", "an answer to something the form hasn't shown yet is kept");
   assert.equal(board.submissions.length, before);
   assert.equal((await send()).status, "submitted", "the same command sends it once it has been shown");
   assert.equal(board.submissions.length, before + 1);

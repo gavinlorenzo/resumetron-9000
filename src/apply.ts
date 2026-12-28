@@ -557,13 +557,18 @@ async function keepProof(page: Page, packet: Packet, sent: { outcome: string; de
 }
 
 function writeFields(ctx: Ctx, job: Job, packet: Packet, resolutions: Resolution[]): void {
+  // Their answer to a later page or to a notice is kept until the form gets that far.
+  const ahead = (readFields(packet.dir)?.fields ?? []).filter((f) => f.status === "fill" && f.source === "saved" && !resolutions.some((r) => r.field.label === f.label));
   writeFieldsFile(packet.dir, {
     resumeText: packet.resumeText,
     coverText: packet.coverText,
     key: applicantKey(applicant(ctx), ctx.ledger.sentTo(job.company)),
-    fields: resolutions.map((r) => {
-      const base = boxOf(r.field);
-      return r.status === "fill" ? { ...base, status: r.status, source: r.source, value: r.value, because: r.because } : { ...base, status: r.status, reason: r.reason };
-    }),
+    fields: [
+      ...resolutions.map((r) => {
+        const base = boxOf(r.field);
+        return r.status === "fill" ? { ...base, status: r.status, source: r.source, value: r.value, because: r.because } : { ...base, status: r.status, reason: r.reason };
+      }),
+      ...ahead,
+    ],
   });
 }
