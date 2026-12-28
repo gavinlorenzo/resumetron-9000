@@ -718,15 +718,14 @@ test("an answer the last reading finds wrong goes to the person, and their own a
   let read = "";
   const llm = { complete: async (req: any) => ((read = req.messages[0].content), { text: '{"wrong": [{"box": 2, "why": "it asks for the person who seconds you"}]}', usage: { input: 1, output: 1, cached: 0 } }) } as any;
   const all: any[] = await answers();
-  const [doubt] = await secondLook(llm, page, all, applicant);
+  const [doubt] = await secondLook(llm, page, all, applicant, "They have applied to Civic Trust before: Clerk.");
+  assert.match(read, /They have applied to Civic Trust before/, "so a true yes to having applied there stands");
   assert.match(read, /Seconded by\nFull name\n\[\[2: Jordan Rivera\]\]/);
   assert.equal(all[0].status, "fill");
   assert.equal(all[1], doubt);
   assert.match(doubt.reason, /seconds you/);
   const theirs: any[] = (await answers()).map((a) => ({ ...a, source: "saved" }));
-  assert.deepEqual(await secondLook(llm, page, theirs, applicant), []);
-  const known: any[] = (await answers()).map((a) => ({ ...a, because: "They have applied to Civic Trust before: Clerk, on 2026-12-01." }));
-  assert.deepEqual(await secondLook(llm, page, known, applicant), [], "nor is what the tool's own records show");
+  assert.deepEqual(await secondLook(llm, page, theirs, applicant, ""), []);
   await page.close();
 });
 

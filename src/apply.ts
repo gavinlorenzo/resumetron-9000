@@ -9,7 +9,7 @@ import { type Mailbox, awaitEmail, codeIn, isCodeEmail } from "./mailbox.ts";
 import { clearBreezyParse } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
 import { type Sent, asksForCode, declineCookies, enterCode, fillForm, noticeOver, overwritten, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
-import { type Applicant, applicantKey } from "./forms/judge.ts";
+import { type Applicant, applicantKey, sentStatement } from "./forms/judge.ts";
 import { isPaylocityUrl, nextStep, passResumePopup, stepOf } from "./forms/paylocity.ts";
 import { secondLook } from "./forms/proofread.ts";
 import { unjudgedTerms } from "./forms/terms.ts";
@@ -364,7 +364,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
       const unread = await askTerms(page, all, resolveInputs(ctx, job, packet, opts.mode));
       if (unread) unresolved.push(unread);
       const here = all.splice(stepStart);
-      unresolved.push(...(await secondLook(ctx.llm, page, here, applicant(ctx))));
+      unresolved.push(...(await secondLook(ctx.llm, page, here, applicant(ctx), sentStatement(job.company, ctx.ledger.sentTo(job.company)))));
       all.push(...here);
     }
     writeFields(ctx, job, packet, all);
@@ -475,7 +475,7 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
     if (!unresolved.length && !failed.length) {
       const unread = await askTerms(page, all, resolveInputs(ctx, job, packet, mode));
       if (unread) unresolved.push(unread);
-      const doubts = await secondLook(ctx.llm, page, resolutions, applicant(ctx));
+      const doubts = await secondLook(ctx.llm, page, resolutions, applicant(ctx), sentStatement(job.company, ctx.ledger.sentTo(job.company)));
       for (const d of doubts) all.splice(all.findIndex((r) => r.field.label === d.field.label), 1, d);
       unresolved.push(...doubts);
     }
