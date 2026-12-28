@@ -1,5 +1,5 @@
 import { type Applicant, applicantKey, judge, aboutAsker, aboutThisJob, sentStatement } from "./forms/judge.ts";
-import { AI_CHECK, APPLIED_BEFORE, HISTORY_DATE, bareDate, notOffered, malformed, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
+import { AI_CHECK, wontFit, APPLIED_BEFORE, HISTORY_DATE, bareDate, notOffered, malformed, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import { type JobRow, type Ledger, companyKey } from "./ledger.ts";
 import { type FieldRecord, readFields, writeFieldsFile } from "./packets.ts";
@@ -29,6 +29,9 @@ export interface OpenQuestion {
   label: string;
   kind: FieldRecord["kind"];
   options: string[];
+  /** How a date must be written, and the most characters an answer can have, on the strictest of these forms. */
+  format?: string;
+  max?: number;
   why: string;
   /** Applications waiting on it. */
   jobs: { id: string; company: string; title: string }[];
@@ -45,6 +48,9 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
       if (f.status !== "needs_human" || f.kind === "file" || AI_CHECK.test(f.label)) continue;
       const key = questionOf(f, row);
       const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, kind: f.kind, options: f.options ?? [], why: f.reason, jobs: [], finishes: 0 };
+      // A full date also answers a form that wants only the month and year.
+      if (f.format && f.format.length > (q.format?.length ?? 0)) q.format = f.format;
+      if (f.max && f.max < (q.max ?? Infinity)) q.max = f.max;
       q.jobs.push({ id: row.id, company: row.company, title: row.title });
       if (open.size === 1 && open.has(key)) q.finishes++;
       out.set(key, q);
@@ -65,9 +71,12 @@ const NOT_TERMS = /\b(unable|not|cannot|need|require|restrict\w*|limit\w*|preven
  * An answer about the employer or the posting ("Have you worked here before?", "Does this schedule suit you?") stays there.
  */
 export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, answer: string, onlyJob?: string, shared = false): void {
-  if (settle({ rtId: "", label: q.label, kind: q.kind, required: true, options: q.options }, answer, "saved").status !== "fill" || (q.kind === "combobox" && notOffered(q, answer))) {
+  const box = { rtId: "", label: q.label, kind: q.kind, required: true, options: q.options, format: q.format, max: q.max };
+  if (settle(box, answer, "saved").status !== "fill" || (q.kind === "combobox" && notOffered(q, answer))) {
     throw new Error(`"${answer}" isn't one of the form's choices for "${q.label}": ${q.options.join(" / ")}`);
   }
+  const problem = wontFit(box, answer);
+  if (problem) throw new Error(`"${q.label}" can't take that answer: ${problem.replace("your answers say only", "you gave")}`);
   if (!onlyJob && (theirsAlone(q.label) || aboutThisJob(q.label) || bareDate(q.label) || saysTooLittle(q.label))) {
     for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
     return;

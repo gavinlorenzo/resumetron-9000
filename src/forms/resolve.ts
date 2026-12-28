@@ -7,7 +7,7 @@ import { type Llm, completeJson } from "../llm/index.ts";
 import { docToText } from "../resume/compose.ts";
 import { type Job, type Pool } from "../schema.ts";
 import { STATES, statesIn } from "../places.ts";
-import { escapeRegex, normalize, today } from "../util.ts";
+import { inFormat, escapeRegex, normalize, today } from "../util.ts";
 import { BACKGROUND, CITY, EMAIL, LEVELS, PHONE, asksForContact, attained, educationDate, fieldFor, inProgress, maybeUnfinished, nameParts, placeOf, school, statedDegree, streetParts, studied, isUnitBox } from "./background.ts";
 import { type FormField, UNREAD, theySign } from "./extract.ts";
 import { type Applicant, NEVER_DRAFTED, judge, mentions, aboutAsker, aboutThisJob, sentStatement, withAnswers } from "./judge.ts";
@@ -253,7 +253,8 @@ export function settle(field: FormField, answer: string | string[], source: Answ
     const chosen = picked as string[];
     return { field, status: "fill", value: field.kind === "checkbox-group" ? chosen : chosen[0], source, because };
   }
-  return { field, status: "fill", value: Array.isArray(answer) ? answer.join(", ") : answer, source, because };
+  const text = Array.isArray(answer) ? answer.join(", ") : answer;
+  return { field, status: "fill", value: (field.format && inFormat(field.format, text)) || text, source, because };
 }
 
 const missing = (field: FormField, reason: string): Resolution => {
@@ -335,19 +336,23 @@ const passed = (f: FormField, value: string | string[]) =>
   (f.kind === "date" || Boolean(f.format) || /^\s*([a-z]{3,9}\.? \d{1,2}(st|nd|rd|th)?,? \d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d\d-\d\d)\s*$/i.test(String(value))) && !f.history && !f.section && /\b(start|available|availability|begin)\b/i.test(f.label) && Date.parse(String(value).replace(/(\d)(st|nd|rd|th)\b/i, "$1")) < Date.now() - 86_400_000;
 
 /** "2021" in a box that wants MM/YYYY: Paylocity's calendar turns it into nonsense without complaint. */
-const partDate = (f: FormField, value: string | string[]) =>
-  f.kind === "text" && Boolean(f.format) && !new RegExp(`^\\s*${f.format!.replace(/YYYY/, "\\d{4}").replace(/MM|DD/g, "\\d{1,2}")}\\s*$`).test(String(value));
+const partDate = (f: FormField, value: string | string[]) => Boolean(f.format) && !inFormat(f.format!, String(value));
 
 /** More than the box takes: it would be cut off in the middle of a sentence. */
 const tooLong = (f: FormField, value: string | string[]) => Boolean(f.max) && String(value).length > f.max!;
 
 /** What a form that has "Currently Working Here" ticked no longer asks about that job. */
-const WORKS_THERE = /^(i )?(am )?(currently|still|presently) (work|employ)\w*( here| there)?$/i;
+const WORKS_THERE = /^(your latest job )?(((do|are) you|i|i am|i m) )?(currently|still|presently) (work|employ)\w*( here| there| (in|at|for) this \w+)$|^(your latest job )?(i )?(am )?(currently|still|presently) (work|employ)\w*$|^(your latest job )?((is )?this (is )?)?(my |your )?(current|present) (job|role|position|employer)$/;
+const worksThere = (r: Resolution) => r.status === "fill" && (r.field.kind === "checkbox" || isChoice(r.field)) && WORKS_THERE.test(normalize(r.field.label)) && /^(true|yes)\b/i.test(String(r.value));
 const ONCE_LEFT = /^your latest job: (end date|reason for leaving)\b/i;
+
+/** Why an answer can't go in this box as it is, for its date or its length. */
+export const wontFit = (f: FormField, value: string | string[]): string | undefined =>
+  passed(f, value) ? "the date has already passed" : partDate(f, value) ? `it wants the whole date (${f.format}), and your answers say only "${value}"` : tooLong(f, value) ? `it takes at most ${f.max} characters, and your answer has ${String(value).length}` : undefined;
 
 /** An email, phone, link or date box holding something else: never sent, whatever it was read from. */
 export const malformed = (f: FormField, value: string | string[]) => {
-  if (passed(f, value) || partDate(f, value) || tooLong(f, value)) return true;
+  if (wontFit(f, value)) return true;
   if (f.kind === "number" && !/\d/.test(String(value))) return true;
   const asks = ["text", "email", "tel"].includes(f.kind) && !f.history ? fieldFor(f.label) : undefined;
   if (f.kind === "url") return !/\w\.\w/.test(String(value)); // "None" is refused when the form is sent
@@ -386,6 +391,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     const signed = signingDate(f, fields.slice(Math.max(0, i - 2), i), pool);
     const first = signed ? settle(f, signed, "identity", "today's date") : byCode(f, { ...inp, datesDegree }, education);
     if (first) out.set(f, first);
+    else if (isCoverField(f)) toWrite.push(f);
     else if (inp.known?.some((k) => sameField(k, f) && k.status === "draft") && !NEVER_DRAFTED.test(f.label)) toWrite.push(f);
     // A past job named on the form without its title or duties says too little, so those are filled in when they are known.
     else if (PAST_JOB_DETAIL.test(f.label)) open.push(f);
@@ -400,7 +406,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   const verdicts = await judge(inp.llm, open.map((f) => asked(f, pool)), inp.applicant, inp.job.company, (f) => SENSITIVE.test(f.label) && !pastJobDate(f), [inp.job], [sentStatement(inp.job.company, inp.sentBefore ?? [])]);
   for (const [i, v] of verdicts.entries()) {
     const f = open[i];
-    if (v.verdict === "write" && (f.required || PAST_JOB_DETAIL.test(f.label))) toWrite.push(f);
+    if (v.verdict === "write" && !f.format && (f.required || PAST_JOB_DETAIL.test(f.label))) toWrite.push(f);
     else if (v.verdict === "answer" && !f.required && !f.options.length && /^(none|n\/?a)$/i.test(String(v.value))) out.set(f, { field: f, status: "skip", reason: "you have none" });
     else if (v.verdict === "answer" && f.history && f.required && /^(none|n\/?a)\.?$/i.test(String(v.value)) && /^(street|city|location|zip|state|country)$/.test(asksForContact(f.label.replace(/^.+: /, ""))?.kind ?? "")) out.set(f, missing(f, "it isn't clear whose address this is"));
     // "None" for the email of somebody the form insists on hearing about says they don't exist.
@@ -411,7 +417,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else if (!f.required && tickedForYou(f)) out.set(f, { field: f, status: "fill", value: f.kind === "checkbox" ? "false" : [], source: "llm", because: "the form had ticked this for you, and nothing you've said agrees to it" });
     else if (declines(f)) out.set(f, { ...settle(f, declines(f)!, "llm", "you haven't said, so it declines to answer") });
     else if (refusal(f)) out.set(f, { field: f, status: "fill", value: refusal(f)!, source: "llm", because: "nothing you've said agrees to it" });
-    else out.set(f, missing(f, v.verdict === "ask" ? v.reason : "optional"));
+    else out.set(f, missing(f, v.verdict === "ask" ? v.reason : f.required ? "nothing you've said gives this date" : "optional"));
   }
   const saysNothing = (r?: Resolution) => r?.status === "skip" || (r?.status === "fill" && /^yes\.?$/i.test(String(r.value)));
   // A yes about a relative or an earlier job says too little without its details.
@@ -432,13 +438,13 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   if (address && street && box(/^((home|current) )?city$/) && out.get(address)?.status === "fill") {
     out.set(address, { field: address, status: "fill", value: unit && !hasUnitBox ? `${street}, ${unit}` : street, source: "identity" });
   }
-  const worksThere = [...out.values()].some((r) => r.status === "fill" && r.field.kind === "checkbox" && WORKS_THERE.test(r.field.label) && r.value === "true");
+  const stillThere = [...out.values()].some(worksThere);
   return fields.map((f) => {
-    if (worksThere && ONCE_LEFT.test(f.label)) return { field: f, status: "skip", reason: "you still work there" };
+    if (stillThere && ONCE_LEFT.test(f.label)) return { field: f, status: "skip", reason: "you still work there" };
     const r = out.get(f)!; // page order
     if (r.status !== "fill" && r.status !== "draft" && f.value) return mayStay(f, pool) ? { field: f, status: "skip", reason: `the form already says "${f.value}"` } : r.status === "skip" ? missing(f, "the form came with this answer, and you haven't said it") : r;
     if (r.status === "fill" && f.kind === "checkbox" && f.required && r.value === "false") return missing(f, "the form only goes out with this box ticked, and nothing you've said agrees to it");
-    return r.status === "fill" && malformed(f, r.value) ? missing(f, f.kind === "url" ? "it only takes a link" : passed(f, r.value) ? "the date has already passed" : partDate(f, r.value) ? `it wants the whole date (${f.format}), and your answers say only "${r.value}"` : tooLong(f, r.value) ? `it takes at most ${f.max} characters, and your answer has ${String(r.value).length}` : "your answers don't hold this contact detail") : r;
+    return r.status === "fill" && malformed(f, r.value) ? missing(f, f.kind === "url" ? "it only takes a link" : (wontFit(f, r.value) ?? "your answers don't hold this contact detail")) : r;
   });
 }
 
@@ -492,6 +498,9 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   if (isCoverField(f)) {
     if (!f.required && !inp.coverPath) return { field: f, status: "skip", reason: "cover letter not requested" };
     const value = f.kind === "file" ? inp.coverPath : inp.coverText;
+    const before = inp.known?.find((k) => sameField(k, f));
+    if (f.kind !== "file" && before?.status === "fill" && (before.source === "saved" || before.source === "llm") && !tooLong(f, before.value)) return settle(f, before.value, before.source, before.because);
+    if (value && f.kind !== "file" && tooLong(f, value)) return undefined; // a shorter one is written
     return value ? { field: f, status: "fill", value, source: f.kind === "file" ? "file" : "cover" } : missing(f, "no cover letter prepared");
   }
   if (f.kind === "file") {
@@ -545,7 +554,11 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   const toThem = Boolean(inp.sentBefore?.length) && APPLIED_BEFORE.test(label) && appliedToThem(label, inp.job.company);
   if (toThem && !own && inp.sentBefore!.every((s) => s.endsWith(MAY_NOT_HAVE_ARRIVED))) return missing(f, `an application may have reached them: ${inp.sentBefore!.join("; ")}`);
   if (toThem && inp.sentBefore!.some((s) => !s.endsWith(MAY_NOT_HAVE_ARRIVED))) return DATED.test(label) || (f.options.length > 0 && !matchOption("Yes", f.options)) ? undefined : settle(f, "Yes", "identity", `applied before: ${inp.sentBefore!.join("; ")}`);
-  if (own && !aboutThisJob(label) && !aboutAsker(label) && !bareDate(label)) return settle(f, own.answer, "bank", "your answer to this question");
+  if (own && !aboutThisJob(label) && !aboutAsker(label) && !bareDate(label)) {
+    const said = settle(f, own.answer, "bank", "your answer to this question");
+    // "Two weeks after an offer" is a date once somebody has worked it out. "2021" isn't: its month would be a guess.
+    return said.status === "fill" && partDate(f, said.value) && !/\d{4}/.test(own.answer) ? undefined : said;
+  }
   // "Start date year", "End date month": a date inside an education or work-history entry, not when you can start.
   if (HISTORY_DATE.test(label.trim())) {
     const date = f.section === "education" ? educationDate(label, education?.date) : undefined;
@@ -574,6 +587,7 @@ async function writeAnswers(llm: Llm, fields: FormField[], inp: ResolveInputs, f
       "You write a candidate's answers to job application questions, using only their resume and facts. Answer in the candidate's voice, " +
       "concise and specific: two to four sentences unless the question asks for more or sets a limit. " +
       "\"maxCharacters\" is the most the box takes, spaces included: stay well under it, with whole sentences. " +
+      "\"letter\" is the cover letter already written for them, which is too long for the box: give a shorter one that says the same. " +
       "\"under\" is the text just above the question and \"answersJustAbove\" is what the form already says there: a question about duties or an example is about the job or subject they name. " +
       "Answer the very question asked. A question about how they do something needs a method or habit their material shows, and a list of achievements is no answer to it. " +
       "When their material doesn't hold what the question asks for, return null so they can answer it themselves. Never write a placeholder. " +
@@ -586,7 +600,7 @@ async function writeAnswers(llm: Llm, fields: FormField[], inp: ResolveInputs, f
     const near = form.slice(Math.max(0, at - 5), Math.max(0, at)).flatMap(({ field, is }) => (is?.status === "fill" && !["file", "cover"].includes(is.source) && !SENSITIVE.test(field.label) ? [`${field.label}: ${[is.value].flat().join(", ").slice(0, 120)}`] : []));
     return near.length ? near : undefined;
   };
-  const ask = { role: "user" as const, content: `<posting>\n${inp.job.company} - ${inp.job.title}\n${inp.job.description.slice(0, 6000)}\n</posting>\n\n<questions>\n${JSON.stringify(fields.map((f) => ({ id: f.rtId, question: asked(f, pool).label, maxCharacters: f.max, under: f.under, answersJustAbove: above(f) })))}\n</questions>` };
+  const ask = { role: "user" as const, content: `<posting>\n${inp.job.company} - ${inp.job.title}\n${inp.job.description.slice(0, 6000)}\n</posting>\n\n<questions>\n${JSON.stringify(fields.map((f) => ({ id: f.rtId, question: asked(f, pool).label, maxCharacters: f.max, letter: isCoverField(f) ? inp.coverText : undefined, under: f.under, answersJustAbove: above(f) })))}\n</questions>` };
   const shape = `{"answers": [{"id": "<question id>", "answer": "<text or null>"}]}`;
   let { answers } = await completeJson(llm, { ...req, messages: [ask] }, Answers, shape);
   // A second reader looks for anything they never said. Those answers are rewritten once, then left to the person.

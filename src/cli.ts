@@ -778,7 +778,7 @@ program
         log("Answers are saved for every form that asks the same thing. Enter skips one, q stops.\n");
         try {
           for (const q of questions) {
-            const a = (await rl.question(`${q.label}${q.options.length ? `\n  [${q.options.join(" / ")}]` : ""}\n  (${q.jobs.slice(0, 3).map((j) => j.company).join(", ")}${q.jobs.length > 3 ? ` and ${q.jobs.length - 3} more` : ""})\n> `)).trim();
+            const a = (await rl.question(`${q.label}${q.options.length ? `\n  [${q.options.join(" / ")}]` : q.format ? `\n  [${q.format}]` : q.max ? `\n  [at most ${q.max} characters]` : ""}\n  (${q.jobs.slice(0, 3).map((j) => j.company).join(", ")}${q.jobs.length > 3 ? ` and ${q.jobs.length - 3} more` : ""})\n> `)).trim();
             if (/^q(uit)?$/i.test(a)) break;
             if (!a) continue;
             try {

@@ -8,6 +8,7 @@ import { BrowserHost } from "../src/browser.ts";
 import { type FormField, extractFields } from "../src/forms/extract.ts";
 import { declineCookies, fillForm } from "../src/forms/fill.ts";
 import { type ResolveInputs, type Resolution, exactMatch, matchOption, resolveFields } from "../src/forms/resolve.ts";
+import { inFormat } from "../src/util.ts";
 import { examplePool, formInputs } from "./helpers.ts";
 
 const browser = new BrowserHost({ headless: true });
@@ -118,6 +119,20 @@ test("a year alone never goes in a month and year box, and a job they still have
   const read = async (start: string, here: string) => (await resolveFields(fields, formInputs(pool, says(start, here)))).map((r) => (r.status === "fill" ? r.value : r.status));
   assert.deepEqual(await read("2021", "Yes"), ["needs_human", "skip", "skip", "true"]);
   assert.deepEqual(await read("08/2021", "No"), ["08/2021", "03/2025", "Moved away", "false"]);
+  assert.deepEqual((await read("August 5, 2021", "No"))[0], "08/2021");
+  for (const [label, kind] of [["I currently work in this role", "checkbox"], ["Your latest job: Current job", "checkbox"], ["Do you currently work here?", "radio"]] as const) {
+    const now = { ...fields[3], label, kind, options: kind === "radio" ? ["Yes", "No"] : [] };
+    const [, end] = await resolveFields([fields[0], fields[1], now], formInputs(pool, [{ match: exactMatch(label), answer: "Yes" }, { match: exactMatch(fields[0].label), answer: "8/2021" }]));
+    assert.equal(end.status, "skip", label);
+  }
+});
+
+test("dates are written the way each box wants them", () => {
+  for (const [format, value, want] of [
+    ["MM/YYYY", "8/2021", "08/2021"], ["MM/YYYY", "August 2021", "08/2021"], ["MM/YYYY", "08/15/2021", "08/2021"], ["MM/DD/YYYY", "1/5/2027", "01/05/2027"],
+    ["YYYY-MM-DD", "Jan 5th, 2027", "2027-01-05"], ["DD/MM/YYYY", "2027-01-05", "05/01/2027"], ["DD/MM/YYYY", "01/25/2027", "25/01/2027"],
+    ["MM/YYYY", "2021", undefined], ["MM/DD/YYYY", "08/2021", undefined], ["MM/YYYY", "82/021", undefined], ["MM/DD/YYYY", "Two weeks after an offer", undefined],
+  ] as const) assert.equal(inFormat(format, value), want, `${value} as ${format}`);
 });
 
 test("a late confirmation keeps the day the application was sent", async () => {
@@ -929,8 +944,8 @@ test("a form a person sent is remembered even when its thanks aren't recognized"
 
 test("a date box that has its slashes in place already still gets its date", async () => {
   const { fillForm, holds } = await import("../src/forms/fill.ts");
-  assert.ok(holds("2027-01-25", "01/25/2027"));
-  assert.ok(!holds("2027-01-26", "01/25/2027"));
+  assert.ok(holds("2027-01-25", "01/25/2027", "MM/DD/YYYY"));
+  assert.ok(!holds("2027-01-26", "01/25/2027", "MM/DD/YYYY"));
   const page = await browser.newPage();
   // Like Paylocity's: a slash typed by hand spoils it, and leaving the box turns the date around.
   await page.setContent(`<form><label for="d">Available to Start</label><input id="d" placeholder="MM/DD/YYYY" required></form><script>
@@ -1229,6 +1244,12 @@ test("an answer written for a one-line box is shortened to fit it", async () => 
     const [r] = await resolveFields(fields, { ...base, write: "now", llm, known });
     return [drafts, r.status, r.status === "fill" ? r.value : r.reason];
   };
+  const letter = { ...fields[0], label: "Cover Letter", kind: "textarea" as const };
+  const short = { ...letter, status: "fill" as const, source: "saved" as const, value: "A short letter." };
+  const [own] = await resolveFields([letter], { ...formInputs(examplePool()), coverText: sentence.repeat(10), known: [short] });
+  assert.equal(own.status === "fill" && own.value, "A short letter.", "a shorter letter they gave is used");
+  const [later] = await resolveFields([letter], { ...formInputs(examplePool()), coverText: sentence.repeat(10) });
+  assert.equal(later.status, "draft", "otherwise a shorter one is written");
   assert.deepEqual(await write(sentence.trim()), [2, "fill", sentence.trim()]);
   const { rtId, ...saved } = fields[0];
   assert.deepEqual(await write(sentence.trim(), [{ ...saved, status: "fill", source: "llm", value: sentence.repeat(10) }]), [2, "fill", sentence.trim()], "a saved draft that is too long");

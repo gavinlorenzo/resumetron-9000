@@ -1,7 +1,7 @@
 import type { Locator, Page, Request } from "playwright";
 import { comboOptions, openCombo } from "./extract.ts";
 import type { Stop } from "../ledger.ts";
-import { normalize } from "../util.ts";
+import { inFormat, normalize } from "../util.ts";
 import { matchOption, type Resolution } from "./resolve.ts";
 
 const el = (page: Page, id: string) => page.locator(`[data-rt-id="${id}"]`);
@@ -27,13 +27,12 @@ const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}.]/gu, "").repl
 const digits = (s: string) => s.replace(/\D/g, "");
 
 /** Whether a box shows the answer, however the site formats it: "(312) 555-0142" for "312-555-0142", "Columbus, OH, USA" for "Columbus, OH". */
-export function holds(shown: string, want: string): boolean {
+export function holds(shown: string, want: string, format?: string): boolean {
+  const date = format && inFormat(format, want);
+  if (date) return inFormat(format, shown) === date;
   const [s, w] = [bare(shown), bare(want)];
   if (!s) return false;
   if (s === w || s.startsWith(w)) return true;
-  // A calendar box may show 01/25/2027 as 2027-01-25.
-  const [iso, date] = [shown.trim().match(/^(\d{4})-(\d\d)-(\d\d)$/), want.match(/^(\d\d)\/(\d\d)\/(\d{4})$/)];
-  if (iso && date) return iso[1] === date[3] && iso[2] === date[1] && iso[3] === date[2];
   if (/^https?:/i.test(want) && w.endsWith(s)) return true;
   if (/^[\d\s().+-]+$/.test(want) && digits(want).length >= 10) return digits(shown).slice(-10) === digits(want).slice(-10);
   return /^[\d.,]+$/.test(want) && /^[\d.,\s$]+$/.test(shown) && Number(shown.replace(/[^\d.]/g, "")) === Number(want.replace(/,/g, ""));
@@ -154,7 +153,7 @@ export async function overwritten(page: Page, resolutions: Resolution[]): Promis
       continue;
     }
     const now = await loc.inputValue({ timeout: 2000 }).catch(() => undefined);
-    if (now !== undefined && !holds(now, String(r.value))) out.push(r);
+    if (now !== undefined && !holds(now, String(r.value), r.field.format)) out.push(r);
   }
   return out;
 }
@@ -242,7 +241,7 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
             await loc.pressSequentially(String(r.value), { delay: 30 });
             await loc.press("Tab");
             await page.waitForTimeout(300);
-            if (!holds(await loc.inputValue(), String(r.value))) {
+            if (!holds(await loc.inputValue(), String(r.value), f.format)) {
               // Paylocity's box has its slashes in place already and takes only the digits, from the start.
               await loc.click();
               await loc.press("Home");
@@ -295,7 +294,7 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
       await loc.fill(r.value).catch(() => {});
       now = (await shown()) ?? "";
     }
-    if (!holds(now, String(r.value))) {
+    if (!holds(now, String(r.value), r.field.format)) {
       await loc.fill("").catch(() => {});
       refused(r);
     }

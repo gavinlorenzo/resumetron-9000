@@ -127,3 +127,24 @@ export function canonicalUrl(raw: string): string {
   const q = u.searchParams.toString();
   return `${host}${path}${q ? `?${q}` : ""}`.toLowerCase();
 }
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** A date written the way a box wants it: "August 5, 2021" is "08/2021" for "MM/YYYY". Undefined when it lacks a part the box asks for. */
+export function inFormat(format: string, value: string): string | undefined {
+  const text = value.trim();
+  const parts: Record<string, number> = {};
+  const words = text.match(/^(?:(\d{1,2})(?:st|nd|rd|th)? )?([a-z]{3,9})\.? (?:(\d{1,2})(?:st|nd|rd|th)?,? )?(\d{4})$/i);
+  const iso = text.match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/);
+  const numbers = text.match(/^(\d{1,2})[/.-](?:(\d{1,2})[/.-])?(\d{4})$/);
+  if (words) Object.assign(parts, { MM: MONTHS.indexOf(words[2].slice(0, 3).toLowerCase()) + 1, DD: Number(words[1] ?? words[3]), YYYY: Number(words[4]) });
+  else if (iso) Object.assign(parts, { MM: Number(iso[2]), DD: Number(iso[3]), YYYY: Number(iso[1]) });
+  else if (numbers) {
+    const [first, second] = [Number(numbers[1]), Number(numbers[2])];
+    const dayFirst = numbers[2] !== undefined && (first > 12 || (/DD.*MM/.test(format) && second <= 12));
+    Object.assign(parts, dayFirst ? { DD: first, MM: second } : { MM: first, DD: second }, { YYYY: Number(numbers[3]) });
+  }
+  const fits = (part: string) => parts[part] >= 1 && parts[part] <= { MM: 12, DD: 31, YYYY: 9999 }[part]!;
+  const wanted = format.match(/YYYY|MM|DD/g) ?? [];
+  return wanted.length && wanted.every(fits) ? format.replace(/YYYY|MM|DD/g, (part) => String(parts[part]).padStart(part.length, "0")) : undefined;
+}
