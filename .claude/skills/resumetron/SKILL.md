@@ -102,6 +102,7 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - Are you authorized to work here without sponsorship, now and later, and are you over 18 and over 21?
 - When can you start, which hours can you work, and what pay should I ask for? (Some forms take only a number, so save one with its period: "$18 an hour".)
 - What is your LinkedIn address, if you have one?
+- Is there a job that isn't on your resume, or an employer you applied to yourself this past year? Nearly every form asks whether you have worked or applied there before, and these two answers settle it.
 - For your last job: its street address with ZIP code and county, why you left, and your supervisor's name, title, phone and email if I may give them out.
 - If you want remote work: do you have your own computer and a quiet room, and who is your internet provider and how fast is it?
 - Three or four short true stories, a sentence or two each: a problem you solved, a difficult customer or coworker, a time you had to juggle priorities, something you are proud of. Many forms ask for one.
@@ -114,7 +115,7 @@ If they want remote work, offer to connect Himalayas while the run works. It is 
 
 Add what they say to `answers.yaml`. When they have seen a finished application and like it, send the second message. Say that these answers let you apply without stopping to ask:
 
-- Is any of this true for you? "None of it" is a fine answer: a job that isn't on your resume, an employer you already applied to yourself this past year, relatives or friends at a likely employer, a non-compete, being let go for misconduct.
+- Is any of this true for you? "None of it" is a fine answer: relatives or friends at a likely employer, a non-compete, being let go for misconduct.
 - Which everyday software have you used that isn't on your resume, such as Word, Excel or Google Docs, and do you hold any certificates or licenses?
 - When a form asks about experience your resume doesn't mention, should I answer No, or stop and ask you each time? No keeps applications moving; asking gives you the chance to say Yes.
 - (Only when a job has years without months:) Which months did you start and finish there? "2021 - 2023" could be one year or three. Put the months in `pool.yaml`.

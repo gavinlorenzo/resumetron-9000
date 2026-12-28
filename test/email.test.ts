@@ -108,14 +108,28 @@ test("when the company says the posting is fake, nothing more goes there and the
   ledger.addJobs([{ id: "j1", source: "x", company: "Finch Care", title: "Support Agent", location: "", url: "https://x.example/1", applyUrl: "https://x.example/1", description: "", remote: true, autoApplicable: true } as Job], "q:1");
   ledger.setStatus("j1", "matched");
   ledger.setStatus("j1", "submitted");
-  const llm = { complete: async () => ({ text: `{"kind":"scam"}`, usage: { input: 1, output: 1, cached: 0 } }) };
-  const box = fakeMailbox([{ uid: 1, messageId: "<1>", inReplyTo: [], from: "hello@finchcare.com", subject: "RE: Support Agent application", date: "", text: "This posting is part of a scam impersonating Finch Care." }]);
+  let quote = "This posting is part of a scam impersonating Finch Care.";
+  const llm = { complete: async () => ({ text: JSON.stringify({ kind: "scam", quote }), usage: { input: 1, output: 1, cached: 0 } }) };
+  const mail = (uid: number, subject: string) => fakeMailbox([{ uid, messageId: `<${uid}>`, inReplyTo: [], from: "hello@finchcare.com", subject, date: "", text: "Hello. This posting is part of a scam impersonating Finch Care." }]);
+  const box = mail(1, "RE: Support Agent application at Finch Care");
   const r = await syncInbox(box, ledger, { llm, limit: 50, log: () => {} });
-  assert.equal(ledger.get("j1")!.status, "rejected");
+  assert.equal(ledger.get("j1")!.status, "submitted", "what was sent stays on record");
   assert.deepEqual(ledger.exclusions().map((e) => [e.kind, e.pattern]), [["company", "Finch Care"]]);
   await passOn({ cfg: { outreach: { summaryTo: "me@example.com" } } as any, ledger, mailbox: box }, r.replies);
   assert.match(box.sent[0].subject, /^Fake job posting: Support Agent at Finch Care/);
-  assert.match(box.sent[0].text, /don't deposit a check/);
+  assert.match(box.sent[0].text, /Don't deposit a check/);
+  assert.match(box.sent[0].text, /exclude --remove/);
+
+  // Anything less certain is only passed on for the person to read.
+  const kindOf = async (m: ReturnType<typeof fakeMailbox>) => (await syncInbox(m, ledger, { llm, limit: 50, log: () => {} })).replies.map((x) => x.kind);
+  ledger.removeExclusion(ledger.exclusions()[0].id);
+  assert.deepEqual(await kindOf(mail(2, "Fraud notice from Finch Care")), ["unclear"], "it names no application");
+  quote = "Every posting of ours is fake, sorry about that.";
+  assert.deepEqual(await kindOf(mail(3, "Support Agent application at Finch Care")), ["unclear"], "the email doesn't say so");
+  quote = "This posting is part of a scam impersonating Finch Care.";
+  ledger.setOutcome("j1", "interview");
+  assert.deepEqual(await kindOf(mail(4, "Support Agent application at Finch Care")), ["unclear"], "they have asked to talk");
+  assert.equal(ledger.exclusions().length, 0);
 });
 
 test("an employer's own email is read whatever its words, and an advert or the news is not taken for a reply", async () => {

@@ -69,17 +69,18 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const tally: Record<string, number> = {};
   const bump = (k: string) => void (tally[k] = (tally[k] ?? 0) + 1);
   const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, log, meter: ctx.meter });
-  const posting: typeof live.posting = live.posting && (async (url, company, title) => {
+  // One limit covers all of Workday's employers, so asking the next one only makes it last longer.
+  const refused = (url: string, e: unknown) => {
+    if (isWorkdayUrl(url) && e instanceof HttpError && e.status === 429) restWorkday(ledger, 3);
+  };
+  const unlessResting = (read: typeof live.posting): typeof live.posting => read && (async (url, company, title) => {
     if (resting(ledger, url)) throw new Error("its form is on Workday, which is paused for now; trying again once it lets us back in");
-    try {
-      return await live.posting!(url, company, title);
-    } catch (e) {
-      // One limit covers all its employers, so asking the next one only makes it last longer.
-      if (isWorkdayUrl(url) && e instanceof HttpError && e.status === 429) restWorkday(ledger, 3);
+    return read(url, company, title).catch((e) => {
+      refused(url, e);
       throw e;
-    }
+    });
   });
-  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: { ...live, posting, openings: live.openings && ((limit, pick) => live.openings!(limit, pick, (url) => resting(ledger, url))) }, log };
+  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources: { ...live, posting: unlessResting(live.posting), opening: unlessResting(live.opening), openings: live.openings && ((limit, pick) => live.openings!(limit, pick, (url) => resting(ledger, url), refused)) }, log };
   const minFit = goal.breadth === "broad" ? cfg.matching.minFitBroad : cfg.matching.minFit;
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,

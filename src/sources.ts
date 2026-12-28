@@ -39,7 +39,7 @@ export interface SourceSet {
   /** The employer's own posting for a job an aggregator listed, from the job index. */
   employerPosting?(company: string, title: string): Promise<Job | null>;
   /** The next openings from the job index that `pick` chose by title, read in full. */
-  openings?(limit: number, pick: TitlePicker, skip?: (url: string) => boolean): Promise<Job[]>;
+  openings?(limit: number, pick: TitlePicker, skip?: (url: string) => boolean, refused?: (url: string, e: unknown) => void): Promise<Job[]>;
   /** Openings the job index left out: on Workday when it isn't set up, and on site elsewhere in their state. */
   leftOut?(): Promise<{ onWorkday: number; elsewhere: number }>;
   /** Finds a company's job board by guessing its token on each ATS that can be probed. */
@@ -675,7 +675,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: s
       const hit = await directory?.find(company, title);
       return hit ? readOpening(hit[3], hit[0], hit[1], hit[2]).catch(() => null) : null;
     },
-    openings: directory && (async (limit, pick, skip) => {
+    openings: directory && (async (limit, pick, skip, refused) => {
       const site = (url: string) => new URL(url).hostname.split(".").slice(-2).join(".");
       const jobs: Job[] = [];
       const unanswered: Opening[] = [];
@@ -689,6 +689,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: s
             return readOpening(o[3], o[0], o[1], o[2]).catch((e) => {
               if (/HTTP 4(04|10)/.test(errorMessage(e))) return;
               unanswered.push(o);
+              refused?.(o[3], e);
               if (/HTTP 429/.test(errorMessage(e))) refusing.add(site(o[3]));
             });
           });

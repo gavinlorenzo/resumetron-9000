@@ -85,7 +85,6 @@ const LANG_REQ = new RegExp(
   "i",
 );
 
-/** Reads a posting's hard requirements against what the seeker said about themselves. */
 const WEAK = /\b(conversational|basic|beginner|elementary|limited|some|learning)\b/i;
 /** The languages someone works in, each with the level their background gives it: "Spanish" -> "Spanish (conversational)". */
 export const withLevels = (languages: string[], background: string): string[] =>
@@ -94,6 +93,7 @@ export const withLevels = (languages: string[], background: string): string[] =>
     return near ? `${l} (${near.toLowerCase()})` : l;
   });
 
+/** Reads a posting's hard requirements against what the seeker said about themselves. */
 export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibility): GateResult {
   const cls = clauses(job.description);
   const hits: { hit: GateHit; conflict: boolean | null }[] = [];

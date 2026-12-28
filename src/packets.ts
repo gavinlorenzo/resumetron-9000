@@ -30,7 +30,8 @@ export const asField = (b: Box): FormField => ({ rtId: "", ...boxOf(b), options:
 
 /** One form field as saved in a packet's fields.json. */
 export type FieldRecord = Box & (
-  | { status: "fill"; source: AnswerSource; value: string | string[]; because?: string }
+  /** `ahead`: their answer to something the form hasn't shown yet. */
+  | { status: "fill"; source: AnswerSource; value: string | string[]; because?: string; ahead?: true }
   | { status: "skip" | "needs_human" | "draft"; reason: string }
 );
 
@@ -52,13 +53,13 @@ export const writeFieldsFile = (dir: string, file: FieldsFile) => writeFileSync(
 
 export const resumePathIn = (dir: string, contactName: string) => join(dir, `${safeFileName(contactName)}_Resume.pdf`);
 
-/** The documents already prepared in a folder, or undefined when its resume, or the text of it that letters are written from, is missing. */
 function savedChecks(dir: string): Pick<Packet, "asks" | "unanswered"> {
   const meta = join(dir, "packet.json");
   const { asks, cover } = existsSync(meta) ? JSON.parse(readFileSync(meta, "utf8")) : {};
   return { asks, unanswered: cover?.unanswered };
 }
 
+/** The documents already prepared in a folder, or undefined when its resume, or the text of it that letters are written from, is missing. */
 export function packetIn(dir: string, contactName: string): Packet | undefined {
   const resumePath = resumePathIn(dir, contactName);
   if (!existsSync(resumePath)) return undefined;

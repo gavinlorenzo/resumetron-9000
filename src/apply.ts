@@ -553,6 +553,9 @@ export async function checkConfirmation(llm: Llm, sent: Sent): Promise<Sent> {
 async function keepProof(page: Page, packet: Packet, sent: { outcome: string; detail: string }) {
   await page.screenshot({ path: join(packet.dir, "after-submit.png"), fullPage: true }).catch(() => {});
   const proof = await page.locator("body").innerText().catch(() => "");
+  // The record of what was sent holds only what the form asked.
+  const record = readFields(packet.dir);
+  if (record && ["submitted", "unconfirmed"].includes(sent.outcome)) writeFieldsFile(packet.dir, { ...record, fields: record.fields.filter((f) => f.status !== "fill" || !f.ahead) });
   writeFileSync(join(packet.dir, "after-submit.txt"), `${new Date().toISOString()}\n${page.url()}\n${sent.outcome}: ${sent.detail}\n\n${proof.slice(0, 20_000)}`);
 }
 
@@ -568,7 +571,7 @@ function writeFields(ctx: Ctx, job: Job, packet: Packet, resolutions: Resolution
         const base = boxOf(r.field);
         return r.status === "fill" ? { ...base, status: r.status, source: r.source, value: r.value, because: r.because } : { ...base, status: r.status, reason: r.reason };
       }),
-      ...ahead,
+      ...ahead.map((f) => ({ ...f, ahead: true as const })),
     ],
   });
 }

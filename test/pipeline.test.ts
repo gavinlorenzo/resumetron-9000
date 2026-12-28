@@ -575,19 +575,23 @@ test("while Workday is paused, none of its pages are read", async () => {
   ledger.close();
 });
 
-test("when Workday asks for fewer requests, its other employers aren't asked either", async () => {
+for (const route of ["a web search", "Himalayas"]) test(`when Workday asks for fewer requests, its other employers aren't asked either (${route})`, async () => {
   const { HttpError } = await import("../src/util.ts");
   const { ctx, ledger } = makeCtx({ submit: "auto" });
-  const listing = (n: number, company: string) => ({ id: `wd${n}`, source: "himalayas", company, title: "Policy Analyst, Community", location: "Remote", url: `https://x.example/wd${n}`, applyUrl: `https://x.example/wd${n}`, description: "Research local government policy, write briefing memos and support community programs.", remote: true, autoApplicable: false }) as Job;
+  const listing = (n: number, company: string) => ({ id: `wd${n}`, source: "himalayas", company, title: "Policy Analyst, Community", location: "Remote", url: `https://${route === "Himalayas" ? "himalayas.app/companies/c/jobs" : "x.example"}/wd${n}`, applyUrl: `https://x.example/wd${n}`, description: "Research local government policy, write briefing memos and support community programs.", remote: true, autoApplicable: false }) as Job;
   let read = 0;
+  const refuse = async (url: string) => {
+    read++;
+    throw new HttpError(429, new URL(url).host);
+  };
+  const formOf = (name: string) => `https://${name}.wd1.myworkdayjobs.com/jobs/job/Policy-Aide_R1`;
   ctx.sources = {
     ...ctx.sources!,
     sweep: async () => ["Civic Trust", "Harbor Fund", "Finch Care", "Maple Aid", "Orchard Bank", "Lantern Media", "Quarry Health", "Willow Legal"].map((c, i) => listing(i, c)),
-    lookup: async (company: string) => [`https://${company.split(" ")[0].toLowerCase()}.wd1.myworkdayjobs.com/jobs/job/Policy-Aide_R1`],
-    posting: async (url: string) => {
-      read++;
-      throw new HttpError(429, new URL(url).host);
-    },
+    lookup: async (company: string) => [formOf(company.split(" ")[0].toLowerCase())],
+    ...(route === "Himalayas" && { himalayas: async (url: string) => ({ kind: "link", url: formOf(url.split("/").at(-1)!) }) }),
+    posting: refuse,
+    opening: refuse,
   } as any;
   await run(ctx);
   assert.ok(read >= 1 && read <= 3, `only the lookups already under way finish; ${read} were made`);
@@ -691,6 +695,7 @@ test("in review mode, an answer that changed since you looked is shown before an
   assert.equal(board.submissions.length, before);
   assert.equal((await send()).status, "submitted", "the same command sends it once it has been shown");
   assert.equal(board.submissions.length, before + 1);
+  assert.ok(!readFields(row.packet_dir!)!.fields.some((f) => f.label === "Send me job alerts"), "what the form never asked isn't in the record of what was sent");
   ledger.close();
 });
 
