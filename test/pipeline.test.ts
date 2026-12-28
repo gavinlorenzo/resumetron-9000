@@ -589,7 +589,7 @@ for (const route of ["a web search", "Himalayas"]) test(`when Workday asks for f
     ...ctx.sources!,
     sweep: async () => ["Civic Trust", "Harbor Fund", "Finch Care", "Maple Aid", "Orchard Bank", "Lantern Media", "Quarry Health", "Willow Legal"].map((c, i) => listing(i, c)),
     lookup: async (company: string) => [formOf(company.split(" ")[0].toLowerCase())],
-    ...(route === "Himalayas" && { himalayas: async (url: string) => ({ kind: "link", url: formOf(url.split("/").at(-1)!) }) }),
+    ...(route === "Himalayas" && { applyLink: async (url: string) => ({ kind: "link", url: formOf(url.split("/").at(-1)!) }) }),
     posting: refuse,
     opening: refuse,
   } as any;
