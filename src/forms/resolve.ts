@@ -318,6 +318,9 @@ const signingDate = (f: FormField, before: FormField[], pool: Pool): string | un
   return as.replace("YYYY", y).replace("MM", m).replace("DD", d);
 };
 
+/** A bare "Date" the site has already set to today, give or take the hour there. */
+const datedByTheSite = (f: FormField) => /(^|: )(today'?s )?date\s*\*?$/i.test(f.label) && Math.abs(Date.parse(f.value ?? "") - Date.parse(`${today()}T00:00`)) <= 86_400_000;
+
 /** A date in a past job or school entry. "Start date" there is never the day they can start a new job. */
 export const HISTORY_DATE = /^((school|past job): )?(start|end|from|to)( date)? (month|year)\s*\*?$/i;
 /** The same with nothing to say whose date it is, so an answer to it holds for that one form. */
@@ -442,7 +445,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
   return fields.map((f) => {
     if (stillThere && ONCE_LEFT.test(f.label)) return { field: f, status: "skip", reason: "you still work there" };
     const r = out.get(f)!; // page order
-    if (r.status !== "fill" && r.status !== "draft" && f.value) return mayStay(f, pool) ? { field: f, status: "skip", reason: `the form already says "${f.value}"` } : r.status === "skip" ? missing(f, "the form came with this answer, and you haven't said it") : r;
+    if (r.status !== "fill" && r.status !== "draft" && f.value) return mayStay(f, pool) || datedByTheSite(f) ? { field: f, status: "skip", reason: `the form already says "${f.value}"` } : r.status === "skip" ? missing(f, "the form came with this answer, and you haven't said it") : r;
     if (r.status === "fill" && f.kind === "checkbox" && f.required && r.value === "false") return missing(f, "the form only goes out with this box ticked, and nothing you've said agrees to it");
     return r.status === "fill" && malformed(f, r.value) ? missing(f, f.kind === "url" ? "it only takes a link" : (wontFit(f, r.value) ?? "your answers don't hold this contact detail")) : r;
   });

@@ -656,6 +656,12 @@ test("a box under someone else's heading is never filled with the applicant's ow
   const llm = { complete: async () => ({ text: '{"questions": []}', usage: { input: 1, output: 1, cached: 0 } }) };
   const r = await resolve(fields.map((f) => ({ ...f, required: true })), formInputs(pool, [], { llm }));
   assert.deepEqual(r.map((x) => x.status), ["fill", "needs_human", "needs_human", "needs_human"]);
+  await page.setContent(`<form><label for="a">First name</label><input id="a"><h3>Professional reference 1</h3><label for="b">First name</label><input id="b">
+    <label for="c">Verify Your First Name</label><input id="c"></form>`);
+  assert.deepEqual((await extractFields(page)).map((f) => f.label), ["First name", "Professional reference 1: First name", "Verify Your First Name"]);
+  const dated = (label: string, value: string) => ({ ...fields[0], label, value, kind: "combobox" as const, required: true, history: true });
+  const shown = await resolve([dated("Self-Identification of Disability: Date", new Date().toDateString()), dated("Self-Identification of Disability: Date", "1 Jan 2020"), dated("Start Date", new Date().toDateString())], formInputs(pool, [], { llm }));
+  assert.deepEqual(shown.map((x) => x.status), ["skip", "needs_human", "needs_human"], "only today's date in a bare date box stays as the site put it");
   await page.close();
 });
 

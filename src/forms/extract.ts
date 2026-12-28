@@ -600,6 +600,8 @@ const SOMEONE_ELSE = /\b(witness\w*|notar\w*|prepare[rd]|interpreter|translator|
 export const theySign = (heading: string) => SIGNS.test(heading) && !SOMEONE_ELSE.test(heading);
 /** A second name or phone on a page is rarely the applicant's again, unless its label says so. */
 const THEIRS_AGAIN = /\b(confirm|verify|re-?enter|repeat|legal|preferred|alternate|secondary)\b/i;
+/** "Verify Your First Name" is the applicant's whatever it stands under. */
+const YOURS_AGAIN = /^(please )?(confirm|verify|re-?enter|re-?type) your (own |legal |full |first |middle |last |preferred )*(name|e-?mail|phone)\b/i;
 
 /**
  * Says in a contact box's label whose block it is in ("Reference 1: Phone"), so it isn't answered as
@@ -647,6 +649,7 @@ function nameBlocks(fields: (FormField & { block?: string; from?: "person" | "or
     return { f, block, from, whole, contact, own: Boolean(mine) && !set.again, mayRepeat, again: set.again, intro: set.intro };
   });
   return numberRepeats(read.map(({ f, block, from, whole, contact, own, mayRepeat, again, intro }): FormField & { block?: string; signs?: boolean } => {
+    if (block && YOURS_AGAIN.test(f.label)) return f;
     if (block && !whole && theySign(block) && contact?.kind === "name") return { ...f, signs: true }; // the government's disability form is signed with a name and a date
     if (block) return contact || whole ? { ...f, label: `${block}: ${f.label}`, ...(contact && { history: true, unclear: true }) } : saysWhose(f, ownSite, from) ? { ...f, label: `${block}: ${f.label}`, history: true } : { ...f, block };
     if (own || !mayRepeat) return f;
