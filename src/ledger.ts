@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import type { Config } from "./config.ts";
 import type { LlmUsage } from "./llm/index.ts";
 import type { Job } from "./schema.ts";
 import type { Ats } from "./sources.ts";
@@ -174,6 +175,14 @@ const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
 export const SENT: ReadonlySet<JobStatus> = new Set(["submitted", "unconfirmed"]);
 /** Statuses that count as an application against quotas. */
 const ATTEMPTED = `('ready','submitted','unconfirmed')`;
+/**
+ * Applications in the last 24 hours that count toward the daily quota: those sent, and in review mode
+ * those prepared for you to approve. A run that sends by itself would only be held up by its own unsent ones.
+ */
+export function usedToday(db: DatabaseSync, submit: Config["submit"]): number {
+  const counted = submit === "auto" ? "('submitted','unconfirmed')" : ATTEMPTED;
+  return (db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ${counted} AND COALESCE(submitted_at, prepared_at) >= ?`).get(daysAgo(1)) as { n: number }).n;
+}
 /** Why a job is in line after `resumetron restore`. */
 export const ASKED_FOR = "you asked for this one";
 /** Statuses that will never change on their own. Their stored postings can be slimmed. */
@@ -545,12 +554,8 @@ export class Ledger {
     this.setStatus(row.id, "matched", { fit: 100, reason: ASKED_FOR, screened: true, force: true });
   }
 
-  /** Applications sent, or prepared for you to approve, in the last 24 hours: the daily quota. */
-  usedToday(): number {
-    const row = this.db
-      .prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('ready','submitted','unconfirmed') AND COALESCE(submitted_at, prepared_at) >= ?")
-      .get(daysAgo(1)) as { n: number };
-    return row.n;
+  usedToday(submit: Config["submit"]): number {
+    return usedToday(this.db, submit);
   }
 
   /** Jobs that passed screening and wait their turn, best fit first. */

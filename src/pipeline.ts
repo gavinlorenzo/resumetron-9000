@@ -433,7 +433,7 @@ function workAhead(ctx: Ctx, { mode, rejectIfClosed }: Pick<Run, "mode" | "rejec
  */
 async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfClosed }: Run, picks: Candidate[]): Promise<void> {
   const { cfg, ledger, log } = ctx;
-  let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday());
+  let room = Math.min(cfg.quota.maxPerRun, cfg.quota.maxPerDay - ledger.usedToday(cfg.submit));
   if (room <= 0) log("Today's quota is used; the rest wait for the next run.");
   let finished = false;
   let unwritten: Candidate | undefined; // the best match that stopped before its resume was written

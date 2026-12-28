@@ -244,6 +244,19 @@ test("with today's applications used up, waiting forms are read so their questio
   assert.equal(screenOf(answered).formRead, "essays", "its essay is written with the resume, so the form isn't finished yet");
 });
 
+test("a finished application waiting to go out doesn't hold up its own sending", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto" });
+  ctx.cfg.quota.maxPerDay = 1;
+  ledger.addJobs([job(1, "Policy Analyst")], "board:test");
+  ledger.setStatus("job1", "matched", { fit: 80, screened: true });
+  ledger.setStatus("job1", "ready");
+  assert.deepEqual([ledger.usedToday("auto"), ledger.usedToday("review")], [0, 1]);
+  await run(ctx);
+  assert.equal(ledger.must("job1").status, "submitted");
+  assert.equal(ledger.usedToday("auto"), 1);
+  ledger.close();
+});
+
 test("a trial run ends with a resume to look at, even when every form has a question only you can answer", async () => {
   const { ctx, ledger } = makeCtx({ submit: "auto", answers: [] });
   const before = board.submissions.length;

@@ -976,7 +976,7 @@ program
     return withLedger((ledger) => {
       warnOfFailure(ledger);
       log(`Workspace ${w.root}\nmode: ${cfg.mode}, submit: ${cfg.submit}, provider: ${cfg.provider.type}${"model" in cfg.provider ? ` (${cfg.provider.model})` : ""}`);
-      log(`Quota today: ${ledger.usedToday()}/${cfg.quota.maxPerDay} applications prepared or sent`);
+      log(`Quota today: ${ledger.usedToday(cfg.submit)}/${cfg.quota.maxPerDay} applications ${cfg.submit === "auto" ? "sent" : "prepared or sent"}`);
       if (existsSync(w.goal)) {
         const { queued } = matchesWaiting(ledger, cfg, loadGoal(w).breadth);
         log(`In line for the next runs: ${queued.length}${formsRead(queued)}`);

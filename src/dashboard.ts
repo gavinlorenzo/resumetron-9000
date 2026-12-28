@@ -6,6 +6,7 @@ import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Config } from "./config.ts";
 import { DASHBOARD_HTML, DASHBOARD_JS } from "./dashboard-page.ts";
+import { usedToday } from "./ledger.ts";
 import type { Workspace } from "./workspace.ts";
 
 // A read-only web view of one workspace: what was submitted, what is waiting, why jobs were
@@ -75,8 +76,6 @@ export function plainReason(reason: string | null): string | null {
     .trim();
 }
 
-const dayAgo = () => new Date(Date.now() - 86_400_000).toISOString();
-
 class DashboardData {
   private db: DatabaseSync;
   private ws: Workspace;
@@ -104,9 +103,6 @@ class DashboardData {
     const counts = Object.fromEntries(
       this.all("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status").map((r) => [r.status, r.n]),
     ) as Record<string, number>;
-    const today = (this.db
-      .prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('ready','submitted','unconfirmed') AND COALESCE(submitted_at, prepared_at) >= ?")
-      .get(dayAgo()) as { n: number }).n;
     const outcomes = Object.fromEntries(
       this.all("SELECT outcome, COUNT(*) AS n FROM jobs WHERE outcome IS NOT NULL GROUP BY outcome").map((r) => [r.outcome, r.n]),
     ) as Record<string, number>;
@@ -126,7 +122,7 @@ class DashboardData {
     return {
       name: this.contactName(),
       submitMode: this.cfg.submit,
-      quota: { today, maxPerDay: this.cfg.quota.maxPerDay },
+      quota: { today: usedToday(this.db, this.cfg.submit), maxPerDay: this.cfg.quota.maxPerDay },
       counts,
       outcomes,
       lastRun,

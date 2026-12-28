@@ -192,7 +192,7 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
   for (const row of queue) {
     const job = ledger.job(row);
     const byEmail = !SENT.has(row.status);
-    if (byEmail && (ledger.usedToday() >= cfg.quota.maxPerDay || ledger.companyCount30d(row.company) >= cfg.quota.maxPerCompanyPer30Days)) continue;
+    if (byEmail && (ledger.usedToday(cfg.submit) >= cfg.quota.maxPerDay || ledger.companyCount30d(row.company) >= cfg.quota.maxPerCompanyPer30Days)) continue;
     const doubt = byEmail && unproven(ledger, row);
     if (doubt) {
       ledger.outreachDone(row.id);
