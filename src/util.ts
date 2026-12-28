@@ -150,6 +150,8 @@ export function inFormat(format: string, value: string, writtenIn = format): str
     const dayFirst = numbers[2] !== undefined && (first > 12 || (/DD.*MM/.test(writtenIn) && second <= 12));
     Object.assign(parts, dayFirst ? { DD: first, MM: second } : { MM: first, DD: second }, { YYYY: Number(numbers[3]) });
   }
+  // 31 June is a slip of the finger, and 1 July would be a date nobody gave.
+  if (parts.DD && parts.DD > new Date(Date.UTC(parts.YYYY, parts.MM, 0)).getUTCDate()) return undefined;
   const fits = (part: string) => parts[part] >= 1 && parts[part] <= { MM: 12, DD: 31, YYYY: 9999 }[part]!;
   const wanted = format.match(/YYYY|MM|DD/g) ?? [];
   return wanted.length && wanted.every(fits) ? format.replace(/YYYY|MM|DD/g, (part) => String(parts[part]).padStart(part.length, "0")) : undefined;

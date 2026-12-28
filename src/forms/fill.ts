@@ -29,8 +29,8 @@ const digits = (s: string) => s.replace(/\D/g, "");
 /** Whether a box shows the answer, however the site formats it: "(312) 555-0142" for "312-555-0142", "Columbus, OH, USA" for "Columbus, OH". */
 export function holds(shown: string, want: string, format?: string): boolean {
   const date = format && inFormat(format, want);
-  // A calendar box may show 01/25/2027 as 2027-01-25, or leave out a zero. Day and month never trade places.
-  const plain = (s: string) => s.trim().replace(/\b0+(?=\d)/g, "");
+  // A calendar box may show 01/25/2027 as 2027-01-25, or with other marks and no zeros. Day and month never trade places.
+  const plain = (s: string) => (s.match(/\d+/g) ?? []).map(Number).join("/");
   if (date) return /^\d{4}-\d/.test(shown.trim()) ? inFormat(format, shown) === date : plain(shown) === plain(date);
   const [s, w] = [bare(shown), bare(want)];
   if (!s) return false;

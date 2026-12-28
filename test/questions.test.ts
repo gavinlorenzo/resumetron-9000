@@ -131,7 +131,7 @@ test("dates are written the way each box wants them", () => {
   for (const [format, value, want] of [
     ["MM/YYYY", "8/2021", "08/2021"], ["MM/YYYY", "August 2021", "08/2021"], ["MM/YYYY", "08/15/2021", "08/2021"], ["MM/DD/YYYY", "1/5/2027", "01/05/2027"],
     ["YYYY-MM-DD", "Jan 5th, 2027", "2027-01-05"], ["DD/MM/YYYY", "2027-01-05", "05/01/2027"], ["DD/MM/YYYY", "01/25/2027", "25/01/2027"],
-    ["MM/YYYY", "2021", undefined], ["MM/DD/YYYY", "08/2021", undefined], ["MM/YYYY", "82/021", undefined], ["MM/DD/YYYY", "Two weeks after an offer", undefined],
+    ["MM/YYYY", "2021", undefined], ["MM/DD/YYYY", "08/2021", undefined], ["MM/YYYY", "82/021", undefined], ["MM/YYYY", "06/31/2021", undefined], ["MM/DD/YYYY", "February 30, 2021", undefined], ["MM/DD/YYYY", "2/29/2024", "02/29/2024"], ["MM/DD/YYYY", "Two weeks after an offer", undefined],
   ] as const) assert.equal(inFormat(format, value), want, `${value} as ${format}`);
 });
 
@@ -981,7 +981,7 @@ test("a date box that has its slashes in place already still gets its date", asy
   assert.ok(holds("2027-01-25", "01/25/2027", "MM/DD/YYYY"));
   assert.ok(!holds("2027-01-26", "01/25/2027", "MM/DD/YYYY"));
   assert.ok(!holds("25/01/2027", "01/25/2027", "MM/DD/YYYY"), "the day and the month never trade places");
-  assert.ok(holds("1/5/2027", "01/05/2027", "MM/DD/YYYY"));
+  assert.ok(holds("1/5/2027", "01/05/2027", "MM/DD/YYYY") && holds("01 - 05 - 2027", "01/05/2027", "MM/DD/YYYY"));
   const page = await browser.newPage();
   // Like Paylocity's: a slash typed by hand spoils it, and leaving the box turns the date around.
   await page.setContent(`<form><label for="d">Available to Start</label><input id="d" placeholder="MM/DD/YYYY" required></form><script>
