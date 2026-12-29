@@ -19,7 +19,7 @@ export interface Doubt {
 /** Says why an employer may not be real, or nothing when it looks real. */
 export type EmployerChecker = (job: Job) => Promise<Doubt | undefined>;
 
-const Found = z.object({ kind: z.enum(["fake", "unknown"]).nullish(), report: z.string().nullish() });
+const Found = z.object({ kind: z.enum(["fake", "unknown"]).nullable(), report: z.string().nullable() });
 
 /** The check by an agent CLI whose only tool is web search. */
 export function webChecker(lookup: { command: string; timeoutSeconds: number }, meter: Meter): EmployerChecker {
@@ -43,7 +43,7 @@ export function webChecker(lookup: { command: string; timeoutSeconds: number }, 
       Found,
       `{"kind": "<fake, unknown or null>", "report": "<one sentence, or null>"}`,
     );
-    return report?.trim() ? { kind: kind ?? "unknown", report: report.trim() } : undefined;
+    return kind || report?.trim() ? { kind: kind ?? "unknown", report: report?.trim() || "The search gave no details." } : undefined;
   };
 }
 
@@ -55,7 +55,7 @@ const keyOf = (job: Job) => `employer:${companyKey(job.company)}|${system(job.ap
 interface Checked {
   at: string;
   doubt?: Doubt;
-  /** There was a doubt, and the person sent an application anyway. */
+  /** There was a doubt, and the person chose to go ahead. */
   trusted?: true;
 }
 
@@ -72,7 +72,7 @@ const save = (ledger: Ledger, job: Job, found: Omit<Checked, "at">): Checked => 
 };
 
 /** Looks the employer of a remote job up, once for all its jobs there. Fake employers only offer remote work. Undefined when there is no web search. */
-async function checkEmployer({ cfg, ledger, checker, meter }: Checking, job: Job): Promise<Checked | undefined> {
+export async function checkEmployer({ cfg, ledger, checker, meter }: Checking, job: Job): Promise<Checked | undefined> {
   const known = checkedEmployer(ledger, job);
   if (known || !job.remote) return known;
   const lookup = cfg.sources.lookup;
@@ -100,14 +100,14 @@ export async function warnOfDoubt(ctx: Checking, job: Job): Promise<void> {
   else if (!checked && job.remote) ctx.log("  This employer couldn't be looked up, so make sure it's real before you send it.");
 }
 
-/** The person sent something to this employer knowing about the doubt, so its other jobs go ahead, the held ones too. */
+/** The person knows about the doubt and chose to go ahead, so its other jobs go ahead, the held ones too. */
 export function trustEmployer(ledger: Ledger, job: Job): void {
   const doubt = checkedEmployer(ledger, job)?.doubt;
   if (!doubt) return;
   save(ledger, job, { trusted: true });
   for (const row of ledger.byStatus("needs_human")) {
     const other = ledger.job(row);
-    if (keyOf(other) === keyOf(job) && row.reason === heldFor(other, doubt)) ledger.setStatus(row.id, "matched", { reason: "you sent this employer another application" });
+    if (keyOf(other) === keyOf(job) && row.reason === heldFor(other, doubt)) ledger.setStatus(row.id, "matched", { reason: "you chose to go ahead with this employer" });
   }
 }
 

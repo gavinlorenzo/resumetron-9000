@@ -25,7 +25,7 @@ import { answerQuestion, askAhead, changedSince, openQuestions, releaseAnswered 
 import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
 import { WORKER, supervise } from "./supervise.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
-import { employerDoubt, trustEmployer, warnOfDoubt } from "./employer.ts";
+import { checkEmployer, employerDoubt, trustEmployer, warnOfDoubt } from "./employer.ts";
 import { createLlm, meter } from "./llm/index.ts";
 import { importPool, interview, readSource } from "./onboard.ts";
 import { FIRST_STEP, applicant, processForm } from "./apply.ts";
@@ -699,10 +699,11 @@ async function applyTo(ctx: Ctx, id: string, o: ApplyFlags): Promise<void> {
       return log(`Not applying: ${live.detail}.`);
     }
   }
-  if (!o.handoff) {
+  if (!o.handoff && !SENT.has(row.status)) {
     const { held, later } = await employerDoubt(ctx, posted);
     if (later) return log("Not sent, because fake employers advertise this kind of job. Try again later.");
-    if (held && row.reason !== held) { // they haven't seen it yet; naming the job again sends it
+    if (held && row.reason === held) trustEmployer(ctx.ledger, posted); // they've seen it and named the job again
+    else if (held) {
       ctx.ledger.setStatus(row.id, "needs_human", { reason: held, stop: row.stop ?? undefined, packet_dir: row.packet_dir ?? undefined });
       return log(`Not sent: ${held}`);
     }
@@ -717,7 +718,6 @@ async function applyTo(ctx: Ctx, id: string, o: ApplyFlags): Promise<void> {
   const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount, insist: true });
   workdayAnswered(ctx.ledger, job.applyUrl, result, leastFit(ctx.cfg, ctx.goal.breadth));
   ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
-  if (result.status === "submitted") trustEmployer(ctx.ledger, posted);
   log(`${result.status}: ${result.detail}`);
 }
 
@@ -762,6 +762,7 @@ program
           ctx.ledger.setStatus(row.id, "rejected", { reason: `closed: ${live.detail}` });
           return { closed: live.detail };
         }
+        await checkEmployer(ctx, job).catch(() => {}); // looked up while the one before is open; said when this one opens
         const written = row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name);
         if (written) return { job, packet: written };
         const packet = await preparePacket(ctx, job, ctx.cfg.mode);

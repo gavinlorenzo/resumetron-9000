@@ -110,7 +110,7 @@ export function printApplication(ledger: Ledger, id: string): void {
   for (const w of sc.warnings ?? []) log(`warning: ${w}`);
   if (row.reposts) log(`reposted ${row.reposts} time(s)`);
   const checked = checkedEmployer(ledger, ledger.job(row));
-  if (checked) log(`employer looked up on ${checked.at.slice(0, 10)}: ${checked.doubt?.report ?? (checked.trusted ? "there was a doubt, and you sent it an application anyway" : "no sign that it is a fake")}`);
+  if (checked) log(`employer looked up on ${checked.at.slice(0, 10)}: ${checked.doubt?.report ?? (checked.trusted ? "there was a doubt, and you chose to go ahead" : "no sign that it is a fake")}`);
   const known = knownAt(ledger, row.company);
   if (known.length) log(`people you know there: ${known.map((c) => `${c.name}${c.position ? ` (${c.position})` : ""}`).join("; ")}`);
   const research = row.packet_dir ? readResearch(row.packet_dir) : undefined;

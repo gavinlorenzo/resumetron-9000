@@ -532,7 +532,7 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
         continue;
       }
       const blocked = "blocked" in prepared ? prepared.blocked : undefined;
-      if ("packet" in prepared && !dryRun && !wantsPerson(p.job.applyUrl) && p.row.reason !== ASKED_FOR) {
+      if ("packet" in prepared && !dryRun && p.row.reason !== ASKED_FOR) {
         const { held, later } = await employerDoubt(ctx, p.job);
         if (later) {
           log("  left for the next run, because fake employers advertise this kind of job");
