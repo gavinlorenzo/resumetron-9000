@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { Directory, type Opening, emptyPlaces } from "../src/directory.ts";
-import { Registry, ashbyRemote } from "../src/registry.ts";
+import { Registry, ashbyRemote, breezyPlace } from "../src/registry.ts";
 import { learnTitles } from "../src/match.ts";
 import { Goal } from "../src/schema.ts";
 
@@ -98,6 +98,14 @@ test("employers the index leaves out are read from their own boards", async () =
   asked.length = 0;
   await urls(open());
   assert.deepEqual(asked, [], "a board just read waits for its next turn");
+});
+
+test("a Breezy job's place: hybrid isn't remote, and an office address doesn't limit a remote job", () => {
+  const place = (value: string | undefined, is_remote = true) => breezyPlace({ location: { name: "Houston, TX", country: { name: "United States" }, is_remote, remote_details: value && { value } } });
+  assert.deepEqual(place("hybrid"), { location: "Houston, TX", remote: false });
+  assert.deepEqual(place("remote"), { location: "Remote (United States)", remote: true });
+  assert.deepEqual(place("remote-location"), { location: "Houston, TX", remote: true });
+  assert.deepEqual(place("remote", false), { location: "Houston, TX", remote: false }, "a leftover setting on an on-site job");
 });
 
 test("a hybrid job on Ashby isn't remote", () => {

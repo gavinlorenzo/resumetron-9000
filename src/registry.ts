@@ -15,7 +15,7 @@ const REREAD_DAYS = 4;
 /** Boards read side by side on one hiring system. */
 const AT_ONCE = 2;
 
-export const SYSTEMS = ["greenhouse", "lever", "ashby", "paylocity", "pinpoint"] as const;
+export const SYSTEMS = ["greenhouse", "lever", "ashby", "paylocity", "pinpoint", "breezy"] as const;
 type System = (typeof SYSTEMS)[number];
 
 interface Board {
@@ -53,6 +53,16 @@ const sayRemote = (...xs: (string | undefined)[]) => xs.some((x) => x && /\b(rem
 /** Ashby marks hybrid jobs as remote too. The workplace type says which it is. */
 export const ashbyRemote = (j: { workplaceType?: string | null; isRemote?: boolean | null }): boolean => (j.workplaceType ? j.workplaceType === "Remote" : Boolean(j.isRemote));
 
+/** Where a Breezy job is done. Breezy marks hybrid jobs as remote too, and a remote job's address may be only the employer's office. */
+export function breezyPlace({ location: main, locations }: any): { location: string; remote: boolean } {
+  const kind = main?.remote_details?.value;
+  const remote = Boolean(main?.is_remote) && kind !== "hybrid";
+  const country = main?.country?.name;
+  if (remote && kind !== "remote-location") return { location: country ? `Remote (${country})` : "Remote", remote };
+  const names = (locations?.length ? locations : [main]).map((l: any) => l?.name).filter(Boolean);
+  return { location: names.join("; "), remote };
+}
+
 /** Every job on a board, from one request. */
 const LISTS: Record<System, (board: string) => Promise<Listed[]>> = {
   greenhouse: async (board) =>
@@ -73,6 +83,8 @@ const LISTS: Record<System, (board: string) => Promise<Listed[]>> = {
       const place = [j.location?.city, j.location?.province].filter(Boolean).join(", ");
       return { title: j.title, location: (remote ? j.location?.name || "Remote" : place || j.location?.name) ?? "", remote, url: `https://${board}.pinpointhq.com/en/postings/${String(j.path).match(/[0-9a-f-]{36}/i)?.[0]}`, posted: "" };
     }),
+  breezy: async (board) =>
+    ((await fetchJson(`https://${encodeURIComponent(board)}.breezy.hr/json`)) ?? []).map((j: any) => ({ title: j.name, ...breezyPlace(j), url: `https://${board}.breezy.hr/p/${j.friendly_id}`, posted: day(j.published_date) })),
   paylocity: async (board) => {
     const page = await (await politeFetch(`https://recruiting.paylocity.com/Recruiting/Jobs/All/${encodeURIComponent(board)}`)).text();
     const { Jobs = [] } = JSON.parse(page.match(/window\.pageData = (\{.*?\});?\s*(?:<\/script>|[\r\n])/)?.[1] ?? "{}");

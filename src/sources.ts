@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { Config } from "./config.ts";
-import { Registry, ashbyRemote } from "./registry.ts";
+import { Registry, ashbyRemote, breezyPlace } from "./registry.ts";
 import { Directory, type Opening, type TitlePicker } from "./directory.ts";
 import type { Home } from "./places.ts";
 import { tooMany, workdayReady } from "./sendable.ts";
@@ -368,8 +368,9 @@ async function breezyPosting(raw: string, company: string): Promise<Job | null> 
   const cut = page.lastIndexOf(" at ");
   const title = (cut > 0 ? page.slice(0, cut) : page).trim();
   if (!title) return null;
+  const listed = ((await fetchJson(`https://${m[1]}.breezy.hr/json`).catch(() => null)) ?? []).find((j: any) => m[2].startsWith(j.id));
   return job({
-    source: "breezy", company, title, location: "", remote: /remote/i.test(html), url, applyUrl: `${url}/apply`,
+    source: "breezy", company, title, ...(listed ? breezyPlace(listed) : { location: "", remote: /remote/i.test(html) }), postedAt: listed?.published_date, url, applyUrl: `${url}/apply`,
     html: html.match(/<div class="description"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/i)?.[1] ?? html.match(/<body[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? "",
     autoApplicable: true,
   });
