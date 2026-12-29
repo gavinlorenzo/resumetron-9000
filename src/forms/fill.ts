@@ -546,6 +546,8 @@ export async function readOutcome(page: Page, before: PageState): Promise<Sent> 
     // A posting may thank you for your interest before anything is sent: only words that are new count.
     const news = body.split("\n").filter((l) => !before.lines.has(l.trim())).join("\n");
     if (await challenged(page)) break;
+    // Some check behind the scenes and only say so afterwards: "Please fill in the CAPTCHA and try again."
+    if (/\bcaptcha\b[^.\n]{0,40}\b(try again|failed|required|invalid|incorrect)\b|\b(fill in|complete|solve) the captcha\b/i.test(news) && !RECEIVED.test(news)) return { outcome: "blocked", detail: `${HUMAN_CHECK} with a CAPTCHA`, stop: "human_check" };
     const failed = news.split("\n").find((l) => FAILED.test(l));
     // "Received. If you were unable to upload your transcript, email it": sending it again would be a second application.
     if (failed && RECEIVED.test(news)) return { outcome: "unconfirmed", detail: `the site said it has the application, and also: "${failed.trim().slice(0, 200)}"` };

@@ -13,7 +13,7 @@ import { type GateHit, checkGates, withLevels } from "./gates.ts";
 import { onlyPreferred } from "./instructions.ts";
 import { judgeAgain } from "./limits.ts";
 import { ASKED_FOR, companyKey, type JobRow, type Ledger, screenOf, type ScreenDetail } from "./ledger.ts";
-import { postingSignals } from "./legitimacy.ts";
+import { CLERK_WORK, fakeListings, postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { SCREEN_BATCH, goalKeywords, goalTargets, type TitleRank, hardFilter, isBlocked, learnTitles, pickStandard, pickTitles, relevance, screenJobs, tooOld, worthApplying } from "./match.ts";
 import { findOwnForm } from "./ownform.ts";
@@ -284,13 +284,17 @@ async function filterNew(ctx: Ctx, { home, rank, bump }: Run): Promise<void> {
   const keywords = broad ? [...new Set([...goalKeywords(goal), ...poolTags(ctx.pool)])] : goalKeywords(goal);
   const hits = new Map<number, number>();
   const unmet: { row: JobRow; job: Job; hit: GateHit; screen: ScreenDetail }[] = [];
+  // Turned-down listings count too: together they show what an employer is.
+  const clerkWork = Map.groupBy(ledger.titled(CLERK_WORK), (j) => j.company);
+  const scamSign = (row: JobRow, job: Job) => postingSignals(job, row.reposts ?? 0).severe[0] ?? fakeListings(job, clerkWork.get(job.company) ?? []);
   ledger.batch(() => {
     // What they've blocked or changed since a job was found counts for every application not sent yet.
     const unwanted = (job: Job) => (isBlocked(job, goal) ? "blocked company" : exclusions.filter((e) => matchesExclusion(e, job)).map((e) => `excluded (${e.kind}: ${e.pattern})`)[0]);
     for (const row of [...ledger.byStatus("ready"), ...ledger.byStatus("needs_human")]) {
       const job = ledger.job(row);
       // Nobody asks Workday whether a job is still open, so its age decides, unless the person asked for it (fit 100).
-      const why = unwanted(job) ?? (isWorkdayUrl(job.applyUrl) && row.fit !== 100 ? tooOld({ ...job, postedAt: job.postedAt ?? row.discovered_at }, cfg) : null);
+      const scam = row.fit === 100 ? undefined : scamSign(row, job);
+      const why = unwanted(job) ?? (scam && `scam signal: ${scam}`) ?? (isWorkdayUrl(job.applyUrl) && row.fit !== 100 ? tooOld({ ...job, postedAt: job.postedAt ?? row.discovered_at }, cfg) : null);
       if (!why) continue;
       ledger.setStatus(row.id, "rejected", { reason: why });
       bump("rejected");
@@ -306,7 +310,7 @@ async function filterNew(ctx: Ctx, { home, rank, bump }: Run): Promise<void> {
         continue;
       }
       const old = row.reason === ASKED_FOR ? null : tooOld(job, cfg);
-      const scam = row.reason === ASKED_FOR ? undefined : postingSignals(job, row.reposts ?? 0).severe[0];
+      const scam = row.reason === ASKED_FOR ? undefined : scamSign(row, job);
       if (old || scam) {
         ledger.setStatus(row.id, "rejected", { reason: old ?? `scam signal: ${scam}` });
         bump(old ? "expired" : "rejected");
@@ -325,7 +329,8 @@ async function filterNew(ctx: Ctx, { home, rank, bump }: Run): Promise<void> {
         // Requirements and warning signs that code can read for itself, each with the sentence it came from.
         const gates = checkGates(job, { ...goal.eligibility, languages });
         const signals = postingSignals(job, row.reposts ?? 0);
-        if (signals.severe.length) why = `scam signal: ${signals.severe[0]}`;
+        const scam = scamSign(row, job);
+        if (scam) why = `scam signal: ${scam}`;
         else if (gates.reject && ["years", "degree", "language", "citizenship"].includes(gates.reject.gate)) {
           const screen = { gates: [...gates.unknown, gates.reject].map(said), warnings: [...signals.warn, ...(job.flags ?? [])] };
           unmet.push({ row, job, hit: gates.reject, screen });

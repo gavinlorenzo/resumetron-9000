@@ -1297,6 +1297,7 @@ test("a page that thanks them and still wants something, or says the job is fill
     ["We have received your application but it is missing a resume.", "unconfirmed"],
     ["Thank you for applying. Please print this page, sign it and mail it to HR.", "unconfirmed"],
     ["Thank you for applying. You have 48 hours to complete your video interview to be considered.", "unconfirmed"],
+    ["Please fill in the CAPTCHA and try again..", "blocked"],
     ["Thank you for submitting your application.", "submitted"],
     ["Thank you for your submission!", "submitted"],
     ["Thank you for applying to Acme. <button>View more jobs</button>", "submitted"],

@@ -533,6 +533,12 @@ export class Ledger {
     return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND screened_at IS NOT NULL AND fit >= ? AND reason LIKE 'screened:%' AND COALESCE(updated_at, discovered_at) >= ? ORDER BY fit DESC").all(minFit, daysAgo(days)) as unknown as JobRow[];
   }
 
+  /** Every job seen whose title holds one of these words, whatever became of it. */
+  titled(words: string[]): Job[] {
+    const rows = this.db.prepare(`SELECT * FROM jobs WHERE ${words.map(() => "title LIKE ?").join(" OR ")}`).all(...words.map((w) => `%${w}%`)) as unknown as JobRow[];
+    return rows.map((r) => this.job(r));
+  }
+
   /** The forms that took an application or asked for a human check, in the past `days`. */
   sentOrChecked(days: number): { url: string; sent: 0 | 1 }[] {
     return this.db.prepare("SELECT apply_url AS url, status = 'submitted' AS sent FROM jobs WHERE (status = 'submitted' OR stop = 'human_check') AND COALESCE(submitted_at, updated_at, discovered_at) >= ?").all(daysAgo(days)) as { url: string; sent: 0 | 1 }[];

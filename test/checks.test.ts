@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { checkGates } from "../src/gates.ts";
-import { postingSignals, payTransparencyPlace } from "../src/legitimacy.ts";
+import { fakeListings, postingSignals, payTransparencyPlace } from "../src/legitimacy.ts";
 import { CLOSED_TEXT } from "../src/liveness.ts";
 import { Ledger } from "../src/ledger.ts";
 import { excerpt, excludedWord, fitFrom, screenJobs, tooSenior, worthApplying } from "../src/match.ts";
@@ -83,6 +83,18 @@ test("clearance, years, degree and language gates", () => {
 const job = (description: string, extra: Partial<Job> = {}): Job => ({
   id: "j", source: "greenhouse", company: "Acme", title: "Coordinator", location: "Remote", remote: true,
   url: "https://example.com/j", applyUrl: "https://example.com/j", description, autoApplicable: true, ...extra,
+});
+
+test("an employer with a wall of easy remote jobs is taken for a fake one, and real ones are not", () => {
+  const posting = (title: string, pay: string, extra: object = {}) => job(`Pay: $${pay} / hour\nHelp our customers.`, { title, company: "Clearwater Tasks", ...extra });
+  const wall = ["Data Entry Assistant", "Call Center Agent", "Phone Support Specialist", "Technical Support Specialist", "Administrative Assistant"].map((t) => posting(t, "28.00 - $32.00"));
+  assert.match(fakeListings(wall[1], wall)!, /5 different remote clerk jobs/);
+  assert.equal(fakeListings(posting("Policy Analyst", "28.00 - $32.00"), wall), undefined, "only the easy jobs themselves");
+  const ordinary = wall.map((j) => posting(j.title, "15.00 - $18.00"));
+  assert.equal(fakeListings(ordinary[1], ordinary), undefined, "a call center pays what call centers pay");
+  const copies = Array.from({ length: 9 }, (_, i) => posting(`Data Entry Clerk ${i}`, "18.00 - $20.00", { autoApplicable: false }));
+  assert.match(fakeListings(copies[0], copies)!, /9 different remote typing jobs/);
+  assert.equal(fakeListings(ordinary[1], [...ordinary, ...copies]), undefined, "fakes on job sites under a real employer's name don't count against its own board");
 });
 
 test("scam signals and warnings carry their evidence", () => {

@@ -61,6 +61,31 @@ export function notAJob(formText: string): string | null {
   return quote(formText, /\b(this|our|the) (independent )?business opportunity\b|\b(this is (a|an) )?(100% commission|commission[- ]only)\b|\b(start|own|run) your own (travel )?(business|agency)\b/i);
 }
 
+/** Easy remote work that fake employers advertise, as the start of a word in the title. */
+export const CLERK_WORK = ["data entry", "typing", "typist", "clerk", "administrative assistant", "admin assistant", "virtual assistant", "customer service", "customer support", "call center", "phone support", "chat support", "technical support", "bookkeep", "receptionist"];
+/** Real employers hire a few typists at a time. */
+const MANY_TYPISTS = 8;
+const MANY_CLERKS = 5;
+/** Remote clerk work rarely pays this much for a full-time year. */
+const CLERK_PAY = 24 * 2080;
+
+const isClerkWork = (job: Job) => job.remote && CLERK_WORK.some((w) => job.title.toLowerCase().includes(w));
+
+/**
+ * Fake employers advertise the same easy remote job under many names, for good pay. That shows only across an employer's
+ * listings. Job sites also carry fake ones under real names, so its own board and those copies are looked at apart.
+ */
+export function fakeListings(job: Job, listings: Job[]): string | undefined {
+  if (!isClerkWork(job)) return undefined;
+  const alike = [...new Map(listings.filter((j) => isClerkWork(j) && j.autoApplicable === job.autoApplicable).map((j) => [j.title.trim().toLowerCase(), j])).values()];
+  const typists = alike.filter((j) => TYPING.test(j.title)).length;
+  if (typists >= MANY_TYPISTS) return `the employer advertises ${typists} different remote typing jobs, as fake ones do`;
+  const pay = alike.flatMap((j) => j.salaryMin ?? salaryRange(j.description).salaryMin ?? []).sort((a, b) => a - b);
+  const usual = pay[Math.floor(pay.length / 2)];
+  if (typists && pay.length >= MANY_CLERKS && usual >= CLERK_PAY) return `the employer advertises ${alike.length} different remote clerk jobs, typing among them, for about $${Math.round(usual / 2080)} an hour, as fake ones do`;
+  return undefined;
+}
+
 // US places that require a pay range in job postings (as of 2026). Matched against the job's location.
 const PAY_TRANSPARENCY = [
   ["california", "ca"], ["colorado", "co"], ["new york", "ny"], ["washington", "wa"], ["illinois", "il"], ["maryland", "md"],
