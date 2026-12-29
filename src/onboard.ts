@@ -6,6 +6,7 @@ import { quantities, unbackedNumbers } from "./guard.ts";
 import { normalize } from "./util.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
+import { pdfText } from "./resume/verify.ts";
 import { AnswerEntry, Goal, Pool } from "./schema.ts";
 import { checkBoard } from "./sources.ts";
 
@@ -98,11 +99,7 @@ export async function readSource(path: string): Promise<string> {
 
 async function textIn(path: string): Promise<string> {
   const ext = extname(path).toLowerCase();
-  if (ext === ".pdf") {
-    const { extractText } = await import("unpdf");
-    const { text } = await extractText(new Uint8Array(readFileSync(path)), { mergePages: true });
-    return text as string;
-  }
+  if (ext === ".pdf") return pdfText(path);
   if (ext === ".docx") {
     const { default: mammoth } = await import("mammoth");
     return (await mammoth.extractRawText({ path })).value;

@@ -31,7 +31,7 @@ import { FIRST_STEP, applicant, processForm } from "./apply.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { run } from "./pipeline.ts";
-import { buildStandardPlan, preparePacket } from "./prepare.ts";
+import { buildStandardPlan, lookOf, preparePacket } from "./prepare.ts";
 import { compose, docToText, identityPlan } from "./resume/compose.ts";
 import { checkSchedule, describeSchedule, installSchedule, removeSchedule } from "./schedule.ts";
 import type { Job } from "./schema.ts";
@@ -836,7 +836,7 @@ program
     alone(() => withCtx(async (ctx) => {
       const rows = ids.length
         ? ids.map((id) => ctx.ledger.must(id))
-        : await changedSince(ctx.ws, ctx.ledger, applicant(ctx), ctx.llm);
+        : await changedSince(ctx.ws, lookOf(ctx.cfg), ctx.ledger, applicant(ctx), ctx.llm);
       if (!rows.length) return log("Nothing you changed affects a waiting application.");
       for (const row of rows) {
         if (!["matched", "ready", "needs_human", "failed", "skipped"].includes(row.status)) {

@@ -752,7 +752,8 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
       }
     }
     const good = results.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).filter((x) => x && worthApplying(x, minFit)).length;
-    log(`  judged ${open.length}: ${good} good match${good === 1 ? "" : "es"}`);
+    const read = results.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).filter((s) => s).length;
+    if (read) log(`  judged ${read}: ${good} good match${good === 1 ? "" : "es"}`);
     const failure = results.find((r) => r.status === "rejected")?.reason;
     if (failure instanceof BudgetExceededError) {
       log(`  ${failure.message}; the postings left are judged on the next run`);

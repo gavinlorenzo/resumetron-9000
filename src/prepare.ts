@@ -9,9 +9,12 @@ import { compose, docToText } from "./resume/compose.ts";
 import { checkReadability, keywordCoverage, pdfText } from "./resume/verify.ts";
 import { type Job, type Pool, type ResumeDoc, type Standard, TailorPlan, bullets } from "./schema.ts";
 import { newClaims, tailorPlan, templateCoverLetter, writeCoverLetter } from "./tailor.ts";
-import { safeFileName } from "./util.ts";
+import { safeFileName, shortHash } from "./util.ts";
 
 // Writes the documents for one application into its folder.
+
+/** The settings that change how the documents come out, as one key. */
+export const lookOf = (cfg: Pick<Config, "mode" | "resume" | "coverLetter">) => shortHash(JSON.stringify([cfg.mode, cfg.resume, cfg.coverLetter]));
 
 /** Builds the resume, cover letter, and notes for one job in its own folder. */
 export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], standard?: Standard): Promise<Packet> {
@@ -47,6 +50,7 @@ export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], st
         job: { id: job.id, company: job.company, title: job.title, url: job.url, applyUrl: job.applyUrl },
         asks,
         mode,
+        look: lookOf(cfg),
         standard: standard?.name,
         plan,
         guard: { revertedBullets: issues, removedCoverSentences: [] },

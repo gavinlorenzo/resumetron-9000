@@ -114,7 +114,7 @@ test("rebuilding waiting applications leaves out the ones nothing has changed fo
   const { Ledger } = await import("../src/ledger.ts");
   const ledger = new Ledger(":memory:");
   const root = mkdtempSync(join(tmpdir(), "rt-changed-"));
-  const ws = { pool: join(root, "pool.yaml"), goal: join(root, "goal.yaml"), config: join(root, "config.yaml"), coverTemplate: join(root, "cover.md") };
+  const ws = { pool: join(root, "pool.yaml"), goal: join(root, "goal.yaml"), coverTemplate: join(root, "cover.md") };
   const later = new Date(Date.now() + 60_000);
   writeFileSync(ws.pool, "");
   const who = { pool: examplePool(), bank: { answers: [{ match: "weekends", answer: "No weekends" }] } };
@@ -126,21 +126,19 @@ test("rebuilding waiting applications leaves out the ones nothing has changed fo
     ledger.addJobs([{ id, source: "x", company: id, title: "Clerk", location: "", url: id, applyUrl: id, description: "", remote: true, autoApplicable: true } as any], "q:1");
     ledger.setStatus(id, "needs_human", { packet_dir: dir, force: true });
     writeFieldsFile(dir, { resumeText: "x", key, fields: [boxes[field]] });
-    writeFileSync(join(dir, "packet.json"), "{}");
+    writeFileSync(join(dir, "packet.json"), JSON.stringify({ look: "classic" }));
     utimesSync(join(dir, "packet.json"), later, later);
   }
   const llm = { complete: async () => ({ text: JSON.stringify({ questions: [{ id: "Q1", verdict: "ask", answer: null, basis: null, rulesOut: false }] }), usage: { input: 1, output: 1, cached: 0 } }) } as any;
-  assert.deepEqual((await changedSince(ws, ledger, who, llm)).map((r) => r.id), ["j3"]);
+  assert.deepEqual((await changedSince(ws, "classic", ledger, who, llm)).map((r) => r.id), ["j3"]);
   // j2's last question is answered, and j4 stopped on one before a resume was written for it.
   ledger.setStatus("j2", "matched", { reason: "its questions are answered now", force: true });
   mkdirSync(join(root, "j4"));
   ledger.addJobs([{ id: "j4", source: "x", company: "j4", title: "Clerk", location: "", url: "j4", applyUrl: "j4", description: "", remote: true, autoApplicable: true } as any], "q:1");
   ledger.setStatus("j4", "needs_human", { packet_dir: join(root, "j4"), force: true });
   writeFieldsFile(join(root, "j4"), { resumeText: "", key: applicantKey(who), fields: [boxes.open] });
-  assert.deepEqual((await changedSince(ws, ledger, who, llm)).map((r) => r.id).sort(), ["j2", "j3"]);
-  writeFileSync(ws.config, "resume: { design: modern }");
-  utimesSync(ws.config, new Date(later.getTime() + 60_000), new Date(later.getTime() + 60_000));
-  assert.equal((await changedSince(ws, ledger, who, llm)).length, 3, "a new design changes every written resume");
+  assert.deepEqual((await changedSince(ws, "classic", ledger, who, llm)).map((r) => r.id).sort(), ["j2", "j3"]);
+  assert.equal((await changedSince(ws, "modern", ledger, who, llm)).length, 3, "a new design changes every written resume");
   ledger.close();
   rmSync(root, { recursive: true, force: true });
 });

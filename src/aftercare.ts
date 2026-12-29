@@ -124,7 +124,7 @@ export function markSent(ledger: Ledger, jobId: string, n: number, kind = "follo
 export async function draftThanks(llm: Llm, ledger: Ledger, pool: Pool, row: JobRow, who: string, discussed: string): Promise<string> {
   const g = groundsFor(pool, row);
   const own = `${g.own}\n${who}\n${discussed}`;
-  const draft = await completeJson(
+  const write = (without: string[]) => completeJson(
     llm,
     {
       purpose: "followup",
@@ -132,21 +132,31 @@ export async function draftThanks(llm: Llm, ledger: Ledger, pool: Pool, row: Job
       system:
         "You draft a brief thank-you note after a job interview, under 150 words. Thank them by name, mention one or two specific things the candidate says were discussed, " +
         "connect one of them to something real from the candidate's application, and close warmly. Use only facts in the materials. Sign with the candidate's name.",
-      messages: [{ role: "user", content: `<application>\n${g.own}\n</application>\n<interviewer>${who}</interviewer>\n<what_we_discussed>\n${discussed}\n</what_we_discussed>` }],
+      messages: [{ role: "user", content: `<application>\n${g.own}\n</application>\n<interviewer>${who}</interviewer>\n<what_we_discussed>\n${discussed}\n</what_we_discussed>${without.length ? `\n<not_true>\nAn earlier draft said these, and nobody told you so. Write the note without them.\n${without.join("\n")}\n</not_true>` : ""}` }],
     },
     Draft,
     `{"subject": "", "body": ""}`,
   );
-  const kept = guard(draft.body, own, g.posting);
-  const invented = (await inventedIn(llm, new Map([["note", kept.text]]), `${docToText(pool)}\n${own}\nThey were interviewed by ${who} and are thanking them.`)).get("note") ?? [];
-  for (const { sentence } of invented) {
+  const check = async (body: string) => {
+    const kept = guard(body, own, g.posting);
+    const invented = await inventedIn(llm, new Map([["note", kept.text]]), `${docToText(pool)}\n${own}\nThey were interviewed by ${who} and are thanking them.`).then((m) => m.get("note") ?? [], () => undefined);
+    return { kept, invented };
+  };
+  let draft = await write([]);
+  let { kept, invented } = await check(draft.body);
+  // A note with a hole in it reads badly, so it is written once more without what was made up.
+  if (invented?.length) {
+    draft = await write(invented.map((i) => i.sentence));
+    ({ kept, invented } = await check(draft.body));
+  }
+  for (const { sentence } of invented ?? []) {
     if (!kept.text.includes(sentence)) continue;
     kept.text = kept.text.replace(sentence, "").replace(/ {2,}/g, " ").replace(/^ +/gm, "");
     kept.removed.push(sentence);
   }
   const n = followupsFor(ledger, row.id, "thanks").length + 1;
   const path = join(row.packet_dir!, `thanks-${n}.txt`);
-  writeFileSync(path, `Subject: ${draft.subject}\n\n${kept.text}\n${kept.removed.length ? `\n# Removed for citing unverified facts:\n${kept.removed.map((r) => `# ${r}`).join("\n")}\n` : ""}`);
+  writeFileSync(path, `Subject: ${draft.subject}\n\n${kept.text}\n${invented ? "" : "\n# This draft couldn't be checked for made-up details. Read it closely before you send it.\n"}${kept.removed.length ? `\n# Removed for citing unverified facts:\n${kept.removed.map((r) => `# ${r}`).join("\n")}\n` : ""}`);
   ledger.db.prepare("INSERT OR REPLACE INTO followups (job_id, n, kind, drafted_at, path) VALUES (?, ?, 'thanks', ?, ?)").run(row.id, n, new Date().toISOString(), path);
   return path;
 }

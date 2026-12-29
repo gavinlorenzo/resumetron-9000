@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type Applicant, applicantKey, judge, aboutAsker, aboutThisJob, sentStatement } from "./forms/judge.ts";
 import { AI_CHECK, wontFit, APPLIED_BEFORE, HISTORY_DATE, bareDate, notOffered, malformed, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
@@ -173,12 +173,12 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
   return released;
 }
 
-/** Waiting applications that would come out differently now. One that still has a question open waits for its answer. */
-export async function changedSince(ws: Pick<Workspace, "pool" | "goal" | "config" | "coverTemplate">, ledger: Ledger, applicant: Applicant, llm: Llm): Promise<JobRow[]> {
+/** Waiting applications that would come out differently now. `look` is the settings their documents depend on. One that still has a question open waits for its answer. */
+export async function changedSince(ws: Pick<Workspace, "pool" | "goal" | "coverTemplate">, look: string, ledger: Ledger, applicant: Applicant, llm: Llm): Promise<JobRow[]> {
   const waiting = ledger.byStatus("ready", "needs_human");
   await releaseAnswered(ledger, applicant, llm);
   const released = ledger.byStatus("matched").filter((r) => r.reason === ANSWERED);
-  const edited = Math.max(...[ws.pool, ws.goal, ws.config, ws.coverTemplate].filter((p) => existsSync(p)).map((p) => statSync(p).mtimeMs));
+  const edited = Math.max(...[ws.pool, ws.goal, ws.coverTemplate].filter((p) => existsSync(p)).map((p) => statSync(p).mtimeMs));
   const still = waiting.map((r) => ledger.must(r.id)).filter((r) => r.status === "ready" || r.status === "needs_human");
   return [...released, ...still].filter((row) => {
     if (!row.packet_dir || row.reason === ANSWERED) return true;
@@ -186,7 +186,8 @@ export async function changedSince(ws: Pick<Workspace, "pool" | "goal" | "config
     const file = readFields(row.packet_dir);
     // Its resume is written once its questions are answered.
     if (!existsSync(documents)) return !file?.fields.some(isOpen);
-    return statSync(documents).mtimeMs < edited || file?.key !== applicantKey(applicant, ledger.sentTo(row.company));
+    const written: string = JSON.parse(readFileSync(documents, "utf8")).look ?? look; // older ones don't say
+    return written !== look || statSync(documents).mtimeMs < edited || file?.key !== applicantKey(applicant, ledger.sentTo(row.company));
   });
 }
 

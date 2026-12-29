@@ -14,8 +14,9 @@ interface Readability {
 
 /** Text an ATS would extract from a PDF. */
 export async function pdfText(path: string): Promise<string> {
-  const { extractText } = await import("unpdf");
-  const { text } = await extractText(new Uint8Array(readFileSync(path)), { mergePages: true });
+  const { extractText, getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(path)), { verbosity: 0 }); // its font warnings mean nothing to the reader
+  const { text } = await extractText(pdf, { mergePages: true });
   return text as string;
 }
 
