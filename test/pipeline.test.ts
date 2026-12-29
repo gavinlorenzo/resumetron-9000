@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { BrowserHost } from "../src/browser.ts";
 import { Config } from "../src/config.ts";
-import { Ledger, screenOf } from "../src/ledger.ts";
+import { Ledger, NO_ROOM, screenOf } from "../src/ledger.ts";
 import { meter } from "../src/llm/index.ts";
 import type { Ctx } from "../src/context.ts";
 import { run } from "../src/pipeline.ts";
@@ -615,6 +615,19 @@ for (const waiting of [0, 1]) test(`with ${waiting} application(s) waiting on Wo
   await run(ctx, { dryRun: true });
   delete process.env[ctx.cfg.workday.passwordEnv];
   assert.deepEqual(skipped.slice(0, 2), [waiting > 0, false]);
+  ledger.close();
+});
+
+test("a promising job dropped from a full backlog comes back when the line is short", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "review" });
+  const jobs = [job(41, "Policy Analyst", { description: "" }), job(42, "Policy Analyst, Housing", { description: "" }), job(43, "Welder", { description: "" })];
+  ledger.addJobs(jobs, "q:1");
+  for (const j of jobs) ledger.setStatus(j.id, "rejected", { reason: NO_ROOM });
+  ctx.sources = { ...ctx.sources!, sweep: async () => [], opening: async (url: string) => (url.endsWith("/42") ? null : job(41, "Policy Analyst")) } as any;
+  await run(ctx);
+  assert.ok(ledger.get("job41")!.screened_at, "judged at last");
+  assert.match(ledger.get("job42")!.reason!, /can't be read/);
+  assert.equal(ledger.get("job43")!.reason, NO_ROOM, "nothing like what they want");
   ledger.close();
 });
 

@@ -124,6 +124,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     const again = await judgeAgain(camp, minFit).catch((e) => void log(`  jobs ruled out by your old limits not looked at again yet: ${errorMessage(e)}`));
     if (again) log(`Your limits changed, so ${again} job(s) they had ruled out are judged again.`);
     await search(ctx, r);
+    await lookAgain(ctx, r);
     await filterNew(ctx, r);
     await apply(ctx, r, await choose(ctx, r));
     await readAhead(ctx, r);
@@ -229,6 +230,30 @@ async function search({ ledger, log, llm, goal, pool }: Ctx, { camp, mode, tally
   log(`  ${got.requests} request(s), ${got.seen} postings, ${got.fresh} new.`);
 }
 
+/** Postings read again in one run. */
+const SECOND_LOOKS = 20;
+
+/** When the line is short, brings back the most promising jobs that were once dropped unread for want of room. */
+async function lookAgain({ cfg, goal, ledger, log }: Ctx, { camp, home, rank, enough, sendable }: Run): Promise<void> {
+  if (!camp.sources.opening || sendable().length >= enough || ledger.unscreened() >= cfg.matching.maxScreenPerRun) return;
+  const best = ledger.droppedUnread()
+    .map((row) => ({ row, job: ledger.job(row) }))
+    .filter(({ job }) => canSend(job, cfg) && !wantsPerson(job.applyUrl) && !isWorkdayUrl(job.applyUrl) && !hardFilter(job, goal, cfg, home))
+    .map((x) => ({ ...x, promise: rank(x.job.title, relevance({ title: x.job.title, description: "" }, goalTargets(goal), [])) }))
+    .filter((x) => x.promise > 0)
+    .sort((a, b) => b.promise - a.promise)
+    .slice(0, SECOND_LOOKS);
+  let back = 0;
+  for (const { row, job } of best) {
+    const posting = await camp.sources.opening(job.applyUrl, job.company, job.title).catch(() => null);
+    if (posting?.description) {
+      ledger.judgeAgain(row, posting.description);
+      back++;
+    } else ledger.setStatus(row.id, "rejected", { reason: "its posting can't be read any more" });
+  }
+  if (back) log(`Brought back ${back} job(s) that an earlier, fuller backlog had no room for.`);
+}
+
 /** Free filters on everything not yet judged. Broad campaigns rank instead of rejecting on keywords. */
 async function filterNew(ctx: Ctx, { home, rank, bump }: Run): Promise<void> {
   const { cfg, goal, ledger } = ctx;
@@ -255,8 +280,8 @@ async function filterNew(ctx: Ctx, { home, rank, bump }: Run): Promise<void> {
     const unwanted = (job: Job) => (isBlocked(job, goal) ? "blocked company" : exclusions.filter((e) => matchesExclusion(e, job)).map((e) => `excluded (${e.kind}: ${e.pattern})`)[0]);
     for (const row of [...ledger.byStatus("ready"), ...ledger.byStatus("needs_human")]) {
       const job = ledger.job(row);
-      // Nobody asks Workday whether a job is still open, so its age decides.
-      const why = unwanted(job) ?? (isWorkdayUrl(job.applyUrl) ? tooOld({ ...job, postedAt: job.postedAt ?? row.discovered_at }, cfg) : null);
+      // Nobody asks Workday whether a job is still open, so its age decides, unless the person asked for it (fit 100).
+      const why = unwanted(job) ?? (isWorkdayUrl(job.applyUrl) && row.fit !== 100 ? tooOld({ ...job, postedAt: job.postedAt ?? row.discovered_at }, cfg) : null);
       if (!why) continue;
       ledger.setStatus(row.id, "rejected", { reason: why });
       bump("rejected");

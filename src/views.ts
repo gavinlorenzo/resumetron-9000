@@ -21,13 +21,14 @@ const droppedByAnswers = (ledger: Ledger) => ledger.byStatus("skipped").filter((
 
 /** The queue for an assistant to read: every question in full. */
 export function queueData(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]) {
-  const { person } = matchesWaiting(ledger, cfg, breadth);
+  const { person, held } = matchesWaiting(ledger, cfg, breadth);
   const brief = (r: JobRow) => ({ id: r.id.slice(0, 8), company: r.company, title: r.title, fit: r.fit, reason: r.reason, url: r.url });
   return {
     lastRunFailed: ledger.meta("lastFailure") || undefined,
     questions: openQuestions(ledger),
     ready: ledger.byStatus("ready").map(brief),
     waitingForHumanCheck: person.map(brief),
+    heldByEmployerLimit: held,
     stopped: ledger.byStatus("needs_human").filter((r) => r.stop !== "human_check").map(brief),
     notAccepted: notAccepted(ledger).map(brief),
     droppedByAnswers: droppedByAnswers(ledger).map(brief),
@@ -66,10 +67,9 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
   section("Ready for your approval (resumetron apply <id>)", ready.filter((r) => !started.includes(r)).map(line));
   section("First step filled in, with more to come (resumetron apply <id> fills in the rest and shows it to you)", started.map(line));
   section("Waiting for a person to pass the site's check (resumetron finish opens each one, filled in)", person.map(line));
-  const listed = new Set([...asked, ...person.map((r) => r.id)]);
   section(
     "Stopped on something else (resumetron apply <id> --handoff opens it, filled in)",
-    ledger.byStatus("needs_human").filter((r) => !listed.has(r.id)).map((r) => `${line(r)}\n            ${(r.reason ?? "").slice(0, 160)}`),
+    ledger.byStatus("needs_human").filter((r) => r.stop !== "human_check" && !asked.has(r.id)).map((r) => `${line(r)}\n            ${(r.reason ?? "").slice(0, 160)}`),
   );
   section(
     "The site didn't take these (resumetron apply <id> --handoff opens one, filled in, for you to send)",

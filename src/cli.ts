@@ -719,7 +719,7 @@ program
         const row = ctx.ledger.must(id);
         log(`\n> ${row.company} | ${row.title}`);
         if (!o.handoff && resting(ctx.ledger, ctx.ledger.job(row).applyUrl)) {
-          log("  Workday is left alone for now. To send it yourself: resumetron finish");
+          log(`  Workday is left alone for now. To send it yourself: resumetron apply ${row.id.slice(0, 8)} --handoff`);
           continue;
         }
         await applyTo(ctx, id, o).catch((e: unknown) => log(errorMessage(e))); // one that fails doesn't hold up the rest
@@ -734,6 +734,7 @@ program
     withCtx(async (ctx) => {
       const waiting = matchesWaiting(ctx.ledger, ctx.cfg, ctx.goal.breadth).person;
       if (!waiting.length) return log("Nothing is waiting on a human check.");
+      acquireRunLock(ctx.ws.root)(); // no window opens while a run is in progress
       log(`${waiting.length} application(s) need a person for a moment. Each opens filled in: pass the site's check, look it over and press Submit. Close a window to skip that one; press Ctrl+C here to stop.`);
       const prepare = async (row: JobRow): Promise<{ closed: string } | { job: Job; packet: Packet }> => {
         const job = ctx.ledger.job(row);
@@ -830,15 +831,16 @@ program
     alone(() => withCtx(async (ctx) => {
       const rows = ids.length
         ? ids.map((id) => ctx.ledger.must(id))
-        : ctx.ledger.byStatus("ready", "needs_human").filter((r) => !resting(ctx.ledger, ctx.ledger.job(r).applyUrl));
+        : ctx.ledger.byStatus("ready", "needs_human");
       if (!rows.length) return log("Nothing waiting to rebuild.");
       for (const row of rows) {
         if (!["matched", "ready", "needs_human", "failed", "skipped"].includes(row.status)) {
           log(`${row.id.slice(0, 8)} is ${row.status}; only unsent applications are rebuilt`);
           continue;
         }
-        log(`\n> ${row.company} | ${row.title}`);
         const job = ctx.ledger.job(row);
+        if (!ids.length && resting(ctx.ledger, job.applyUrl)) continue; // Workday may start refusing partway through
+        log(`\n> ${row.company} | ${row.title}`);
         try {
           const packet = await preparePacket(ctx, job, ctx.cfg.mode);
           const result = await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode });
@@ -902,6 +904,7 @@ program
       const { ledger, cfg } = ctx;
       if (o.send) {
         const row = ledger.must(o.send);
+        if (ledger.disowned(row.company)) throw new Error(`${row.company} said a posting in its name is fake, so nothing is sent there`);
         const threads = threadsOf(ledger, row);
         const last = followupsFor(ledger, row.id).filter((f) => !f.sent_at).pop();
         if (!threads.length || !last) throw new Error("only applications with an email thread and an unsent draft can be followed up from here; send others yourself");
@@ -909,7 +912,7 @@ program
         await sendFollowup(ctx.mailbox, ledger, row, last.path, threads);
         return log(`Sent follow-up ${last.n} to ${threads.map((t) => t.to).join(", ")}.`);
       }
-      const due = dueFollowups(ledger, cfg.followup);
+      const due = dueFollowups(ledger, cfg.followup).filter((d) => !ledger.disowned(d.row.company));
       if (!due.length) return log(`Nothing due. Follow-ups come ${cfg.followup.afterDays} days after applying, then every ${cfg.followup.everyDays}, at most ${cfg.followup.max}.`);
       for (const d of due) {
         const path = await draftFollowup(ctx.llm, ledger, ctx.pool, d.row, d.n, d.days);

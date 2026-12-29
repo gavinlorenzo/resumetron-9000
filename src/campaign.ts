@@ -557,16 +557,16 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
   return `miss:${hiringSystem(urls[0])}`;
 }
 
-/**
- * Jobs LinkedIn emailed about, added from the employer's own board when the job index has it. LinkedIn itself
- * is never opened. The email is read once, so jobs whose site has to be left alone for now are kept for later runs.
- */
 /** Keeps alerts for the next run, when this isn't one or their sites have to be left alone for now. */
 export function keepAlerts(ledger: Ledger, alerts: Alert[]): void {
   if (alerts.length) ledger.setMeta("waitingAlerts", JSON.stringify([...waitingAlerts(ledger), ...alerts].slice(-100)));
 }
 const waitingAlerts = (ledger: Ledger): Alert[] => JSON.parse(ledger.meta("waitingAlerts") || "[]");
 
+/**
+ * Jobs LinkedIn emailed about, added from the employer's own board when the job index has it. LinkedIn itself
+ * is never opened. The email is read once, so jobs whose site has to be left alone for now are kept for later runs.
+ */
 export async function addAlerts(ctx: CampaignCtx, alerts: Alert[]): Promise<number> {
   const { ledger, sources } = ctx;
   let added = 0;

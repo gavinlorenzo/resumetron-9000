@@ -415,13 +415,20 @@ async function processWorkday(ctx: Ctx, page: Page, job: Job, packet: Packet, ho
   const tenant = workdayTenant(job.applyUrl);
   const account = access.signIn && password && email ? { email, password: lengthened(password, Number(ctx.ledger.meta(`workdayMinimum:${tenant}`) ?? 0)) } : undefined;
   const handoff = ` (\`resumetron apply ${job.id.slice(0, 8)} --handoff\` to do it in a browser)`;
-  const entry = await enterWorkday(page, {
+  const enter = () => enterWorkday(page, {
     account,
     allowCreate: access.create || w.createAccounts,
     awaitLink: ctx.mailbox ? workdayLinkReader(ctx.mailbox, w.verifyWaitSeconds) : undefined,
     onMinimum: (min) => ctx.ledger.setMeta(`workdayMinimum:${tenant}`, String(min)),
     onCreated: (tenant) => ctx.ledger.note("workday", `created a Workday account on ${tenant} for ${account?.email}`),
   });
+  let entry = await enter();
+  // The check can also come up after Apply is pressed. With a person at the window, go on once they've passed it.
+  for (let i = 0; i < 3 && how === "walk" && entry.reached === "human_check"; i++) {
+    ctx.log("  Workday asks for a human check. Pass it in the window, and the form is filled in after it.");
+    if (!(await personPassed(page))) break;
+    entry = await enter();
+  }
   const say = (s: string) => (password ? redact(s, password) : s);
   if (entry.reached === "closed") return { status: "failed", detail: `closed: ${entry.detail}` };
   if (entry.reached === "human_check") return workdayClosed("busy")!;

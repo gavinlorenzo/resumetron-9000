@@ -553,11 +553,17 @@ export class Ledger {
     return this.db.prepare("SELECT * FROM jobs WHERE id = ? OR apply_url = ? OR canon = ? LIMIT 1").get(j.id, j.applyUrl, canonicalUrl(j.url)) as JobRow | undefined;
   }
 
-  /** Puts a turned-down job back in line because the person wants it. */
+  /** Jobs dropped unread when too many were waiting. */
+  droppedUnread(): JobRow[] {
+    return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND reason = ?").all(NO_ROOM) as unknown as JobRow[];
+  }
+
+  /** Puts a turned-down job back among the new ones, to be filtered and judged from scratch. */
   judgeAgain(row: JobRow, description: string): void {
     this.db.prepare("UPDATE jobs SET status = 'discovered', screened_at = NULL, fit = NULL, reason = NULL, stop = NULL, job_json = json_set(job_json, '$.description', ?) WHERE id = ? AND status = 'rejected'").run(description, row.id);
   }
 
+  /** Puts a turned-down job back in line because the person wants it. */
   restore(row: JobRow, description: string): void {
     this.db.prepare("UPDATE jobs SET job_json = json_set(job_json, '$.description', ?) WHERE id = ?").run(description, row.id);
     this.setStatus(row.id, "matched", { fit: 100, reason: ASKED_FOR, screened: true, force: true });
