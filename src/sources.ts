@@ -142,7 +142,7 @@ async function employerName(url: string, title: string, code: string): Promise<s
 async function readOpening(url: string, code: string, title: string, location = ""): Promise<Job | null> {
   const u = new URL(url);
   const board = boardFromUrl(url);
-  const id = u.searchParams.get("gh_jid") ?? u.pathname.match(/\/jobs\/(\d+)/)?.[1];
+  const id = u.searchParams.get("gh_jid") ?? (u.pathname.startsWith("/embed/job_app") ? u.searchParams.get("token") : null) ?? u.pathname.match(/\/jobs\/(\d+)/)?.[1];
   if (id && (!board || board.ats === "greenhouse")) {
     const token = board?.token ?? code;
     return greenhouseJob(token, await fetchJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs/${id}`));

@@ -26,7 +26,7 @@ import { docToText } from "./resume/compose.ts";
 import { type Goal, type Job, type Pool, type Standard, bullets } from "./schema.ts";
 import { type SourceSet, liveSources } from "./sources.ts";
 import { allocate, maybeReview, slots, trackStats } from "./strategy.ts";
-import { errorMessage, sleep } from "./util.ts";
+import { errorMessage, HttpError, sleep } from "./util.ts";
 
 interface RunOptions {
   dryRun?: boolean;
@@ -245,7 +245,13 @@ async function lookAgain({ cfg, goal, ledger, log }: Ctx, { camp, home, rank, en
     .slice(0, SECOND_LOOKS);
   let back = 0;
   for (const { row, job } of best) {
-    const posting = await camp.sources.opening(job.applyUrl, job.company, job.title).catch(() => null);
+    let posting: Job | null;
+    try {
+      posting = await camp.sources.opening(job.applyUrl, job.company, job.title);
+    } catch (e) {
+      if (!(e instanceof HttpError) || ![404, 410].includes(e.status)) continue; // the next run asks again
+      posting = null;
+    }
     if (posting?.description) {
       ledger.judgeAgain(row, posting.description);
       back++;

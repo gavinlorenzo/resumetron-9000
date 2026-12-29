@@ -865,3 +865,19 @@ test("names keep their letters in file names and company keys", async () => {
   assert.equal(companyKey("Café Acme, Inc."), companyKey("Cafe Acme"));
   assert.notEqual(companyKey("株式会社アクメ"), companyKey("ООО Ромашка"));
 });
+
+test("a posting is read through the link to its embedded Greenhouse form", async () => {
+  const { readPosting } = await import("../src/sources.ts");
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    asked.push(String(url));
+    return Response.json({ id: 7, title: "Policy Aide", content: "Help the city council.", absolute_url: "https://x.example/7", location: { name: "Remote" }, company_name: "Acme" });
+  }) as typeof fetch;
+  try {
+    assert.match((await readPosting("https://job-boards.greenhouse.io/embed/job_app?for=acme&token=7")).description, /city council/);
+    assert.equal(asked[0], "https://boards-api.greenhouse.io/v1/boards/acme/jobs/7");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
