@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { BASELINE, FLOOR, benchmarkBrief, exposure } from "./benchmarks.ts";
 import type { Config } from "./config.ts";
-import type { Ledger, TrackRow } from "./ledger.ts";
+import { type JobRow, type Ledger, type TrackRow, screenOf } from "./ledger.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import { type Goal, type Pool, TrackSeed } from "./schema.ts";
@@ -156,7 +156,7 @@ The job market is slow and noisy. Interview rates around 3-5% per application ar
 
 What you can always do is refine: sharpen a hypothesis using what screening and replies reveal (which titles and employers pass screening, what rejections cite, where interviews came from), and add search queries (1-4 words, as typed into a job board) and employers to look at. You can also propose new tracks to explore alongside the current ones.
 
-Write the memo for the job seeker: plain language, under 250 words, what the evidence says this week, what you're changing and why, and what you're watching for next. Honest about uncertainty, never alarmist about normal silence.`;
+Write the memo for the job seeker: plain language, under 250 words, what the evidence says this week, what you're changing and why, and what you're watching for next. When the same skill or certificate is missing from many jobs that nearly suited them, name the one most worth learning, how many of the jobs asked for it, and a free or cheap way to start. Honest about uncertainty, never alarmist about normal silence.`;
 
 const REVIEW_SHAPE = `{"memo": "<markdown>", "actions": [{"trackId": 1, "action": "keep|refine|retire|cement", "hypothesis": "<revised, for refine>", "queries": [], "employers": [], "reason": ""}],
  "newTracks": [{"name": "", "hypothesis": "", "roles": [], "queries": [], "employers": []}]}`;
@@ -235,6 +235,7 @@ async function weeklyReview(ctx: StrategyCtx): Promise<string> {
       screeningRejectedBecause: ledger.db.prepare("SELECT reason FROM jobs WHERE track_id = ? AND status = 'rejected' AND reason LIKE 'screened:%' ORDER BY updated_at DESC LIMIT 6").all(s.track.id).map((x: any) => String(x.reason).slice(10, 160)),
     }));
   const lastMemo = latestMemo(ctx.root);
+  const nearly = (ledger.db.prepare("SELECT screen FROM jobs WHERE screened_at IS NOT NULL AND fit BETWEEN 35 AND 69 ORDER BY screened_at DESC LIMIT 60").all() as unknown as Pick<JobRow, "screen">[]).map((row) => screenOf(row).gaps ?? []);
   const r = await completeJson(
     ctx.llm,
     {
@@ -242,7 +243,7 @@ async function weeklyReview(ctx: StrategyCtx): Promise<string> {
       maxTokens: 10_000,
       system: STRATEGIST,
       stable: `BENCHMARKS:\n${benchmarkBrief(cfg.mode)}\n\nGOAL (breadth: ${ctx.goal.breadth}):\n${ctx.goal.summary}\n\nBACKGROUND:\n${docToText(ctx.pool).slice(0, 6000)}`,
-      messages: [{ role: "user", content: `${lastMemo ? `LAST WEEK'S MEMO:\n${lastMemo.slice(0, 3000)}\n\n` : ""}TRACKS THIS WEEK:\n${JSON.stringify(state)}` }],
+      messages: [{ role: "user", content: `${lastMemo ? `LAST WEEK'S MEMO:\n${lastMemo.slice(0, 3000)}\n\n` : ""}TRACKS THIS WEEK:\n${JSON.stringify(state)}\n\nWHAT THEY LACKED FOR THE LAST ${nearly.length} JOBS THAT NEARLY SUITED THEM, ONE LIST PER JOB:\n${JSON.stringify(nearly)}` }],
     },
     Review,
     REVIEW_SHAPE,
