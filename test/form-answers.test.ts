@@ -58,7 +58,7 @@ test("an answer never picks the option that says the opposite", async () => {
 
 test("questions about using AI for the application are the person's, and questions about AI skills are not", async () => {
   const { asksAboutAiUse } = await import("../src/forms/resolve.ts");
-  for (const q of ["Did you use AI to write any part of this application?", "Are you a real person?", "Was your cover letter generated with ChatGPT?"]) assert.equal(asksAboutAiUse(q), true, q);
+  for (const q of ["Did you use AI to write any part of this application?", "Are you a real person?", "Was your cover letter generated with ChatGPT?", "Did you use an AI notetaker or ChatGPT to prepare your application?"]) assert.equal(asksAboutAiUse(q), true, q);
   for (const q of ["Do you have experience using AI tools?", "Describe a project where you used language models", "Email", "Cover letter", "Interview Recording Consent: we use an AI Notetaker to record and transcribe our interviews, so your responses are captured accurately"]) assert.equal(asksAboutAiUse(q), false, q);
 });
 

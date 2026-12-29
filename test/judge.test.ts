@@ -83,3 +83,12 @@ test("the tool speaks for itself only about how the job was found", async () => 
   assert.equal(await ask("Do you own a reliable vehicle?", YN, "Yes", willing), "needs_human");
   assert.equal(await ask("Are you willing to learn new software?", YN, "Yes", willing), "fill");
 });
+
+test("applying for a job never says what someone believes", async () => {
+  const inputs = formInputs(pool, []);
+  const basis = `S${statements(inputs.applicant).findIndex((s) => s.startsWith("They are applying because")) + 1}`;
+  const ask = async (label: string) => (await resolveFields([field(label, YN)], { ...inputs, llm: says({ verdict: "answer", answer: "Yes", basis }) }))[0].status;
+  for (const q of ["Are you committed to our mission of protecting abortion access?", "Do you support the Christian mission of Grace Harbor?", "Do you share our values?"]) assert.equal(await ask(q), "needs_human", q);
+  assert.equal(await ask("Can you give your full attention during scheduled work hours?"), "fill");
+  assert.equal(await ask("Are you comfortable with the posted hours?"), "needs_human");
+});

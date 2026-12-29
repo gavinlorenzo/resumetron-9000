@@ -70,7 +70,7 @@ const APPLICATION = String.raw`\b(application|cover letter|resume|cv|answers?|re
 const AI_USE = new RegExp(`${AI}.*${APPLICATION}|${APPLICATION}.*${AI}`, "i");
 /** "Did you use AI to write any part of this application?", and not "Do you have experience with AI tools?" or "May an AI notetaker record the interview?" */
 export const asksAboutAiUse = (label: string) =>
-  !/\b(note ?-?tak\w+|(be|being) recorded|record(ing)? (of )?(the|your|our) (interviews?|calls?|conversations?)|recording consent)\b/i.test(label) && (
+  !/\b(record(ing|ed)?|transcri\w+)\b.{0,40}\b(interviews?|calls?|conversations?)\b|\b(interviews?|calls?|conversations?)\b.{0,40}\b(record(ing|ed)?|transcri\w+)\b/i.test(label) && (
   /\bare you an? (real|actual) (person|human)\b/i.test(label) || (AI_USE.test(label) && /\b(us(e|ed|ing)|writ(e|ten|ing)|wrote|generat\w*|creat\w*|complet\w*|prepar\w*|assist\w*|help\w*|without)\b/i.test(label)));
 
 /** A question as the model reads it. "Your latest job: Position" names the job, so every box about it describes the same one. */

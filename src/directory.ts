@@ -182,9 +182,11 @@ export class Directory {
     if (old && (old.aim ?? aim) !== aim) Object.assign(old, { read: [], wanted: [] });
     if (old) old.aim = aim;
     const known = old;
-    // The very first run has plenty in the index, and someone waiting to see it work.
+    // More boards are read only once the titles already here can all be read in this run. The first run never needs them.
     const readMore = async () => {
-      if (known) await registry?.read(key, (jobs) => this.suiting(jobs)).catch((e) => log(`  employers' boards outside the job index not read: ${errorMessage(e)}`));
+      const read = new Set(this.cache!.read);
+      const unread = this.everything(this.cache!).filter((o) => !read.has(shortHash(o[3]))).length;
+      if (known && unread <= this.left) await registry?.read(key, (jobs) => this.suiting(jobs)).catch((e) => log(`  employers' boards outside the job index not read: ${errorMessage(e)}`));
     };
     if (old && old.key === key && Date.now() - Date.parse(old.at) < 20 * 3_600_000) {
       this.cache = old;

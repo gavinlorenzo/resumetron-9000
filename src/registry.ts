@@ -6,7 +6,7 @@ import { HttpError, fetchJson, politeFetch } from "./util.ts";
 
 // The daily job index doesn't know every employer. This list of employers' job boards is kept by the career-ops
 // contributors (CC BY 4.0, https://github.com/career-ops-hq/career-ops). The boards the index leaves out are read
-// here, some on every run, so all of them come round every few days.
+// here, some on every run, so all of them come round in the days after.
 
 const LIST = "https://raw.githubusercontent.com/career-ops-hq/career-ops/HEAD/employers/boards";
 const FILES = [..."0123456789abcdefghijklmnopqrstuvwxyz"];
@@ -132,10 +132,11 @@ export class Registry {
   async read(key: string, suits: (jobs: Listed[]) => Listed[]): Promise<void> {
     const saved = this.load();
     if (!saved) return;
-    if (saved.key !== key) for (const b of saved.boards) delete b.read;
+    if (saved.key !== key) for (const b of saved.boards) delete b.read, delete b.openings;
     saved.key = key;
-    const until = Date.now() + this.opts.minutes * 60_000;
     const stale = new Date(Date.now() - REREAD_DAYS * 86_400_000).toISOString();
+    if (saved.boards.some((b) => !b.covered && (b.read ?? "") < stale)) this.opts.log(`  reading more employers' boards, for up to ${this.opts.minutes} minutes...`);
+    const until = Date.now() + this.opts.minutes * 60_000;
     let read = 0;
     let found = 0;
     await Promise.all(SYSTEMS.map(async (ats) => {
@@ -149,6 +150,8 @@ export class Registry {
             read++;
           } catch (e) {
             if (e instanceof HttpError && e.status === 429) return; // this system has had enough for now
+            // A lost connection says nothing about the board, so it is tried again on the next run.
+            if (!(e instanceof HttpError || e instanceof SyntaxError)) continue;
             if (e instanceof HttpError && e.status === 404) b.openings = [];
           }
           b.read = new Date().toISOString();
