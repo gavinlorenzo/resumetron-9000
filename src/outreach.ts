@@ -7,6 +7,7 @@ import { draftFollowup, dueFollowups, emailTarget, followupsFor, markSent } from
 import type { Config } from "./config.ts";
 import { ownSite } from "./domains.ts";
 import { neverLeft, sendToEmployer } from "./email.ts";
+import { type Checking, employerDoubt } from "./employer.ts";
 import type { Reply } from "./inbox.ts";
 import type { Mailbox } from "./mailbox.ts";
 import { checkProse, unfinished } from "./guard.ts";
@@ -41,7 +42,7 @@ export interface Research {
   warning?: string;
 }
 
-interface OutreachCtx {
+interface OutreachCtx extends Checking {
   cfg: Config;
   pool: Pool;
   ledger: Ledger;
@@ -201,6 +202,15 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
       continue;
     }
     try {
+      if (byEmail) {
+        const { report, later } = await employerDoubt(ctx, job);
+        if (later) continue;
+        if (report) {
+          ledger.outreachDone(row.id);
+          log(`  ${row.company} | ${row.title}: nothing sent, so check this employer yourself: ${report}`);
+          continue;
+        }
+      }
       const dir = row.packet_dir ?? packetDir(ctx.applications, job);
       const research = readResearch(dir) ?? sameEmployer(ledger, row) ?? (await ctx.researcher(job));
       mkdirSync(dir, { recursive: true });

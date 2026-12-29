@@ -451,14 +451,16 @@ test("a promising match with no usable form is applied for by email when the emp
   const sent: OutboundMessage[] = [];
   ctx.cfg.email = { provider: "custom", address: "jordan@example.com", passwordEnv: "X", send: true, enterCodes: false, maxPerSync: 50 };
   ctx.mailbox = { fetchHeaders: async () => [], fetchText: async () => new Map(), send: async (m) => (sent.push(m), `<m${sent.length}@example.com>`), verify: async () => {} };
-  ctx.researcher = async (j) => ({ contacts: j.id === "job6" ? [{ name: "Careers team", title: "", email: "careers@listing.example.org" }] : [], channels: [] });
-  ctx.sources!.sweep = async () => [6, 7].map((n) => job(n, "Policy Analyst", { company: `Listing Org ${n}`, autoApplicable: false, applyUrl: `https://aggregator.example/${n}` }));
+  ctx.researcher = async (j) => ({ contacts: j.id !== "job7" ? [{ name: "Careers team", title: "", email: "careers@listing.example.org" }] : [], channels: [] });
+  ctx.checker = async () => ({ kind: "fake", report: "A page describes fake jobs under this name." });
+  ctx.sources!.sweep = async () => [6, 7, 8].map((n) => job(n, "Policy Analyst", { company: `Listing Org ${n}`, autoApplicable: false, remote: n === 8, applyUrl: `https://aggregator.example/${n}` }));
   const tally = await run(ctx);
   assert.equal(tally.submitted, 1);
   assert.equal(ledger.get("job6")!.status, "submitted");
   assert.equal(ledger.get("job6")!.reason, "emailed to Careers team at careers@listing.example.org");
   assert.equal(ledger.get("job7")!.status, "matched", "still there for you to apply to");
   assert.deepEqual(sent.map((m) => m.subject.split(":")[0]).sort(), ["1 job worth applying to", "Policy Analyst application - Jordan Rivera"]);
+  assert.equal(ledger.get("job8")!.status, "matched", "a doubtful employer gets no email, and isn't recommended either");
   const daily = sent.find((m) => /worth applying/.test(m.subject))!;
   assert.match(daily.text, /^1\. Policy Analyst at Listing Org 7\n/);
   assert.match(daily.text, /Apply here: https?:\/\//);

@@ -2,6 +2,7 @@ import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { type JobRow, type Ledger, companyKey, screenOf } from "./ledger.ts";
+import { type Checking, employerDoubt } from "./employer.ts";
 import { fitFrom } from "./match.ts";
 import type { Mailbox } from "./mailbox.ts";
 import { knownAt } from "./network.ts";
@@ -19,7 +20,7 @@ const HOURS_BETWEEN = 20;
 /** The judge wasn't sure the job is real, so it isn't among the most promising. */
 export const DOUBTFUL = /\b(verify|legitimate|legitimacy|is real|reads like|scam|commission|different (company|employer))\b/i;
 
-interface DigestCtx {
+interface DigestCtx extends Checking {
   cfg: Config;
   ledger: Ledger;
   mailbox?: Mailbox;
@@ -48,6 +49,8 @@ export async function sendDigest(ctx: DigestCtx, waiting: JobRow[]): Promise<voi
     if (fitOf(row, cfg) < cfg.outreach.minFit || screenOf(row).emailed || employers.has(companyKey(row.company)) || DOUBTFUL.test(row.reason ?? "") || unproven(ledger, row)) continue;
     const job = ledger.job(row);
     if (await ctx.rejectIfClosed(job)) continue;
+    const { held, later } = await employerDoubt(ctx, job).catch((): Awaited<ReturnType<typeof employerDoubt>> => ({ later: true })); // out of tokens for this run
+    if (held || later) continue;
     const packet = (row.packet_dir ? packetIn(row.packet_dir, ctx.name) : undefined) ?? (await ctx.prepare(job).catch((e) => void log(`  no resume for ${row.company} in the daily email: ${errorMessage(e)}`)));
     if (packet && !row.packet_dir) ledger.setStatus(row.id, row.status, { stop: row.stop ?? undefined, packet_dir: packet.dir });
     best.push({ row: ledger.must(row.id), packet });
