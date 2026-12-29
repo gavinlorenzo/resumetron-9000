@@ -826,9 +826,10 @@ test("loosening a limit has the jobs it ruled out judged again", async () => {
   ledger.setStatus("job1", "rejected", { fit: 60, reason: "screened: it breaks your limit (part-time only)", screened: true, force: true });
   ledger.setStatus("job2", "rejected", { fit: 60, reason: "screened: needs a nursing license", screened: true, force: true });
   let calls = 0;
+  let reread = 0;
   const llm = { name: "one", complete: async () => (calls++, { text: '{"again": [1, 1, 9]}', usage: { input: 0, output: 0 } }) } as never;
   const first = ledger.turnedDown(0)[0].id;
-  const again = () => judgeAgain({ ledger, goal: ctx.goal, cfg: ctx.cfg, llm, sources: {} as never }, 50);
+  const again = () => judgeAgain({ ledger, goal: ctx.goal, cfg: ctx.cfg, llm, sources: { readTitlesAgain: async () => void reread++ } as never }, 50);
   assert.equal(await again(), 0, "a new search has no old limits to compare with");
   ledger.setMeta("limits", limitsOf({ ...ctx.goal, dealbreakers: ["full-time"] }));
   assert.equal(await again(), 1);
@@ -836,5 +837,6 @@ test("loosening a limit has the jobs it ruled out judged again", async () => {
   assert.equal(ledger.must(first).screened_at, null);
   assert.equal(await again(), 0);
   assert.equal(calls, 1, "it is asked once for each change");
+  assert.equal(reread, 1, "titles passed over under the old limit are read again");
   ledger.close();
 });

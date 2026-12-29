@@ -140,6 +140,13 @@ export class Directory {
     return (await this.load()).openings.find((o) => normalize(o[0]).replace(/ /g, "") === key && sameJob(o[1], title));
   }
 
+  /** Has every title read again: with looser limits, one that was passed over may suit them now. */
+  async readAgain(): Promise<void> {
+    const cache = await this.load();
+    cache.read = [];
+    this.save(cache);
+  }
+
   async leftOut(): Promise<{ onWorkday: number; elsewhere: number }> {
     const { onWorkday = 0, elsewhere = 0 } = await this.load();
     return { onWorkday, elsewhere };

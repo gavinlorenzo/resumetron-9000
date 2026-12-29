@@ -41,6 +41,8 @@ export interface SourceSet {
   employerPosting?(company: string, title: string, skip?: (url: string) => boolean, refused?: (url: string, e: unknown) => void): Promise<Job | null>;
   /** The next openings from the job index that `pick` chose by title, read in full. */
   openings?(limit: number, pick: TitlePicker, skip?: (url: string) => boolean, refused?: (url: string, e: unknown) => void): Promise<Job[]>;
+  /** Puts every title in the job index to `pick` again, because the limits it went by are looser now. */
+  readTitlesAgain?(): Promise<void>;
   /** Openings the job index left out: on Workday when it isn't set up, and on site elsewhere in their state. */
   leftOut?(): Promise<{ onWorkday: number; elsewhere: number }>;
   /** Finds a company's job board by guessing its token on each ATS that can be probed. */
@@ -687,6 +689,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: s
         return null;
       });
     },
+    readTitlesAgain: directory && (() => directory.readAgain()),
     openings: directory && (async (limit, pick, skip, refused) => {
       const site = (url: string) => new URL(url).hostname.split(".").slice(-2).join(".");
       const jobs: Job[] = [];

@@ -221,10 +221,11 @@ async function search({ ledger, log, llm, goal, pool }: Ctx, { camp, mode, tally
   const queries = ledger.queries("active").length;
   log(`Searching ${boards} company board(s) and ${queries} active search(es)...`);
   const candidate = docToText(pool);
-  const pick: TitlePicker =
-    mode === "efficiency"
-      ? async (openings) => openings.filter(([, title]) => relevance({ title, description: "" }, goalTargets(goal), []) >= 0.6)
-      : (openings) => pickTitles(llm, openings, goal, candidate);
+  const pick: TitlePicker = async (openings) => {
+    const unseen = openings.filter(([, , , url]) => !ledger.has(url));
+    if (mode === "efficiency") return unseen.filter(([, title]) => relevance({ title, description: "" }, goalTargets(goal), []) >= 0.6);
+    return unseen.length ? pickTitles(llm, unseen, goal, candidate) : [];
+  };
   const got = await gather(camp, pick);
   tally.new = got.fresh;
   log(`  ${got.requests} request(s), ${got.seen} postings, ${got.fresh} new.`);

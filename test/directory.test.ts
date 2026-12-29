@@ -61,6 +61,9 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
   await d.finish([["acme", "Policy Analyst", "Remote - US", "https://jobs.lever.co/acme/1", today]]);
   assert.deepEqual(ids(await d.next(10, analysts)), [1], "a board that didn't answer is asked again");
 
+  await d.readAgain();
+  assert.deepEqual(ids(await d.next(10, analysts)), [1, 2, 7], "looser limits put every title up again");
+
   assert.equal((await d.find("Acme, Inc.", "Policy Analyst (Remote)"))?.[3], "https://jobs.lever.co/acme/1");
   assert.equal(downloads, 1, "one download a day");
 });

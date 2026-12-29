@@ -565,6 +565,11 @@ export class Ledger {
     this.db.prepare("UPDATE jobs SET status = 'discovered', screened_at = NULL, fit = NULL, reason = NULL, stop = NULL, job_json = json_set(job_json, '$.description', ?) WHERE id = ? AND status = 'rejected'").run(description, row.id);
   }
 
+  /** Whether the job at this link is on record. */
+  has(url: string): boolean {
+    return this.db.prepare("SELECT 1 FROM jobs WHERE canon = ?1 OR apply_url = ?2 LIMIT 1").get(canonicalUrl(url), url) !== undefined;
+  }
+
   /** Puts a turned-down job back in line because the person wants it. */
   restore(row: JobRow, description: string): void {
     this.db.prepare("UPDATE jobs SET job_json = json_set(job_json, '$.description', ?) WHERE id = ?").run(description, row.id);
