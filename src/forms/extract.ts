@@ -76,6 +76,17 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       el.closest("[data-automation-id^='formField-'],.application-question,.field,.form-group,.form-field,[class*='question'],[class*='Field'],[class*='field'],fieldset,li");
     // Ashby, Lever, Breezy and Paylocity wrap each question in an entry whose title is not tied to the control.
     const entryOf = (el: Element) => el.closest(".ashby-application-form-field-entry,fieldset[class*='ashby-application-form'],.application-question,li.question,.desired-salary,.editable-screener");
+    /** Ashby asks about a school in several boxes of one entry, each under a title of its own. */
+    const SCHOOLS = ".ashby-application-form-input-education-entry";
+    const schoolBox = (el: Element): string => {
+      const entry = el.closest(SCHOOLS);
+      for (let p = el.parentElement; entry && p && p !== entry; p = p.parentElement) {
+        const title = textOf(p.querySelector(".ashby-application-form-question-title"));
+        const part = el.tagName === "SELECT" ? (textOf(el.querySelector("option")).match(/month|year/i)?.[0].toLowerCase() ?? "") : "";
+        if (title) return part ? title.replace(/\s*\*?$/, ` ${part}`) : title;
+      }
+      return "";
+    };
     const entryTitle = (el: Element) => entryOf(el)?.querySelector(".ashby-application-form-question-title,.application-label .text,.application-label,h3,.form-group > p") ?? null;
     /** Text of the nearest wrapper that says something and holds no other question. */
     const nearbyText = (el: Element): string => {
@@ -116,7 +127,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       Boolean(label && [label, ...label.querySelectorAll("*")].some((e) => ["::before", "::after"].some((side) => /[*✱]/.test(getComputedStyle(e, side).content))));
     const seenVideo = new Set<Element>();
     const questionLabel = (el: Element): string => {
-      const titled = textOf(entryTitle(el));
+      const titled = schoolBox(el) || textOf(entryTitle(el));
       if (titled) return titled;
       // Workday wraps each question in formField-*, whose <label> is the question; its controls'
       // own aria-labels add the current value ("Country United States of America Required").
@@ -266,16 +277,18 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)|^\s*\d+[.)](?=\s*[a-z])/gi, " ").replace(/\s+/g, " ").trim();
     const aboutOthers = (t: string) => t.length <= 80 && ((PERSON.test(t) && (/\b(witness|notary|other than|recommended)\b/i.test(t) || !/\b(position|job|role|apply|application|opening)\b/i.test(t))) || HIGH_SCHOOL.test(t));
     const isHeading = (e: Element) => e.matches("h2,h3,h4,h5,h6,[role=heading]");
+    /** Ashby's hint under a question, and the title of a school in its list, say nothing about the next question. */
+    const HINT = ".ashby-application-form-question-description,.ashby-application-form-input-education-entry-header";
     // A block's title may be a heading, a line in bold, or plain text that says whose block it is.
     const titles = [...scope.querySelectorAll("h2,h3,h4,h5,h6,[role=heading],b,strong,div,p,span")].filter((e) => {
       if (isHeading(e)) return true;
-      if (e.childElementCount || e.closest("label,legend,h1,h2,h3,h4,h5,h6,button,a,option,li,nav")) return false;
+      if (e.childElementCount || e.closest(`label,legend,h1,h2,h3,h4,h5,h6,button,a,option,li,nav,${HINT}`)) return false;
       const t = bare(textOf(e));
       return t !== "" && t.length <= 60 && !/[.?]$/.test(t) && (aboutOthers(t) || PAST.test(t) || MINE.test(t));
     });
     const jobTitle = `${document.title} ${textOf(document.querySelector("h1"))}`.toLowerCase();
     // Any line of text standing on its own, to say what a second set of contact boxes is about.
-    const lines = [...scope.querySelectorAll("h2,h3,h4,h5,h6,div,p,span,b,strong,legend,summary")].filter((e) => !e.childElementCount && visible(e) && !e.closest("label,button,a,option,li,nav,[role=listbox],[role=alert],[class*='single-value']") && /\w{3}/.test(textOf(e)) && textOf(e).length <= 120);
+    const lines = [...scope.querySelectorAll("h2,h3,h4,h5,h6,div,p,span,b,strong,legend,summary")].filter((e) => !e.childElementCount && visible(e) && !e.closest(`label,button,a,option,li,nav,[role=listbox],[role=alert],[class*='single-value'],${HINT}`) && /\w{3}/.test(textOf(e)) && textOf(e).length <= 120);
     /** Titles of the fieldset, group or section a box stands in, kept from the first box read there. */
     const groupTitles = new Map<Element, string>();
     const groupTitle = (el: Element, label: string): string => {
@@ -333,8 +346,8 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       if (back) section = near = "";
       if (namesOrg(label)) near = ""; // "Company" after "Supervisor" starts the next job
       const found = { block: back ? undefined : block || near || undefined, from: block || !near ? undefined : aboutOthers(near) ? ("person" as const) : ("org" as const), whole: (aboutOthers(block) && !back) || undefined, above, mine };
-      if (aboutOthers(label) || namesOrg(label)) near = label;
-      else if (/\?$|linkedin|github|portfolio/i.test(label) || label.split(" ").length > 5) near = "";
+      if (!el.closest(SCHOOLS) && (aboutOthers(label) || namesOrg(label))) near = label;
+      else if (el.closest(SCHOOLS) || /\?$|linkedin|github|portfolio/i.test(label) || label.split(" ").length > 5) near = "";
       return found;
     };
 
@@ -459,7 +472,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
               .filter((o) => o.value !== "" && !/^(select|choose|--|please select)/i.test(o.text.trim()))
               .map((o) => o.text.trim())
           : [];
-      const format = type === "date" ? "YYYY-MM-DD" : /^(mm|dd|yyyy)([/.-](mm|dd|yyyy)){1,2}$/i.test(input.placeholder ?? "") ? input.placeholder.toUpperCase() : undefined;
+      const format = type === "date" ? "YYYY-MM-DD" : input.matches(".ashby-application-form-input-date") ? "MM/DD/YYYY" : /^(mm|dd|yyyy)([/.-](mm|dd|yyyy)){1,2}$/i.test(input.placeholder ?? "") ? input.placeholder.toUpperCase() : undefined;
       // A short limit belongs to a zip code or a pay figure, which has rules of its own.
       const max = (kind === "text" || kind === "textarea") && input.maxLength >= 100 ? input.maxLength : undefined;
       const block = /^(start|end|from|to)\b.*(month|year|date)/i.test(clean(raw)) ? sectionOf(el) : undefined;
@@ -635,8 +648,9 @@ function nameBlocks(fields: (FormField & { block?: string; from?: "person" | "or
     }
     set.mine = mine;
     if (mayRepeat && !block && ["text", "email", "tel", "select", "combobox", "textarea"].includes(f.kind)) {
-      // "Phone" right after "Mobile phone" is still about them.
-      if (asked.has(kind) && !(kind === last && /phone|email/.test(kind))) {
+      // "Phone" right after "Mobile phone" is still about them, and so are the parts of the name just given.
+      const same = (kind === last && /phone|email/.test(kind)) || (!set.again && ((last === "name" && kind === "first name") || (last === "first name" && kind === "last name")));
+      if (asked.has(kind) && !same) {
         set.again = true;
         // "Location" and "City" can both be asked of the applicant. A second name can't.
         another ||= !theySign(set.intro) && /name|email|phone|street/.test(kind);

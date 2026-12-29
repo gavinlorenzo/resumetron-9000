@@ -1335,3 +1335,22 @@ test("an answer written for a one-line box is shortened to fit it", async () => 
   assert.deepEqual(await write(sentence.repeat(7).trim()), [2, "needs_human", "it takes at most 255 characters, and your answer has 293"]);
   await page.close();
 });
+
+test("Ashby's hints, school boxes and dates are read for what they are", async () => {
+  const page = await browser.newPage();
+  const title = (text: string) => `<label class="ashby-application-form-question-title">${text}</label>`;
+  const entry = (inner: string) => `<div class="ashby-application-form-field-entry">${inner}</div>`;
+  await page.setContent(`<form>${entry(`${title("Name")}<input name="n">`)}
+    ${entry(`${title("First Name")}<input name="f">`)}${entry(`${title("Last Name")}<input name="l">`)}
+    ${entry(`${title("Preferred Name")}<div class="ashby-application-form-question-description"><p>Please enter the name you prefer to go by, if different from your legal name.</p></div><input name="p">`)}
+    ${entry(`${title("Email")}<input type="email" name="e">`)}
+    ${entry(`${title("When can you start?")}<input class="ashby-application-form-input-date" placeholder="Pick date...">`)}
+    ${entry(`${title("Education History")}<div class="ashby-application-form-input-education-entry"><div class="ashby-application-form-input-education-entry-header"><span>Education</span></div><div>${title("School")}<input></div><div>${title("Degree")}<input></div>
+      <div>${title("Start Date")}<div><select><option value="">Month...</option><option value="1">January</option></select><select><option value="">Year...</option><option value="1">2024</option></select></div></div></div>`)}
+    ${entry(`${title("Location")}<input role="combobox">`)}
+  </form>`);
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.map((f) => f.label), ["Name", "First Name", "Last Name", "Preferred Name", "Email", "When can you start?", "School", "Degree", "School: Start Date month", "School: Start Date year", "Location"]);
+  assert.equal(fields[5].format, "MM/DD/YYYY");
+  await page.close();
+});

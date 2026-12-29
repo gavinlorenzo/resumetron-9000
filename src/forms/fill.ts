@@ -220,8 +220,11 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
           await page.waitForTimeout(700);
           // Only an option that matches the answer is ever chosen; never "whatever is first".
           const shown = (await comboOptions(page, f.rtId).allInnerTexts()).map((t) => t.trim()).filter(Boolean);
-          const pick = matchOption(value, shown);
-          if (!pick || !(await comboOptions(page, f.rtId).pick(pick))) {
+          // A list of schools shows the country and website below each name. Two of one name can't be told apart.
+          const names = shown.map((o) => o.split("\n")[0].trim());
+          const name = matchOption(value, names);
+          const pick = name && names.filter((n) => n === name).length === 1 ? shown[names.indexOf(name)] : undefined;
+          if (!name || !pick || !(await comboOptions(page, f.rtId).pick(pick))) {
             await page.keyboard.press("Escape").catch(() => {});
             // A box that only suggests (a street address) keeps what is typed. One that needs a pick empties itself.
             if (f.options.length || !typing) throw new Error("no matching option");
@@ -230,7 +233,7 @@ export async function fillForm(page: Page, resolutions: Resolution[]): Promise<s
             await page.waitForTimeout(500);
             if (!holds(await loc.inputValue(), value)) throw new Error("no matching option");
             r.value = r.shown = await loc.inputValue();
-          } else if (await shows(loc, pick)) r.value = r.shown = pick;
+          } else if (await shows(loc, name)) r.value = r.shown = name;
           break;
         }
         case "prompt":

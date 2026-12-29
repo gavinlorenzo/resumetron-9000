@@ -68,9 +68,10 @@ export const AI_CHECK =
 const AI = String.raw`\b(ai|a\.i\.|chat ?gpt|llms?|language models?|artificial intelligence)\b`;
 const APPLICATION = String.raw`\b(application|cover letter|resume|cv|answers?|responses?|essays?)\b`;
 const AI_USE = new RegExp(`${AI}.*${APPLICATION}|${APPLICATION}.*${AI}`, "i");
-/** "Did you use AI to write any part of this application?", and not "Do you have experience with AI tools?" */
+/** "Did you use AI to write any part of this application?", and not "Do you have experience with AI tools?" or "May an AI notetaker record the interview?" */
 export const asksAboutAiUse = (label: string) =>
-  /\bare you an? (real|actual) (person|human)\b/i.test(label) || (AI_USE.test(label) && /\b(us(e|ed|ing)|writ(e|ten|ing)|wrote|generat\w*|creat\w*|complet\w*|prepar\w*|assist\w*|help\w*|without)\b/i.test(label));
+  !/\b(note ?-?tak\w+|(be|being) recorded|record(ing)? (of )?(the|your|our) (interviews?|calls?|conversations?)|recording consent)\b/i.test(label) && (
+  /\bare you an? (real|actual) (person|human)\b/i.test(label) || (AI_USE.test(label) && /\b(us(e|ed|ing)|writ(e|ten|ing)|wrote|generat\w*|creat\w*|complet\w*|prepar\w*|assist\w*|help\w*|without)\b/i.test(label)));
 
 /** A question as the model reads it. "Your latest job: Position" names the job, so every box about it describes the same one. */
 const asked = (f: FormField, p: Pool): FormField => {
