@@ -2,7 +2,6 @@ import { type TitleRank, excludedWord, relevance, tooSenior } from "./match.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { wantsPerson } from "./sendable.ts";
 import { companyKey, sameJob } from "./ledger.ts";
 import { fullState, type Home, placeProblem, statesIn } from "./places.ts";
 import { type Listed, type Registry } from "./registry.ts";
@@ -77,7 +76,7 @@ export class Directory {
   private readonly path: string;
   /** A quick look for the words they exclude from titles. */
   private readonly excluded: RegExp | undefined;
-  private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; titles: number; workday: boolean; rank: TitleRank; registry?: Registry; log: (s: string) => void };
+  private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; titles: number; workday: boolean; rank: TitleRank; wantsPerson: (url: string) => boolean; registry?: Registry; log: (s: string) => void };
 
   constructor(opts: Directory["opts"]) {
     this.opts = opts;
@@ -128,10 +127,10 @@ export class Directory {
     return page;
   }
 
-  /** By how promising the title looks, then the ones that can go out without a person, then newest. */
+  /** The ones that can go out without a person, then by how promising the title looks, then newest. */
   private closestFirst(openings: Opening[]): Opening[] {
     const near = new Map(openings.map((o) => [o, this.opts.rank(o[1], relevance({ title: o[1], description: "" }, this.opts.goal.targetRoles, []))]));
-    return [...openings].sort((a, b) => near.get(b)! - near.get(a)! || Number(wantsPerson(a[3])) - Number(wantsPerson(b[3])) || b[4].localeCompare(a[4]));
+    return [...openings].sort((a, b) => Number(this.opts.wantsPerson(a[3])) - Number(this.opts.wantsPerson(b[3])) || near.get(b)! - near.get(a)! || b[4].localeCompare(a[4]));
   }
 
   /** Call when every opening handed out has been read. The ones whose boards didn't answer come up again on the next run. */

@@ -533,6 +533,11 @@ export class Ledger {
     return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND screened_at IS NOT NULL AND fit >= ? AND reason LIKE 'screened:%' AND COALESCE(updated_at, discovered_at) >= ? ORDER BY fit DESC").all(minFit, daysAgo(days)) as unknown as JobRow[];
   }
 
+  /** The forms that took an application or asked for a human check, in the past `days`. */
+  sentOrChecked(days: number): { url: string; sent: 0 | 1 }[] {
+    return this.db.prepare("SELECT apply_url AS url, status = 'submitted' AS sent FROM jobs WHERE (status = 'submitted' OR stop = 'human_check') AND COALESCE(submitted_at, updated_at, discovered_at) >= ?").all(daysAgo(days)) as { url: string; sent: 0 | 1 }[];
+  }
+
   /** Puts back this past week's jobs that only fell short of a bar that has since been lowered. */
   reconsider(minFit: number): number {
     const back = this.turnedDown(minFit).filter((r) => (screenOf(r).under ?? 0) > minFit && this.job(r).description);

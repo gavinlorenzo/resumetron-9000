@@ -15,7 +15,7 @@ const REREAD_DAYS = 4;
 /** Boards read side by side on one hiring system. */
 const AT_ONCE = 2;
 
-export const SYSTEMS = ["greenhouse", "lever", "ashby", "paylocity"] as const;
+export const SYSTEMS = ["greenhouse", "lever", "ashby", "paylocity", "pinpoint"] as const;
 type System = (typeof SYSTEMS)[number];
 
 interface Board {
@@ -66,6 +66,12 @@ const LISTS: Record<System, (board: string) => Promise<Listed[]>> = {
     ((await fetchJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board)}`)).jobs ?? []).filter((j: any) => j.isListed !== false).map((j: any) => ({
       title: j.title, location: j.location ?? "", remote: ashbyRemote(j) || sayRemote(j.location), url: j.jobUrl, posted: day(j.publishedAt),
     })),
+  pinpoint: async (board) =>
+    ((await fetchJson(`https://${encodeURIComponent(board)}.pinpointhq.com/postings.json`)).data ?? []).map((j: any) => {
+      const remote = j.workplace_type === "remote";
+      const place = [j.location?.city, j.location?.province].filter(Boolean).join(", ");
+      return { title: j.title, location: (remote ? j.location?.name || "Remote" : place || j.location?.name) ?? "", remote, url: `https://${board}.pinpointhq.com/en/postings/${String(j.path).match(/[0-9a-f-]{36}/i)?.[0]}`, posted: day(undefined) };
+    }),
   paylocity: async (board) => {
     const page = await (await politeFetch(`https://recruiting.paylocity.com/Recruiting/Jobs/All/${encodeURIComponent(board)}`)).text();
     const { Jobs = [] } = JSON.parse(page.match(/window\.pageData = (\{.*?\});?\s*(?:<\/script>|[\r\n])/)?.[1] ?? "{}");
@@ -104,7 +110,8 @@ export class Registry {
     const known = new Map((old?.boards ?? []).map((b) => [`${b.ats}/${b.board}`, b]));
     let boards = old?.boards ?? [];
     let at = old?.at ?? "";
-    if (!(Date.now() - Date.parse(at) < LIST_DAYS * 86_400_000)) {
+    const missing = SYSTEMS.some((ats) => !boards.some((b) => b.ats === ats));
+    if (missing || !(Date.now() - Date.parse(at) < LIST_DAYS * 86_400_000)) {
       const files = SYSTEMS.flatMap((ats) => FILES.map((f) => `${ats}/${f}.ndjson`));
       const rows: Board[] = [];
       const reader = async () => {

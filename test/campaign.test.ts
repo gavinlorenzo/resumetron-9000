@@ -11,7 +11,7 @@ import { employerUrls, fillableUrls, hiringSystem } from "../src/lookup.ts";
 import { prune } from "../src/retention.ts";
 import { checkLiveness } from "../src/liveness.ts";
 import { Goal, type Job } from "../src/schema.ts";
-import { matchesWaiting, takesWorkdayTurn, workdayAnswered } from "../src/sendable.ts";
+import { matchesWaiting, needsPerson, takesWorkdayTurn, workdayAnswered } from "../src/sendable.ts";
 import type { SourceSet } from "../src/sources.ts";
 import { workspaceAt } from "../src/workspace.ts";
 import { HttpError } from "../src/util.ts";
@@ -492,4 +492,23 @@ test("a human check on Workday hands over what waits there, whatever stage it is
   ledger.setMeta("workdayPausedUntil", "");
   ask();
   assert.equal(daysPaused(), 1, "an application that went through starts the count again");
+});
+
+test("a hiring system that keeps asking for a person goes last, by what happened to earlier applications", () => {
+  const { ledger, ctx } = setup();
+  const strict = (n: number) => `https://jobs.ashbyhq.com/org${n}/${n}/application`;
+  const open = (n: number) => `https://job-boards.greenhouse.io/org${n}/jobs/${n}`;
+  ledger.addJobs(Array.from({ length: 20 }, (_, i) => mk(i, { applyUrl: i < 10 ? strict(i) : open(i), autoApplicable: true })), "b:1");
+  const stop = (i: number) => ledger.setStatus(`j${i}`, "needs_human", { reason: "asked", stop: "human_check", force: true });
+  for (let i = 0; i < 7; i++) stop(i);
+  assert.equal(needsPerson(ledger)(strict(99)), false, "too few to tell");
+  stop(7);
+  ledger.setStatus("j10", "submitted", { force: true });
+  assert.equal(needsPerson(ledger)(strict(99)), true);
+  assert.equal(needsPerson(ledger)(open(99)), false);
+  for (const id of ["j8", "j11"]) ledger.setStatus(id, "matched", { fit: 90, screened: true });
+  assert.deepEqual(matchesWaiting(ledger, ctx.cfg, "broad").queued.map((r) => r.id), ["j11"]);
+  for (const id of ["j8", "j9"]) ledger.setStatus(id, "submitted", { force: true });
+  ledger.setStatus("j0", "submitted", { force: true });
+  assert.equal(needsPerson(ledger)(strict(99)), false, "once enough go through, they count again");
 });

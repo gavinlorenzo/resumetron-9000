@@ -12,8 +12,25 @@ export const canSend = (job: Job, cfg: Pick<Config, "email" | "workday">) =>
 /** Nearly every employer on Workday wants an account there, so those jobs need a password and your permission to register. */
 export const workdayReady = (cfg: Pick<Config, "workday">) => cfg.workday.createAccounts && Boolean(process.env[cfg.workday.passwordEnv]);
 
-/** Workable checks for a person on every application, so these never go out by themselves. */
-export const wantsPerson = (url: string) => /^https:\/\/apply\.workable\.com\//i.test(url);
+/** "ashbyhq.com": every employer on one hiring system. */
+const system = (url: string) => (URL.canParse(url) ? new URL(url).hostname.split(".").slice(-2).join(".") : "");
+
+/** Fewer applications than this say little about a hiring system. */
+const ENOUGH_TRIES = 8;
+
+/**
+ * Tells which forms need a person to pass a check. Workable asks on every application. Of the others, it is the systems
+ * that let fewer than one in four of these applications through. Their jobs go last, so the ones that can be sent aren't kept waiting.
+ */
+export function needsPerson(ledger: Ledger): (url: string) => boolean {
+  const seen = new Map<string, { tries: number; sent: number }>();
+  for (const { url, sent } of ledger.sentOrChecked(60)) {
+    const s = seen.get(system(url)) ?? { tries: 0, sent: 0 };
+    seen.set(system(url), { tries: s.tries + 1, sent: s.sent + sent });
+  }
+  const strict = new Set([...seen].filter(([, s]) => s.tries >= ENOUGH_TRIES && s.sent * 4 < s.tries).map(([host]) => host));
+  return (url) => /^https:\/\/apply\.workable\.com\//i.test(url) || strict.has(system(url));
+}
 
 /** Leaves every employer on Workday alone for a while. A longer pause already in place stays. */
 export function restWorkday(ledger: Ledger, hours: number): void {
@@ -83,6 +100,7 @@ export function matchesWaiting(ledger: Ledger, cfg: Config, breadth: Goal["bread
   const rows = ledger.screened(leastFit(cfg, breadth));
   const sendable = rows.filter((r) => canSend(ledger.job(r), cfg));
   const allowed = ledger.underCompanyLimit(sendable, cfg.quota.maxPerCompanyPer30Days);
+  const wantsPerson = needsPerson(ledger);
   const waits = (r: JobRow) => resting(ledger, ledger.job(r).applyUrl) || wantsPerson(ledger.job(r).applyUrl);
   const stopped = ledger.byStatus("needs_human").filter((r) => r.stop === "human_check");
   const forPerson = [...allowed.filter(waits), ...stopped].sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0));

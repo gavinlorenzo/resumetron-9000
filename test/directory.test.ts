@@ -38,7 +38,7 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
     downloads++;
     return new Response(gzipSync(JSON.stringify(chunk)));
   }) as typeof fetch;
-  const open = () => new Directory({ dir, goal: Goal.parse({ locations: ["Springfield"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, rank: learnTitles([]), log: () => {} });
+  const open = () => new Directory({ dir, goal: Goal.parse({ locations: ["Springfield"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, rank: learnTitles([]), wantsPerson: () => false, log: () => {} });
   const ids = (openings: Opening[]) => openings.map((o) => Number(o[3].split("/").pop())).sort();
   const shown: number[] = [];
   const analysts = async (openings: Opening[]) => {
@@ -46,7 +46,7 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
     return openings.filter((o) => /analyst|cook/i.test(o[1]));
   };
 
-  const blocked = new Directory({ dir: join(dir, "blocked"), goal: Goal.parse({ locations: ["Springfield"] }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, rank: learnTitles([]), log: () => {} });
+  const blocked = new Directory({ dir: join(dir, "blocked"), goal: Goal.parse({ locations: ["Springfield"] }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, rank: learnTitles([]), wantsPerson: () => false, log: () => {} });
   await blocked.finish([["acme", "Policy Analyst", "Remote - US", "https://jobs.lever.co/acme/1", today]]);
   assert.ok((await blocked.next(1, async (o) => o, (url) => url.endsWith("/1"))).length, "an opening that has to wait doesn't stop new titles from being read");
   downloads = 0;
@@ -88,7 +88,7 @@ test("employers the index leaves out are read from their own boards", async () =
     if (url.includes("paylocity.com")) return new Response(`<script>window.pageData = ${JSON.stringify({ Jobs: [{ JobId: 5, JobTitle: "Intake Clerk", LocationName: "Fully Remote", PublishedDate: today, IsRemote: false }] })};</script>`);
     return new Response("", { status: 404 });
   }) as typeof fetch;
-  const open = () => new Directory({ dir: root, goal: Goal.parse({ locations: ["Springfield"] }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, rank: learnTitles([]), registry: new Registry({ path: join(root, "boards.json.gz"), minutes: 1, log: () => {} }), log: () => {} });
+  const open = () => new Directory({ dir: root, goal: Goal.parse({ locations: ["Springfield"] }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, rank: learnTitles([]), wantsPerson: () => false, registry: new Registry({ path: join(root, "boards.json.gz"), minutes: 1, log: () => {} }), log: () => {} });
   const urls = async (d: Directory) => (await d.next(10, async (o) => o)).map((o) => o[3]).sort();
   assert.deepEqual(await urls(open()), ["https://jobs.lever.co/acme/1"], "the first run doesn't wait for them");
   const next = open();

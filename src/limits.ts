@@ -4,7 +4,7 @@ import { completeJson } from "./llm/index.ts";
 import { type JobRow, employerForm } from "./ledger.ts";
 import { hardFilter } from "./match.ts";
 import type { Home } from "./places.ts";
-import { canSend, resting, wantsPerson } from "./sendable.ts";
+import { canSend, needsPerson, resting } from "./sendable.ts";
 import type { Goal, Job } from "./schema.ts";
 import { sleep } from "./util.ts";
 
@@ -26,6 +26,7 @@ export async function judgeAgain({ ledger, goal, llm, cfg, sources, log }: Pick<
   if (before === now) return 0;
   // A job from a job site was turned down before anyone looked for the employer's own form.
   const couldSend = (job: Job) => canSend(job, cfg) || !employerForm(job);
+  const wantsPerson = needsPerson(ledger);
   const rows = before ? ledger.turnedDown(minFit - JUST_UNDER, 21).filter((r) => couldSend(ledger.job(r)) && !wantsPerson(r.apply_url ?? "") && !resting(ledger, r.apply_url ?? "")).slice(0, 300) : [];
   const skipped = before ? ledger.exclusions().filter((e) => e.kind === "title" && e.origin === "agent") : [];
   let back = 0;

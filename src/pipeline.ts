@@ -5,7 +5,7 @@ import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
-import { canSend, formsRead, leastFit, restIfRefused, resting, sparesWorkday, takesWorkdayTurn, wantsPerson, workdayAnswered } from "./sendable.ts";
+import { canSend, formsRead, leastFit, needsPerson, restIfRefused, resting, sparesWorkday, takesWorkdayTurn, workdayAnswered } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
@@ -71,7 +71,8 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const bump = (k: string) => void (tally[k] = (tally[k] ?? 0) + 1);
   const minFit = leastFit(cfg, goal.breadth);
   const rank = learnTitles(ledger.judgedTitles(minFit, sameGoalSince(ledger, goal)));
-  const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, rank, log, meter: ctx.meter });
+  const wantsPerson = needsPerson(ledger);
+  const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, rank, wantsPerson, log, meter: ctx.meter });
   const refused = (url: string, e: unknown) => restIfRefused(ledger, url, e);
   const searchesWorkday = takesWorkdayTurn(ledger);
   const spared = () => sparesWorkday({ ledger, cfg, goal, searchesWorkday });
@@ -239,6 +240,7 @@ const READ_TRIES = 3;
 /** When the line is short, brings back the most promising jobs that were once dropped unread for want of room. */
 async function lookAgain({ cfg, goal, ledger, log }: Ctx, { camp, home, rank, enough, sendable }: Run): Promise<void> {
   if (!camp.sources.opening || sendable().length >= enough || ledger.unscreened() >= cfg.matching.maxScreenPerRun) return;
+  const wantsPerson = needsPerson(ledger);
   const best = ledger.droppedUnread()
     .map((row) => ({ row, job: ledger.job(row) }))
     .filter(({ row, job }) => (screenOf(row).unreadable ?? 0) < READ_TRIES && canSend(job, cfg) && !wantsPerson(job.applyUrl) && !isWorkdayUrl(job.applyUrl) && !hardFilter(job, goal, cfg, home))
@@ -503,7 +505,8 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
   let finished = false;
   let unwritten: Candidate | undefined; // the best match that stopped before its resume was written
   const refusing = new Map<string, number>(); // site -> its other jobs left for the next run
-  const queue = orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg)), room, mode);
+  const wantsPerson = needsPerson(ledger);
+  const queue = orderByStrategy(ctx, picks.filter((x) => canSend(x.job, cfg)), room, mode).sort((a, b) => Number(wantsPerson(a.job.applyUrl)) - Number(wantsPerson(b.job.applyUrl)));
   const ahead = workAhead(ctx, { mode, rejectIfClosed }, queue);
   const pastLimit = (p: Candidate) => p.row.status !== "ready" && ledger.companyCount30d(p.job.company, true) >= cfg.quota.maxPerCompanyPer30Days;
   for (const p of queue) {
@@ -696,6 +699,7 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
   // Every local opening is considered, whatever its title, so the ones that share nothing with the goal go last.
   const related = (w: { row: JobRow }) => (w.row.fit ?? 0) >= cfg.matching.minKeywordScore * 100;
   // Jobs that can go out without a person come first, in the order they already have.
+  const wantsPerson = needsPerson(ledger);
   const fillable = waiting.filter((w) => canSend(w.job, cfg) && related(w)).sort((a, b) => Number(wantsPerson(a.job.applyUrl)) - Number(wantsPerson(b.job.applyUrl)));
   const others = waiting.filter((w) => !canSend(w.job, cfg) && related(w));
   // Without a form, most matches only ever become a suggestion, so they get a small share.
