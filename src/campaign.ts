@@ -194,7 +194,10 @@ export function matchesExclusion(e: Pick<ExclusionRow, "kind" | "pattern">, job:
 function exclusionEvidence(ledger: Ledger, kind: ExclusionKind, pattern: string): { rejected: number; kept: number } {
   let rejected = 0;
   let kept = 0;
+  // What was turned down under limits that no longer hold is no evidence.
+  const since = ledger.meta("exclusionsSince") ?? "";
   for (const r of ledger.decided()) {
+    if (r.status === "rejected" && (r.screened_at ?? "") < since) continue;
     if (!matchesExclusion({ kind, pattern }, { id: "", title: r.title, company: r.company, description: "" })) continue;
     if (r.status === "rejected") rejected++;
     else kept++;

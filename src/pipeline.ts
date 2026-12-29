@@ -121,7 +121,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   await requeue(ctx);
   await widenSearch(ctx, r);
   try {
-    const again = await judgeAgain(camp, minFit).catch((e) => void log(`  jobs ruled out by your old limits not looked at again yet: ${errorMessage(e)}`));
+    const again = await judgeAgain(camp, r.home, minFit).catch((e) => void log(`  jobs ruled out by your old limits not looked at again yet: ${errorMessage(e)}`));
     if (again) log(`Your limits changed, so ${again} job(s) they had ruled out are judged again.`);
     await search(ctx, r);
     await lookAgain(ctx, r);

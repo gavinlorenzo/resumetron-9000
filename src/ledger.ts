@@ -621,9 +621,9 @@ export class Ledger {
   }
 
   /** Rows for exclusion evidence: title and company survive slimming, so old decisions still count. */
-  decided(): { title: string; company: string; status: JobStatus; reason: string | null }[] {
+  decided(): { title: string; company: string; status: JobStatus; reason: string | null; screened_at: string | null }[] {
     return this.db
-      .prepare(`SELECT title, company, status, reason FROM jobs WHERE screened_at IS NOT NULL OR status IN ('needs_human','failed') OR status IN ${ATTEMPTED}`)
+      .prepare(`SELECT title, company, status, reason, screened_at FROM jobs WHERE screened_at IS NOT NULL OR status IN ('needs_human','failed') OR status IN ${ATTEMPTED}`)
       .all() as any[];
   }
 
@@ -850,6 +850,11 @@ export class Ledger {
 
   exclusions(): ExclusionRow[] {
     return this.db.prepare("SELECT * FROM exclusions ORDER BY id").all() as unknown as ExclusionRow[];
+  }
+
+  /** Jobs an exclusion ruled out in the past days. */
+  excludedBy(e: Pick<ExclusionRow, "kind" | "pattern">, days: number): JobRow[] {
+    return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND reason = ? AND COALESCE(updated_at, discovered_at) >= ? ORDER BY discovered_at DESC").all(`excluded (${e.kind}: ${e.pattern})`, daysAgo(days)) as unknown as JobRow[];
   }
 
   removeExclusion(id: number): boolean {

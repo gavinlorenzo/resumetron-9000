@@ -59,7 +59,9 @@ const CITIZEN = /\b(u\.?s\.? citizen(s|ship)?|united states citizen(s|ship)?|us 
 const CITIZEN_OR_PR = /\b(citizens? or (lawful )?(permanent residents?|green card)|permanent residents?|green card)\b/i;
 const OR_AUTHORIZED = /\bor\b[^.]{0,40}\b(authori[sz]ed|eligible|legally able|authori[sz]ation) to work\b/i;
 const CLEARANCE = /\b(ts\/sci|top secret|secret|security|public trust|dod|government)\s+(security\s+)?clearance\b|\bclearance\b[^.]{0,30}\b(ts\/sci|top secret|secret)\b/i;
-const OBTAIN = /\b(ability|able|eligib\w*|willing\w*)\b[^.]{0,80}\b(obtain|get|receive|be granted|secure|pass|clearance)\b|\bobtain\b/i;
+const OBTAIN = /\b(ability|able|eligib\w*|willing\w*)\b[^.]{0,80}\b(obtain|get|receive|be granted|secure|pass|clearance)\b|\bobtain\b|\bclearance[- ]eligib/i;
+/** "Work Authorization & Security Clearance Requirements" */
+const CLEARANCE_HEADING = /^[^a-z]*((work|authori[sz]ation|citizenship|and|security|clearance|requirements?|information|details)[^a-z]*)+$/i;
 /** "An active clearance or the ability to obtain one" is met by the second half. */
 const OR_OBTAIN = /\bor\b[^.]{0,40}\b(ability|able|eligib\w*|willing\w*)\b/i;
 const ACTIVE = /\b(active|current|existing|hold|holds|possess)\b/i;
@@ -110,7 +112,7 @@ export function checkGates(job: Pick<Job, "title" | "description">, el: Eligibil
     });
   }
 
-  const clearance = find(cls.filter((c) => !/:$/.test(c)), CLEARANCE); // "Security Clearance:" is a heading
+  const clearance = find(cls.filter((c) => !/:$/.test(c) && !CLEARANCE_HEADING.test(c)), CLEARANCE); // "Security Clearance:" is a heading
   if (clearance && !/\b(not required|no clearance)\b/i.test(clearance)) {
     const obtainable = OR_OBTAIN.test(clearance) || (OBTAIN.test(clearance) && !ACTIVE.test(clearance.replace(/\bactive\b(?=[^.]{0,30}\bobtain)/i, "")));
     const has = el.clearance;

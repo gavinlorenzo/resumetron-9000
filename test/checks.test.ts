@@ -53,6 +53,9 @@ test("clearance, years, degree and language gates", () => {
   for (const p of [obtain, posting("Clearance Requirement: Must be eligible for Public Trust clearance."), posting("This position requires an active Public Trust clearance or the ability to obtain a Public Trust clearance."), posting("Candidates must be able to successfully pass a federal background investigation to secure and maintain DOE Q security clearance if required.")])
     assert.equal(checkGates(p, el({ clearance: "eligible" })).reject, null, p.description);
   assert.equal(checkGates(posting("Requires an active Secret clearance."), el({ clearance: "eligible" })).reject?.gate, "clearance");
+  assert.equal(checkGates(posting("Work Authorization & Security Clearance Requirements\nEmployee must be eligible for and successfully secure a US Federal Security Clearance."), el({ clearance: "eligible" })).reject, null, "a heading asks for nothing");
+  assert.equal(checkGates(posting("Top Secret clearance eligible."), el({ clearance: "eligible" })).reject, null);
+  assert.equal(checkGates(posting("Security Clearance Required"), el({ clearance: "eligible" })).reject?.gate, "clearance");
   assert.equal(checkGates(posting("Clearance not required, but TS/SCI clearance preferred."), el({ clearance: "none" })).reject, null, "preferred, in its own clause");
 
   const years = posting("Requires a minimum of 7 years of experience in policy analysis.");

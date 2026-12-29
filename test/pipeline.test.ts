@@ -825,14 +825,21 @@ test("loosening a limit has the jobs it ruled out judged again", async () => {
   ledger.addJobs([job(1, "Policy Analyst"), job(2, "Program Assistant")], "board:test");
   ledger.setStatus("job1", "rejected", { fit: 60, reason: "screened: it breaks your limit (part-time only)", screened: true, force: true });
   ledger.setStatus("job2", "rejected", { fit: 60, reason: "screened: needs a nursing license", screened: true, force: true });
+  ledger.addJobs([job(3, "Enrollment Specialist"), job(4, "Staff Nurse")], "board:test");
+  for (const [id, title] of [["job3", "Enrollment"], ["job4", "Nurse"]]) {
+    ledger.addExclusion("title", title, "agent", "why");
+    ledger.setStatus(id, "rejected", { reason: `excluded (title: ${title})`, force: true });
+  }
   let calls = 0;
   let reread = 0;
-  const llm = { name: "one", complete: async () => (calls++, { text: '{"again": [1, 1, 9]}', usage: { input: 0, output: 0 } }) } as never;
+  const llm = { name: "one", complete: async () => (calls++, { text: '{"again": [1, 1, 9], "titles": [1]}', usage: { input: 0, output: 0 } }) } as never;
   const first = ledger.turnedDown(0)[0].id;
-  const again = () => judgeAgain({ ledger, goal: ctx.goal, cfg: ctx.cfg, llm, sources: { readTitlesAgain: async () => void reread++ } as never }, 50);
+  const again = () => judgeAgain({ ledger, goal: ctx.goal, cfg: ctx.cfg, llm, log: () => {}, sources: { readTitlesAgain: async () => void reread++ } as never }, {}, 50);
   assert.equal(await again(), 0, "a new search has no old limits to compare with");
   ledger.setMeta("limits", limitsOf({ ...ctx.goal, dealbreakers: ["full-time"] }));
-  assert.equal(await again(), 1);
+  assert.equal(await again(), 2);
+  assert.deepEqual(ledger.exclusions().map((e) => e.pattern), ["Nurse"], "a title skipped over the old limit is no longer skipped");
+  assert.deepEqual(["job3", "job4"].map((id) => ledger.must(id).status), ["discovered", "rejected"]);
   assert.equal(ledger.must(first).status, "discovered");
   assert.equal(ledger.must(first).screened_at, null);
   assert.equal(await again(), 0);
