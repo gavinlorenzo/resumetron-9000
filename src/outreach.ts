@@ -152,6 +152,14 @@ export function readResearch(dir: string): Research | undefined {
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
 }
 
+/** What the web says about a job's employer and who hires there. Looked up once and kept with the application. */
+export async function researchOf(ledger: Ledger, researcher: Researcher, row: JobRow, job: Job, dir: string): Promise<Research> {
+  const research = readResearch(dir) ?? sameEmployer(ledger, row) ?? (await researcher(job));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "contacts.json"), JSON.stringify(research, null, 2));
+  return research;
+}
+
 /** What was found for this employer's other jobs in the last month: a large employer posts one job in every state. */
 function sameEmployer(ledger: Ledger, row: JobRow): Research | undefined {
   const key = companyKey(row.company);
@@ -202,9 +210,7 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
     }
     try {
       const dir = row.packet_dir ?? packetDir(ctx.applications, job);
-      const research = readResearch(dir) ?? sameEmployer(ledger, row) ?? (await ctx.researcher(job));
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "contacts.json"), JSON.stringify(research, null, 2));
+      const research = await researchOf(ledger, ctx.researcher, row, job, dir);
       if (research.warning) {
         ledger.outreachDone(row.id);
         if (byEmail) ledger.setStatus(row.id, "rejected", { reason: `scam signal: ${research.warning}`, packet_dir: dir });

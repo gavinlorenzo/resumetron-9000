@@ -69,7 +69,7 @@ const MANY_CLERKS = 5;
 /** Remote clerk work rarely pays this much for a full-time year. */
 const CLERK_PAY = 24 * 2080;
 
-const isClerkWork = (job: Job) => job.remote && CLERK_WORK.some((w) => job.title.toLowerCase().includes(w));
+export const isClerkWork = (job: Job) => job.remote && CLERK_WORK.some((w) => job.title.toLowerCase().includes(w));
 
 /**
  * Fake employers advertise the same easy remote job under many names, for good pay. That shows only across an employer's

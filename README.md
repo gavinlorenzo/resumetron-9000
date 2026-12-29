@@ -60,6 +60,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 - **One answer is enough.** `resumetron answer` lists each open question once, and your answer releases every application that was waiting on it. An answer about one posting, such as its schedule or pay, is used only there.
 - **Checks for human applicants are left to you.** That includes questions meant to catch AI, and sites that ask for a human check. The one exception is off unless you turn it on: with `email.enterCodes: true`, the tool reads the code Greenhouse emails for some applications and enters it. Greenhouse sends the code to check that a person is applying, so employers may object to a tool entering it.
 - **`submitted` means the employer's site confirmed it**, or, for a job with no form, that the application was emailed to the employer's hiring address. Without a confirmation the application is marked `unconfirmed`, and it isn't sent again.
+- **Employers are checked before they get anything about you.** Postings that ask for money, and employers that advertise a wall of easy remote jobs, are turned down. With web search on, the better matches and every remote clerk job are also looked up first, and a report of fake jobs under that name holds the application for you to decide.
 - **Postings are untrusted text.** Hidden text is removed before a model reads them, and that model has no tools.
 
 ## Where jobs come from

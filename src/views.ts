@@ -71,7 +71,7 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
   section("Waiting for a person to pass the site's check (resumetron finish opens each one, filled in)", person.map(line));
   section(
     "Stopped on something else (resumetron apply <id> --handoff opens it, filled in)",
-    ledger.byStatus("needs_human").filter((r) => r.stop !== "human_check" && !asked.has(r.id)).map((r) => `${line(r)}\n            ${(r.reason ?? "").slice(0, 160)}`),
+    ledger.byStatus("needs_human").filter((r) => r.stop !== "human_check" && !asked.has(r.id)).map((r) => `${line(r)}\n            ${(r.reason ?? "").slice(0, 400)}`),
   );
   section(
     "The site didn't take these (resumetron apply <id> --handoff opens one, filled in, for you to send)",

@@ -365,6 +365,23 @@ test("a page that thanks them but wants something more is not a sent application
   assert.equal((await checkConfirmation(away, sent)).outcome, "unconfirmed", "nobody could check it");
 });
 
+test("a report about an employer is looked for before anything is sent, and holds the application", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 2 });
+  let asked = 0;
+  ctx.researcher = async () => {
+    assert.equal(ledger.byStatus("submitted").length, 0, "nothing has gone out yet");
+    asked++;
+    return { contacts: [], channels: [], warning: asked === 1 ? "A report describes fake jobs under this name." : undefined };
+  };
+  ctx.cfg.quota.maxPerRun = 1;
+  await run(ctx);
+  assert.equal(asked, 2);
+  const [held] = ledger.byStatus("needs_human");
+  assert.match(held.reason!, /^check this employer first, then send it with: resumetron apply \w+\. A report describes/);
+  assert.equal(ledger.byStatus("submitted").length, 1, "the next one goes out in its place");
+  ledger.close();
+});
+
 test("after a promising application: a note to a published address, a summary to forward, and follow-ups that stop on a reply", async () => {
   const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 1 });
   const sent: OutboundMessage[] = [];
