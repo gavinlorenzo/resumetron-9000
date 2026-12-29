@@ -61,8 +61,11 @@ export function breezyPlace({ location: main, locations }: any): { location: str
   const remote = Boolean(main?.is_remote) && kind !== "hybrid";
   // Breezy writes a country's name in the employer's language, and its code always the same way.
   const country = (l: any): string => (/^[A-Z]{2}$/.test(l?.country?.id ?? "") ? COUNTRIES.of(l.country.id)! : (l?.country?.name ?? ""));
-  if (remote && kind !== "remote-location") return { location: country(main) ? `Remote (${country(main)})` : "Remote", remote };
-  const names = (locations?.length ? locations : [main]).filter(Boolean).map((l: any) => {
+  const places = (locations?.length ? locations : [main]).filter(Boolean);
+  // "United States" listed beside a few towns still means anywhere in it.
+  const anywhereIn = kind === "remote-location" ? places.find((l: any) => l.country?.id === "US" && !l.state?.id && !l.city) : main;
+  if (remote && (anywhereIn || kind !== "remote-location")) return { location: country(anywhereIn) ? `Remote (${country(anywhereIn)})` : "Remote", remote };
+  const names = places.map((l: any) => {
     const abroad = l.country?.id && l.country.id !== "US" ? country(l) : "";
     // A remote job limited to a town is open to people in its state.
     return remote ? abroad || l.state?.name || country(l) : [l.city, abroad || l.state?.id].filter(Boolean).join(", ") || l.name || country(l);

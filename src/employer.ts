@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Ctx } from "./context.ts";
 import { type Ledger, companyKey } from "./ledger.ts";
-import { isClerkWork } from "./legitimacy.ts";
+import { isClerkTitle } from "./legitimacy.ts";
 import { BudgetExceededError, type Meter, completeJson, createLlm } from "./llm/index.ts";
 import type { Job } from "./schema.ts";
 import { system } from "./sendable.ts";
@@ -86,7 +86,7 @@ export async function checkEmployer({ cfg, ledger, checker, meter }: Checking, j
 
 export type Checking = Pick<Ctx, "cfg" | "ledger" | "checker" | "meter" | "log">;
 
-/** Why an application waits because of its employer, asked before anything about the person goes out. "later" when an easy remote job's employer couldn't be looked up. */
+/** Why an application waits because of its employer, asked before anything about the person goes out. "later" when an easy desk job's employer couldn't be looked up. */
 export async function employerDoubt(ctx: Checking, job: Job): Promise<{ held?: string; report?: string; later?: true }> {
   try {
     const doubt = (await checkEmployer(ctx, job))?.doubt;
@@ -94,7 +94,7 @@ export async function employerDoubt(ctx: Checking, job: Job): Promise<{ held?: s
   } catch (e) {
     if (e instanceof BudgetExceededError) throw e;
     ctx.log(`  the employer couldn't be looked up: ${errorMessage(e)}`);
-    return isClerkWork(job) ? { later: true } : {};
+    return isClerkTitle(job.title) ? { later: true } : {};
   }
 }
 

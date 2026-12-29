@@ -105,6 +105,8 @@ test("a Breezy job's place: hybrid isn't remote, and an office address doesn't l
   assert.deepEqual(place("hybrid"), { location: "Houston, TX", remote: false });
   assert.deepEqual(place("remote"), { location: "Remote (United States)", remote: true });
   assert.deepEqual(place("remote-location"), { location: "Texas", remote: true }, "limited to where Breezy says it is");
+  const us = { country: { id: "US", name: "United States" } };
+  assert.deepEqual(breezyPlace({ location: { ...us, is_remote: true, remote_details: { value: "remote-location" } }, locations: [us, { ...us, city: "Detroit", state: { id: "MI", name: "Michigan" } }] }), { location: "Remote (United States)", remote: true });
   assert.deepEqual(breezyPlace({ location: { name: "Київ, UA", city: "Київ", country: { id: "UA", name: "Україна" }, is_remote: true, remote_details: { value: "remote" } } }), { location: "Remote (Ukraine)", remote: true });
   assert.deepEqual(place("remote", false), { location: "Houston, TX", remote: false }, "a leftover setting on an on-site job");
 });
