@@ -1,3 +1,4 @@
+import { checkedEmployer } from "./employer.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
@@ -108,6 +109,8 @@ export function printApplication(ledger: Ledger, id: string): void {
   for (const g of sc.gates ?? []) log(`check: ${g}`);
   for (const w of sc.warnings ?? []) log(`warning: ${w}`);
   if (row.reposts) log(`reposted ${row.reposts} time(s)`);
+  const checked = checkedEmployer(ledger, row.company);
+  if (checked) log(`employer looked up on ${checked.at.slice(0, 10)}: ${checked.report ?? "no sign that it is a fake"}`);
   const known = knownAt(ledger, row.company);
   if (known.length) log(`people you know there: ${known.map((c) => `${c.name}${c.position ? ` (${c.position})` : ""}`).join("; ")}`);
   const research = row.packet_dir ? readResearch(row.packet_dir) : undefined;

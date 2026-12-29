@@ -107,7 +107,7 @@ A job counts as local only when its town is in `locations`, so write out the sub
 - If you want remote work: do you have your own computer and a quiet room, and who is your internet provider and how fast is it?
 - Three or four short true stories, a sentence or two each: a problem you solved, a difficult customer or coworker, a time you had to juggle priorities, something you are proud of. Many forms ask for one.
 - When did you start and finish your last school, or when will you graduate?
-- Unless you say otherwise, I'll accept privacy notices and texts about an application, certify that your answers are true, and decline questions about gender, race, orientation, veteran status and disability. Is that all right?
+- Unless you say otherwise, I'll accept privacy notices and texts about an application, let employers keep your details for their other jobs, certify that your answers are true, and decline questions about gender, race, orientation, veteran status and disability. Is that all right?
 
 For a student, also ask what year they are in, and for summer jobs where they will be and between which dates.
 
@@ -115,7 +115,9 @@ If they want remote work, offer to connect Himalayas while the run works. It is 
 
 Add what they say to `answers.yaml`. When they have seen a finished application and like it, send the second message. Say that these answers let you apply without stopping to ask:
 
-- Is any of this true for you? "None of it" is a fine answer: relatives or friends at a likely employer, a non-compete, being let go for misconduct.
+- Is any of this true for you? "None of it" is a fine answer: relatives or friends at a likely employer, a non-compete, another job or a conflict of interest that would get in the way, being let go for misconduct.
+- If an employer asks, are you all right with a background check, a drug test and a credit check that doesn't affect your score? And can you do a job's essential duties, with reasonable accommodations if you need them?
+- Who would give you a reference? Some forms insist on two or three, with a name, how you know them, a phone number and an email.
 - Which everyday software have you used that isn't on your resume, such as Word, Excel or Google Docs, and do you hold any certificates or licenses?
 - When a form asks about experience your resume doesn't mention, should I answer No, or stop and ask you each time? No keeps applications moving; asking gives you the chance to say Yes.
 - (Only when a job has years without months:) Which months did you start and finish there? "2021 - 2023" could be one year or three. Put the months in `pool.yaml`.

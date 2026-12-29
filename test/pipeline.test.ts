@@ -1,3 +1,4 @@
+import { checkedEmployer } from "../src/employer.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -365,21 +366,26 @@ test("a page that thanks them but wants something more is not a sent application
   assert.equal((await checkConfirmation(away, sent)).outcome, "unconfirmed", "nobody could check it");
 });
 
-test("a report about an employer is looked for before anything is sent, and holds the application", async () => {
-  const { ctx, ledger } = makeCtx({ submit: "auto", maxPerRun: 2 });
-  let asked = 0;
-  ctx.researcher = async () => {
-    assert.equal(ledger.byStatus("submitted").length, 0, "nothing has gone out yet");
-    asked++;
-    return { contacts: [], channels: [], warning: asked === 1 ? "A report describes fake jobs under this name." : undefined };
-  };
-  ctx.cfg.quota.maxPerRun = 1;
-  await run(ctx);
-  assert.equal(asked, 2);
-  const [held] = ledger.byStatus("needs_human");
-  assert.match(held.reason!, /^check this employer first, then send it with: resumetron apply \w+\. A report describes/);
-  assert.equal(ledger.byStatus("submitted").length, 1, "the next one goes out in its place");
-  ledger.close();
+test("an employer is looked up once before it gets anything about the person, and a report holds its applications", async () => {
+  for (const submit of ["auto", "review"] as const) {
+    const { ctx, ledger } = makeCtx({ submit, maxPerRun: 1 });
+    const { sweep } = ctx.sources!;
+    ctx.sources!.sweep = async (...a) => (await sweep(...a)).map((j) => ({ ...j, remote: true }));
+    const done = () => [...ledger.byStatus("submitted"), ...ledger.byStatus("ready")];
+    const asked: string[] = [];
+    ctx.checker = async (job) => {
+      assert.equal(done().length, 0, "nothing has gone out yet");
+      asked.push(job.company);
+      return asked.length === 1 ? "A page describes fake jobs under this name." : undefined;
+    };
+    await run(ctx);
+    const [held] = ledger.byStatus("needs_human");
+    assert.match(held.reason!, /^this employer may be a fake: A page describes fake jobs under this name\. If you know it's real: resumetron apply \w+$/);
+    assert.equal(done().length, 1, "the next one goes out in its place");
+    assert.equal(checkedEmployer(ledger, held.company)?.report, "A page describes fake jobs under this name.", "its other jobs are held without another search");
+    assert.equal(new Set(asked).size, asked.length);
+    ledger.close();
+  }
 });
 
 test("after a promising application: a note to a published address, a summary to forward, and follow-ups that stop on a reply", async () => {

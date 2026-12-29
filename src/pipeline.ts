@@ -7,6 +7,7 @@ import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
 import { canSend, formsRead, leastFit, needsPerson, restIfRefused, resting, sparesWorkday, takesWorkdayTurn, workdayAnswered } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
+import { checkEmployer, webChecker } from "./employer.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { type GateHit, checkGates, withLevels } from "./gates.ts";
@@ -17,7 +18,7 @@ import { CLERK_WORK, fakeListings, isClerkWork, postingSignals } from "./legitim
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { SCREEN_BATCH, goalKeywords, goalTargets, type TitleRank, hardFilter, isBlocked, learnTitles, pickStandard, pickTitles, relevance, screenJobs, tooOld, worthApplying } from "./match.ts";
 import { findOwnForm } from "./ownform.ts";
-import { followUp, passOn, reachOut, researchOf, webResearcher } from "./outreach.ts";
+import { followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
 import { type Packet, packetDir, packetIn, readFields, writeFieldsFile } from "./packets.ts";
 import type { Home } from "./places.ts";
 import { preparePacket } from "./prepare.ts";
@@ -531,13 +532,19 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
         continue;
       }
       const blocked = "blocked" in prepared ? prepared.blocked : undefined;
-      const doubt = sending && "packet" in prepared && !wantsPerson(p.job.applyUrl) && p.row.reason !== ASKED_FOR ? await employerDoubt(ctx, p, prepared.packet.dir) : undefined;
-      if (doubt && "packet" in prepared) {
-        const reason = `check this employer first, then send it with: resumetron apply ${p.job.id.slice(0, 8)}. ${doubt}`;
-        ledger.setStatus(p.job.id, "needs_human", { reason, packet_dir: prepared.packet.dir });
-        bump("needs_human");
-        log(`  needs_human: ${reason}`);
-        continue;
+      if ("packet" in prepared && !dryRun && !wantsPerson(p.job.applyUrl) && p.row.reason !== ASKED_FOR) {
+        const { report, later } = await employerDoubt(ctx, p.job);
+        if (later) {
+          log("  left for the next run, because fake employers advertise this kind of job");
+          continue;
+        }
+        if (report) {
+          const reason = `this employer may be a fake: ${report} If you know it's real: resumetron apply ${p.job.id.slice(0, 8)}`;
+          ledger.setStatus(p.job.id, "needs_human", { reason, packet_dir: prepared.packet.dir });
+          bump("needs_human");
+          log(`  needs_human: ${reason}`);
+          continue;
+        }
       }
       const result = "packet" in prepared ? await processForm(ctx, p.job, prepared.packet, { submit: sending, mode, signIn: !dryRun }) : prepared.blocked;
       const handed = workdayAnswered(ledger, p.job.applyUrl, result, minFit);
@@ -640,28 +647,26 @@ async function readAhead(ctx: Ctx, { mode, sendable, bump }: Run): Promise<void>
   }
 }
 
-const researcherFor = ({ cfg, researcher, meter }: Ctx) => researcher ?? (cfg.sources.lookup?.type === "command" ? webResearcher(cfg.sources.lookup, meter) : undefined);
-
-/**
- * A report that this employer or posting is fake, looked for before anything about the person is sent. The better matches are
- * researched anyway, to find who hires there. The easy remote jobs are the ones fake employers advertise.
- */
-async function employerDoubt(ctx: Ctx, { row, job }: Candidate, dir: string): Promise<string | undefined> {
-  const researcher = researcherFor(ctx);
-  if (!researcher || !((row.fit ?? 0) >= ctx.cfg.outreach.minFit || isClerkWork(job))) return undefined;
+/** Looks the employer of a remote job up before it gets anything about the person. Fake employers only offer remote work. "later" when an easy remote job's employer couldn't be looked up. */
+async function employerDoubt(ctx: Ctx, job: Job): Promise<{ report?: string; later?: true }> {
+  const { cfg, ledger, log } = ctx;
+  const lookup = cfg.sources.lookup;
+  const checker = ctx.checker ?? (lookup?.type === "command" ? webChecker(lookup, ctx.meter) : undefined);
+  if (!checker || !job.remote) return {};
   try {
-    return (await researchOf(ctx.ledger, researcher, row, job, dir)).warning ?? undefined;
+    return { report: (await checkEmployer(ledger, checker, job)).report };
   } catch (e) {
     if (e instanceof BudgetExceededError) throw e;
-    ctx.log(`  the employer couldn't be looked up first: ${errorMessage(e)}`);
-    return undefined;
+    log(`  the employer couldn't be looked up: ${errorMessage(e)}`);
+    return isClerkWork(job) ? { later: true } : {};
   }
 }
 
 /** Around each application: people to write to, and follow-ups that are due. */
 async function writeToPeople(ctx: Ctx, { camp, mode, minFit, tally, rejectIfClosed }: Run, mailRead: boolean): Promise<void> {
   const { cfg, ledger } = ctx;
-  const researcher = researcherFor(ctx);
+  const lookup = cfg.sources.lookup;
+  const researcher = ctx.researcher ?? (lookup?.type === "command" ? webResearcher(lookup, ctx.meter) : undefined);
   const formless: JobRow[] = [];
   const employers = new Set<string>(); // one job each per run, so an employer with a posting in every state leaves room for the others
   const stopped = ledger.byStatus("needs_human").filter((r) => r.stop === "human_check");

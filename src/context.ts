@@ -1,3 +1,4 @@
+import type { EmployerChecker } from "./employer.ts";
 import type { BrowserHost } from "./browser.ts";
 import type { Config } from "./config.ts";
 import type { Mailbox } from "./mailbox.ts";
@@ -25,4 +26,6 @@ export interface Ctx {
   sources?: SourceSet;
   mailbox?: Mailbox;
   researcher?: Researcher;
+  /** Looks an employer up before it gets anything about the person; the web search in `sources.lookup` unless given. */
+  checker?: EmployerChecker;
 }

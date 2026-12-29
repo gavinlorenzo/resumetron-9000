@@ -544,7 +544,9 @@ export class Ledger {
 
   /** The forms that took an application from the tool or asked for a human check, in the past `days`. One a person finished still asked. */
   sentOrChecked(days: number): { url: string; sent: 0 | 1 }[] {
-    return this.db.prepare("SELECT apply_url AS url, json_extract(screen, '$.askedForPerson') IS NULL AS sent FROM jobs WHERE (status = 'submitted' OR json_extract(screen, '$.askedForPerson') IS NOT NULL) AND COALESCE(submitted_at, updated_at, discovered_at) >= ?").all(daysAgo(days)) as { url: string; sent: 0 | 1 }[];
+    // The lasting mark came later than the first records.
+    const asked = "json_extract(screen, '$.askedForPerson') IS NOT NULL OR (stop IS 'human_check' AND reason LIKE '%asked for a human check%')";
+    return this.db.prepare(`SELECT apply_url AS url, NOT (${asked}) AS sent FROM jobs WHERE (status = 'submitted' OR ${asked}) AND COALESCE(submitted_at, updated_at, discovered_at) >= ?`).all(daysAgo(days)) as { url: string; sent: 0 | 1 }[];
   }
 
   /** Puts back this past week's jobs that only fell short of a bar that has since been lowered. */
