@@ -1,4 +1,4 @@
-import { checkedEmployer, trustEmployer } from "../src/employer.ts";
+import { checkEmployer, checkedEmployer, trustEmployer } from "../src/employer.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -375,7 +375,7 @@ test("an employer is looked up once before it gets anything about the person, an
     const done = () => [...ledger.byStatus("submitted"), ...ledger.byStatus("ready")];
     const asked: string[] = [];
     ctx.checker = async (job) => {
-      assert.equal(done().length, 0, "nothing has gone out yet");
+      if (job.company !== "Corner Shop") assert.equal(done().length, 0, "nothing has gone out yet");
       asked.push(job.company);
       return asked.length === 1 ? { kind: "fake", report: "A page describes fake jobs under this name." } : undefined;
     };
@@ -386,6 +386,12 @@ test("an employer is looked up once before it gets anything about the person, an
     const job = ledger.job(held);
     assert.equal(checkedEmployer(ledger, job)?.doubt?.kind, "fake", "its other jobs are held without another search");
     assert.equal(checkedEmployer(ledger, { ...job, applyUrl: "https://elsewhere.example/1" }), undefined, "the same name on another site is looked up by itself");
+    const onSite = { ...job, company: "Corner Shop", remote: false };
+    const before = asked.length;
+    await checkEmployer(ctx, onSite);
+    assert.equal(asked.length, before, "an on-site job isn't looked up");
+    await checkEmployer(ctx, { ...onSite, applyUrl: "https://corner-shop.breezy.hr/p/1a2b-front-desk/apply" }).catch(() => {});
+    assert.equal(checkedEmployer(ledger, { ...onSite, applyUrl: "https://corner-shop.breezy.hr/p/1a2b-front-desk/apply" }) !== undefined, true, "unless anyone could have opened its page");
     trustEmployer(ledger, job);
     assert.equal(checkedEmployer(ledger, job)?.doubt, undefined, "once the person has sent one, the others go too");
     assert.equal(ledger.must(held.id).status, "matched", "and the ones already held");

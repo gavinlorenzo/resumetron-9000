@@ -5,6 +5,7 @@ import { isClerkWork } from "./legitimacy.ts";
 import { BudgetExceededError, type Meter, completeJson, createLlm } from "./llm/index.ts";
 import type { Job } from "./schema.ts";
 import { system } from "./sendable.ts";
+import { selfServicePage } from "./sources.ts";
 import { errorMessage } from "./util.ts";
 
 // Before an employer gets anyone's address, phone number and resume, the web is searched once for signs that it's a fake.
@@ -71,10 +72,13 @@ const save = (ledger: Ledger, job: Job, found: Omit<Checked, "at">): Checked => 
   return checked;
 };
 
-/** Looks the employer of a remote job up, once for all its jobs there. Fake employers only offer remote work. Undefined when there is no web search. */
+/** Where fakes are found: remote jobs, and pages anyone can open under any company's name. */
+const needsCheck = (job: Job) => job.remote || Boolean(selfServicePage(job.applyUrl));
+
+/** Looks an employer up, once for all its jobs there. Undefined when it needn't be, or there is no web search. */
 export async function checkEmployer({ cfg, ledger, checker, meter }: Checking, job: Job): Promise<Checked | undefined> {
   const known = checkedEmployer(ledger, job);
-  if (known || !job.remote) return known;
+  if (known || !needsCheck(job)) return known;
   const lookup = cfg.sources.lookup;
   const check = checker ?? (lookup?.type === "command" ? webChecker(lookup, meter) : undefined);
   return check && save(ledger, job, { doubt: await check(job) });
@@ -98,7 +102,7 @@ export async function employerDoubt(ctx: Checking, job: Job): Promise<{ held?: s
 export async function warnOfDoubt(ctx: Checking, job: Job): Promise<void> {
   const checked = await checkEmployer(ctx, job).catch(() => undefined);
   if (checked?.doubt) ctx.log(`  Check this employer before you send it. ${checked.doubt.report}`);
-  else if (!checked && job.remote) ctx.log("  This employer couldn't be looked up, so make sure it's real before you send it.");
+  else if (!checked && needsCheck(job)) ctx.log("  This employer couldn't be looked up, so make sure it's real before you send it.");
 }
 
 /** The person knows about the doubt and chose to go ahead, so its other jobs go ahead, the held ones too. */

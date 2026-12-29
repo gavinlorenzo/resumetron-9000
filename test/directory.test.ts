@@ -101,10 +101,11 @@ test("employers the index leaves out are read from their own boards", async () =
 });
 
 test("a Breezy job's place: hybrid isn't remote, and an office address doesn't limit a remote job", () => {
-  const place = (value: string | undefined, is_remote = true) => breezyPlace({ location: { name: "Houston, TX", country: { name: "United States" }, is_remote, remote_details: value && { value } } });
+  const place = (value: string | undefined, is_remote = true) => breezyPlace({ location: { name: "Houston, TX", city: "Houston", state: { id: "TX", name: "Texas" }, country: { id: "US", name: "United States" }, is_remote, remote_details: value && { value } } });
   assert.deepEqual(place("hybrid"), { location: "Houston, TX", remote: false });
   assert.deepEqual(place("remote"), { location: "Remote (United States)", remote: true });
-  assert.deepEqual(place("remote-location"), { location: "Houston, TX", remote: true });
+  assert.deepEqual(place("remote-location"), { location: "Texas", remote: true }, "limited to where Breezy says it is");
+  assert.deepEqual(breezyPlace({ location: { name: "Київ, UA", city: "Київ", country: { id: "UA", name: "Україна" }, is_remote: true, remote_details: { value: "remote" } } }), { location: "Remote (Ukraine)", remote: true });
   assert.deepEqual(place("remote", false), { location: "Houston, TX", remote: false }, "a leftover setting on an on-site job");
 });
 

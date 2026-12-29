@@ -53,14 +53,21 @@ const sayRemote = (...xs: (string | undefined)[]) => xs.some((x) => x && /\b(rem
 /** Ashby marks hybrid jobs as remote too. The workplace type says which it is. */
 export const ashbyRemote = (j: { workplaceType?: string | null; isRemote?: boolean | null }): boolean => (j.workplaceType ? j.workplaceType === "Remote" : Boolean(j.isRemote));
 
+const COUNTRIES = new Intl.DisplayNames("en", { type: "region" });
+
 /** Where a Breezy job is done. Breezy marks hybrid jobs as remote too, and a remote job's address may be only the employer's office. */
 export function breezyPlace({ location: main, locations }: any): { location: string; remote: boolean } {
   const kind = main?.remote_details?.value;
   const remote = Boolean(main?.is_remote) && kind !== "hybrid";
-  const country = main?.country?.name;
-  if (remote && kind !== "remote-location") return { location: country ? `Remote (${country})` : "Remote", remote };
-  const names = (locations?.length ? locations : [main]).map((l: any) => l?.name).filter(Boolean);
-  return { location: names.join("; "), remote };
+  // Breezy writes a country's name in the employer's language, and its code always the same way.
+  const country = (l: any): string => (/^[A-Z]{2}$/.test(l?.country?.id ?? "") ? COUNTRIES.of(l.country.id)! : (l?.country?.name ?? ""));
+  if (remote && kind !== "remote-location") return { location: country(main) ? `Remote (${country(main)})` : "Remote", remote };
+  const names = (locations?.length ? locations : [main]).filter(Boolean).map((l: any) => {
+    const abroad = l.country?.id && l.country.id !== "US" ? country(l) : "";
+    // A remote job limited to a town is open to people in its state.
+    return remote ? abroad || l.state?.name || country(l) : [l.city, abroad || l.state?.id].filter(Boolean).join(", ") || l.name || country(l);
+  });
+  return { location: [...new Set(names)].join("; "), remote };
 }
 
 /** Every job on a board, from one request. */
