@@ -17,7 +17,7 @@ import { buildReport, formatRates } from "./report.ts";
 import { SOURCES } from "./benchmarks.ts";
 import { syncInbox } from "./inbox.ts";
 import { liveMailbox } from "./mailbox.ts";
-import { formsRead, matchesWaiting } from "./sendable.ts";
+import { formsRead, leastFit, matchesWaiting, resting, workdayAnswered } from "./sendable.ts";
 import { passOn, sendFollowup, threadsOf } from "./outreach.ts";
 import { type Packet, packetIn } from "./packets.ts";
 import { printApplication, printQueue, queueData } from "./views.ts";
@@ -36,7 +36,7 @@ import { compose, docToText, identityPlan } from "./resume/compose.ts";
 import { checkSchedule, describeSchedule, installSchedule, removeSchedule } from "./schedule.ts";
 import type { Job } from "./schema.ts";
 import { ATS_NAMES, type Ats, FILLABLE, boardFromUrl, checkBoard, searchSources, readPosting } from "./sources.ts";
-import { addSearch } from "./campaign.ts";
+import { addSearch, keepAlerts } from "./campaign.ts";
 import { checkLiveness } from "./liveness.ts";
 import { cleanPosting } from "./posting.ts";
 import { errorMessage, escapeRegex, safeFileName, shortHash } from "./util.ts";
@@ -582,6 +582,7 @@ mail
     return withLedger(async (ledger) => {
       const mailbox = liveMailbox(email, w.root);
       const r = await syncInbox(mailbox, ledger, { llm: llmFor(w, ledger), limit: email.maxPerSync, log, self: email.address });
+      keepAlerts(ledger, r.alerts);
       await passOn({ cfg, ledger, mailbox }, r.replies);
       log(`Read ${r.read} new message(s); ${r.matched} about your applications.${r.outcomes.length ? `\n${r.outcomes.join("\n")}` : ""}`);
       for (const e of ledger.recentEmails(10)) log(`  ${e.at.slice(0, 10)} ${e.kind.padEnd(12)} ${e.from_domain.padEnd(24)} ${e.subject.slice(0, 60)}`);
@@ -696,6 +697,7 @@ async function applyTo(ctx: Ctx, id: string, o: ApplyFlags): Promise<void> {
     return log(result === "submitted" ? "Sent, and recorded." : result === "unconfirmed" ? "It may have gone out, so it is recorded as sent but unconfirmed." : `Left in your queue. If you did send it, run: resumetron outcome ${row.id.slice(0, 8)} submitted`);
   }
   const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount, insist: true });
+  workdayAnswered(ctx.ledger, job.applyUrl, result, leastFit(ctx.cfg, ctx.goal.breadth));
   ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
   log(`${result.status}: ${result.detail}`);
 }
@@ -714,8 +716,12 @@ program
       if (!chosen.length) return log(o.ready ? "No application is ready." : "Name an application by its id, or use --ready for all that are ready.");
       for (const id of chosen) {
         if (chosen.length === 1) return await applyTo(ctx, id, o);
-        const { company, title } = ctx.ledger.must(id);
-        log(`\n> ${company} | ${title}`);
+        const row = ctx.ledger.must(id);
+        log(`\n> ${row.company} | ${row.title}`);
+        if (!o.handoff && resting(ctx.ledger, ctx.ledger.job(row).applyUrl)) {
+          log("  Workday is left alone for now. To send it yourself: resumetron finish");
+          continue;
+        }
         await applyTo(ctx, id, o).catch((e: unknown) => log(errorMessage(e))); // one that fails doesn't hold up the rest
       }
     })),
@@ -729,19 +735,36 @@ program
       const waiting = matchesWaiting(ctx.ledger, ctx.cfg, ctx.goal.breadth).person;
       if (!waiting.length) return log("Nothing is waiting on a human check.");
       log(`${waiting.length} application(s) need a person for a moment. Each opens filled in: pass the site's check, look it over and press Submit. Close a window to skip that one; press Ctrl+C here to stop.`);
+      const prepare = async (row: JobRow): Promise<{ closed: string } | { job: Job; packet: Packet }> => {
+        const job = ctx.ledger.job(row);
+        const live = await checkLiveness(job);
+        if (live.state === "closed") {
+          ctx.ledger.setStatus(row.id, "rejected", { reason: `closed: ${live.detail}` });
+          return { closed: live.detail };
+        }
+        const written = row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name);
+        if (written) return { job, packet: written };
+        const packet = await preparePacket(ctx, job, ctx.cfg.mode);
+        const now = ctx.ledger.must(row.id);
+        if (now.status === row.status) ctx.ledger.setStatus(row.id, row.status, { stop: row.stop ?? undefined, packet_dir: packet.dir });
+        return { job, packet };
+      };
+      let next: ReturnType<typeof prepare> | undefined;
       let sent = 0;
       for (const [i, row] of waiting.entries()) {
         log(`\n${i + 1} of ${waiting.length}: ${row.company} | ${row.title}`);
+        const mine = next ?? prepare(row);
+        const after = waiting[i + 1];
+        next = after && mine.catch(() => {}).then(() => prepare(after)); // written while this one is open
+        next?.catch(() => {}); // said when its turn comes
         try {
-          const job = ctx.ledger.job(row);
-          const live = await checkLiveness(job);
-          if (live.state === "closed") {
-            ctx.ledger.setStatus(row.id, "rejected", { reason: `closed: ${live.detail}` });
-            log(`  closed: ${live.detail}`);
+          const ready = await mine;
+          const now = ctx.ledger.must(row.id);
+          if ("closed" in ready || now.status !== row.status) {
+            log("closed" in ready ? `  closed: ${ready.closed}` : `  It is ${now.status} now.`);
             continue;
           }
-          const packet = (row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name)) || (await preparePacket(ctx, job, ctx.cfg.mode));
-          const result = await handOff(ctx, row, job, packet);
+          const result = await handOff(ctx, now, ready.job, ready.packet);
           if (result === "submitted") sent++;
           log(result === "submitted" ? "  Sent, and recorded." : result === "unconfirmed" ? "  It may have gone out, so it is recorded as sent but unconfirmed." : `  Skipped. If you did send it: resumetron outcome ${row.id.slice(0, 8)} submitted`);
         } catch (e) {
@@ -807,7 +830,7 @@ program
     alone(() => withCtx(async (ctx) => {
       const rows = ids.length
         ? ids.map((id) => ctx.ledger.must(id))
-        : ctx.ledger.byStatus("ready", "needs_human");
+        : ctx.ledger.byStatus("ready", "needs_human").filter((r) => !resting(ctx.ledger, ctx.ledger.job(r).applyUrl));
       if (!rows.length) return log("Nothing waiting to rebuild.");
       for (const row of rows) {
         if (!["matched", "ready", "needs_human", "failed", "skipped"].includes(row.status)) {
@@ -819,6 +842,7 @@ program
         try {
           const packet = await preparePacket(ctx, job, ctx.cfg.mode);
           const result = await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode });
+          workdayAnswered(ctx.ledger, job.applyUrl, result, leastFit(ctx.cfg, ctx.goal.breadth));
           ctx.ledger.setStatus(job.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
           log(`  ${result.status}: ${result.detail}`);
         } catch (e) {
@@ -982,7 +1006,7 @@ program
         log(`In line for the next runs: ${queued.length}${formsRead(queued)}`);
       }
       const paused = ledger.meta("workdayPausedUntil") ?? "";
-      if (paused > new Date().toISOString()) log(`Workday asked for a human check or for fewer requests, so its jobs wait until ${new Date(paused).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. If it was a human check, you can pass it yourself and send them now: resumetron finish`);
+      if (paused > new Date().toISOString()) log(`Workday asked for a human check or for fewer requests, so the tool leaves it alone until ${new Date(paused).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. To send its applications yourself: resumetron finish`);
       const started = ledger.byStatus("ready").filter((r) => r.reason?.includes(FIRST_STEP)).length;
       log(`Jobs: ${Object.entries(ledger.counts()).map(([k, v]) => `${k === "matched" ? "waiting to be judged or applied to" : k} ${v}${k === "ready" && started ? ` (${started} with only the first step filled in)` : ""}`).join(", ") || "none yet"}`);
       log(`Campaign: ${ledger.queries("active").length} active searches, ${ledger.boards("active").length} company boards, ${ledger.exclusions().length} exclusions`);

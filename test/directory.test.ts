@@ -79,6 +79,6 @@ test("titles like the ones that suited someone go first, once enough jobs are ju
   const rank = learnTitles(judged);
   assert.ok(rank("Patient Intake Specialist", 0) > rank("Fraud Engineer II", 0.5), "past verdicts outweigh a word shared with a target role");
   assert.ok(rank("Fraud Analyst", 1) > rank("Fraud Engineer", 0.5), "being close to a target role still counts");
-  assert.equal(rank("Zookeeper", 0.4), 0.45, "a title made of new words is average");
+  assert.equal(rank("Zookeeper", 0.4), 0.4, "new words change nothing");
   assert.equal(learnTitles(judged.slice(0, 50))("Fraud Engineer", 0.5), 0.5, "too few verdicts change nothing");
 });

@@ -67,7 +67,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 | Source | Key | Coverage | How it applies |
 |---|---|---|---|
 | Job index | None | About a million openings on employers' own boards, updated daily by the open-source [job-board-aggregator](https://github.com/Riley-Dorrington/job-board-aggregator). The AI reads the new titles closest to your goals and picks the ones worth opening | On Greenhouse, Lever, Ashby, Paylocity, BambooHR, Workable and Workday |
-| Greenhouse, Lever, Ashby, Paylocity, BambooHR and Workday boards | None | Employers it discovers. You can name ones on Greenhouse, Lever, Ashby and Workday yourself | Fills in and sends the form |
+| Greenhouse, Lever, Ashby, Paylocity, BambooHR and Workday boards | None | Employers it discovers. You can name ones on Greenhouse, Lever, Ashby and Workday yourself | Fills in and sends the form. On Workday, expect to pass a human check and press Submit yourself |
 | Workable boards | None | Employers you name or it discovers | Fills in the form, and you pass its human check with `resumetron finish` |
 | SmartRecruiters and Recruitee boards | None | Employers you name or it discovers | By email, or you finish it |
 | Himalayas | None | Remote jobs | Gets the employer's application link once you connect a free account with `resumetron himalayas`. Otherwise it searches the web for the employer's own form or address. It also fills in Breezy, Manatal and Pinpoint forms that the employer's own site links to |
@@ -118,7 +118,7 @@ With `submit: review`, nothing is emailed to an employer unless you send it.
 
 Most employers on Workday need an account on their own site. Choose a password just for these accounts and put it in `RESUMETRON_WORKDAY_PASSWORD`. Set `workday.createAccounts: true` as well, and Workday jobs join the search. Until then the search leaves them out, and `apply <id> --create-account` handles a single one. The tool signs in before it registers, verifies the account by email, fills in each page, and checks Workday's Review page against your answers before it submits.
 
-Workday often asks automatic browsers for a human check, and then the tool leaves it alone for a day or more. After three checks in a row, the applications waiting there are handed to you: `resumetron finish` opens each one filled in, and you pass the check and press Submit.
+Expect to send these yourself. Workday usually asks an automatic browser for a human check before it shows the form, and in our own long search it has never let one through. After a check, the tool leaves Workday alone for one to seven days and hands you what is waiting there: `resumetron finish` opens each application filled in, and you pass the check and press Submit.
 
 ## Strategy
 

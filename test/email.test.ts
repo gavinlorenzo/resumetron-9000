@@ -122,6 +122,7 @@ test("when the company says the posting is fake, nothing more goes there and the
 
   // Whoever posted it writes next: the warning comes again, and it's no interview.
   assert.ok(ledger.get("j1")!.outreach_at, "nobody there is written to");
+  assert.deepEqual(["Finch Care, Inc.", "Other Org"].map((c) => ledger.disowned(c)), [true, false], "about any of its jobs");
   const next = fakeMailbox([{ uid: 9, messageId: "<9>", inReplyTo: [], from: "hr.finchcare@mail.example", subject: "Interview for Support Agent at Finch Care", date: "", text: "We'd like to interview you for Support Agent at Finch Care." }]);
   const again = await syncInbox(next, ledger, { llm, limit: 50, log: () => {} });
   assert.deepEqual(again.replies.map((x) => x.kind), ["scam"]);

@@ -5,7 +5,7 @@ import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
-import { canSend, formsRead, leastFit, restIfRefused, resting, sparesWorkday, takesWorkdayTurn, wantsPerson, workdayAskedForPerson, workdayLetIn } from "./sendable.ts";
+import { canSend, formsRead, leastFit, restIfRefused, resting, sparesWorkday, takesWorkdayTurn, wantsPerson, workdayAnswered } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
@@ -23,7 +23,7 @@ import type { Home } from "./places.ts";
 import { preparePacket } from "./prepare.ts";
 import { releaseAnswered } from "./questions.ts";
 import { docToText } from "./resume/compose.ts";
-import { type Job, type Pool, type Standard, bullets } from "./schema.ts";
+import { type Goal, type Job, type Pool, type Standard, bullets } from "./schema.ts";
 import { type SourceSet, liveSources } from "./sources.ts";
 import { allocate, maybeReview, slots, trackStats } from "./strategy.ts";
 import { errorMessage, sleep } from "./util.ts";
@@ -70,7 +70,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const tally: Record<string, number> = {};
   const bump = (k: string) => void (tally[k] = (tally[k] ?? 0) + 1);
   const minFit = leastFit(cfg, goal.breadth);
-  const rank = learnTitles(ledger.judgedTitles(minFit));
+  const rank = learnTitles(ledger.judgedTitles(minFit, sameGoalSince(ledger, goal)));
   const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, rank, log, meter: ctx.meter });
   const refused = (url: string, e: unknown) => restIfRefused(ledger, url, e);
   const searchesWorkday = takesWorkdayTurn(ledger);
@@ -137,7 +137,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   if (r.sending && ctx.mailbox) await writeToPeople(ctx, r, mailRead);
   if (!r.dryRun) {
     const yours = [...ledger.byStatus("needs_human").filter((row) => row.stop === "human_check"), ...ledger.screened(minFit).filter((row) => !canSend(ledger.job(row), cfg))];
-    await sendDigest({ ...ctx, name: ctx.pool.contact.name, prepare: (job) => preparePacket(ctx, job, r.mode), rejectIfClosed: r.rejectIfClosed }, yours).catch((e) => log(`  daily email not sent: ${errorMessage(e)}`));
+    await sendDigest({ ...ctx, name: ctx.pool.contact.name, prepare: (job) => preparePacket(ctx, job, r.mode), rejectIfClosed: r.rejectIfClosed }, ledger.underCompanyLimit(yours, cfg.quota.maxPerCompanyPer30Days, false)).catch((e) => log(`  daily email not sent: ${errorMessage(e)}`));
   }
   ledger.setMeta("lastFailure", "");
   const paused = ledger.screened(minFit).filter((row) => resting(ledger, ledger.job(row).applyUrl)).length;
@@ -149,6 +149,17 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   if (left?.elsewhere && goal.locations.length) log(`${left.elsewhere.toLocaleString("en-US")} on-site openings are elsewhere in ${fullState(home.state)}. If you'd commute to more towns, add them to locations in goal.yaml.`);
   ledger.note("run", `run ${runNo}: ${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(", ") || "nothing new"}`);
   return tally;
+}
+
+/** When the roles they want last changed. Verdicts from before say little about what suits them now. */
+function sameGoalSince(ledger: Ledger, goal: Goal): string {
+  const roles = JSON.stringify([...goal.targetRoles].sort());
+  const before = ledger.meta("rolesJudgedFor");
+  if (before !== roles) {
+    ledger.setMeta("rolesJudgedFor", roles);
+    if (before) ledger.setMeta("rolesChangedAt", new Date().toISOString());
+  }
+  return ledger.meta("rolesChangedAt") ?? "";
 }
 
 /** Reads employers' replies, so the strategy works from real results. Returns whether the inbox was read. */
@@ -243,7 +254,9 @@ async function filterNew(ctx: Ctx, { home, rank, bump }: Run): Promise<void> {
     // What they've blocked or changed since a job was found counts for every application not sent yet.
     const unwanted = (job: Job) => (isBlocked(job, goal) ? "blocked company" : exclusions.filter((e) => matchesExclusion(e, job)).map((e) => `excluded (${e.kind}: ${e.pattern})`)[0]);
     for (const row of [...ledger.byStatus("ready"), ...ledger.byStatus("needs_human")]) {
-      const why = unwanted(ledger.job(row));
+      const job = ledger.job(row);
+      // Nobody asks Workday whether a job is still open, so its age decides.
+      const why = unwanted(job) ?? (isWorkdayUrl(job.applyUrl) ? tooOld({ ...job, postedAt: job.postedAt ?? row.discovered_at }, cfg) : null);
       if (!why) continue;
       ledger.setStatus(row.id, "rejected", { reason: why });
       bump("rejected");
@@ -463,7 +476,6 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
   const pastLimit = (p: Candidate) => p.row.status !== "ready" && ledger.companyCount30d(p.job.company, true) >= cfg.quota.maxPerCompanyPer30Days;
   for (const p of queue) {
     if (room <= 0) break;
-    const onWorkday = isWorkdayUrl(p.job.applyUrl);
     if (resting(ledger, p.job.applyUrl)) continue;
     const { host } = new URL(p.job.applyUrl);
     if (refusing.has(host)) {
@@ -480,17 +492,8 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
       }
       const blocked = "blocked" in prepared ? prepared.blocked : undefined;
       const result = "packet" in prepared ? await processForm(ctx, p.job, prepared.packet, { submit: sending, mode, signIn: !dryRun }) : prepared.blocked;
-      if (onWorkday && result.stop === "human_check") {
-        // Asking again right away only makes it worse. Each job gets one more try, then it's yours.
-        const handed = workdayAskedForPerson(ledger, minFit);
-        if (handed) log(`  Workday keeps asking for a human check, so the ${handed} application(s) waiting there are yours to send. Each opens filled in: resumetron finish`);
-        else if (p.row.stop !== "human_check") {
-          log(`  ${result.detail}. Leaving Workday alone for a while.`);
-          ledger.setStatus(p.job.id, "matched", { reason: `${result.detail}; trying once more later`, stop: "human_check" });
-          continue;
-        }
-      }
-      if (onWorkday && result.status === "submitted") workdayLetIn(ledger);
+      const handed = workdayAnswered(ledger, p.job.applyUrl, result, minFit);
+      if (handed) log(`  The ${handed} application(s) waiting on Workday are yours to send now. Each opens filled in: resumetron finish`);
       ledger.setStatus(p.job.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: "packet" in prepared ? prepared.packet.dir : packetDir(ctx.ws.applications, p.job) });
       const started = result.status === "ready" && result.detail.includes(FIRST_STEP);
       bump(started ? "started" : result.status);
@@ -641,7 +644,7 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
   const { cfg, goal, ledger, log } = ctx;
   const perEmployer = new Map<string, number>();
   // Everyone's best few come before anyone's sixth.
-  const waiting = ledger.byStatus("matched").filter((r) => !r.screened_at)
+  const waiting = ledger.byStatus("matched").filter((r) => !r.screened_at && !resting(ledger, ledger.job(r).applyUrl))
     .map((row) => {
       const nth = perEmployer.get(companyKey(row.company)) ?? 0;
       perEmployer.set(companyKey(row.company), nth + 1);

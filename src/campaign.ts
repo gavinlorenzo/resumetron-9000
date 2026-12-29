@@ -561,14 +561,21 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
  * Jobs LinkedIn emailed about, added from the employer's own board when the job index has it. LinkedIn itself
  * is never opened. The email is read once, so jobs whose site has to be left alone for now are kept for later runs.
  */
+/** Keeps alerts for the next run, when this isn't one or their sites have to be left alone for now. */
+export function keepAlerts(ledger: Ledger, alerts: Alert[]): void {
+  if (alerts.length) ledger.setMeta("waitingAlerts", JSON.stringify([...waitingAlerts(ledger), ...alerts].slice(-100)));
+}
+const waitingAlerts = (ledger: Ledger): Alert[] => JSON.parse(ledger.meta("waitingAlerts") || "[]");
+
 export async function addAlerts(ctx: CampaignCtx, alerts: Alert[]): Promise<number> {
   const { ledger, sources } = ctx;
   let added = 0;
   const later: Alert[] = [];
-  for (const a of [...(JSON.parse(ledger.meta("waitingAlerts") || "[]") as Alert[]), ...alerts]) {
+  for (const a of [...waitingAlerts(ledger), ...alerts]) {
     const job = await sources.employerPosting?.(a.company, a.title).catch(() => void later.push(a));
     if (job) added += ledger.addJobs([job], "alert").fresh;
   }
-  ledger.setMeta("waitingAlerts", JSON.stringify(later.slice(-100)));
+  ledger.setMeta("waitingAlerts", "[]");
+  keepAlerts(ledger, later);
   return added;
 }

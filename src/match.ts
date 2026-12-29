@@ -80,7 +80,7 @@ export function relevance(job: Pick<Job, "title" | "description">, targets: stri
   return targets.length && keywords.length ? 0.6 * titleScore + 0.4 * kwScore : targets.length ? titleScore : kwScore;
 }
 
-/** How promising a title looks, given its relevance to the goal. */
+/** How promising a title looks, given its relevance to the goal. A higher number goes first; it can fall outside 0 to 1. */
 export type TitleRank = (title: string, near: number) => number;
 
 /** Fewer judged jobs than this, or fewer good ones, say too little about which titles suit someone. */
@@ -108,7 +108,7 @@ export function learnTitles(judged: { title: string; good: boolean }[]): TitleRa
       const s = seen.get(w);
       if (s) sum += logOdds((s.good + PRIOR * usual) / (s.n + PRIOR)) - logOdds(usual);
     }
-    return (near + 1 / (1 + Math.exp(-sum))) / 2;
+    return near + 1 / (1 + Math.exp(-sum)) - 0.5; // words nothing is known about change nothing
   };
 }
 

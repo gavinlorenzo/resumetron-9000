@@ -7,7 +7,7 @@ import { isWorkdayUrl } from "./forms/workday.ts";
 import { yearsPay } from "./pay.ts";
 import { canonicalUrl, normalize } from "./util.ts";
 
-type JobStatus =
+export type JobStatus =
   | "discovered" // fetched, not yet evaluated
   | "rejected" // filtered out; `reason` says why
   | "matched" // passed filters (and screening, once `screened_at` is set), waiting for quota
@@ -520,9 +520,9 @@ export class Ledger {
     this.setStatus(id, "unconfirmed", { reason: "it was being sent when Resumetron stopped, so it may have arrived", packet_dir: packetDir, force: true });
   }
 
-  /** The title of every job judged so far, and whether it passed. */
-  judgedTitles(minFit: number): { title: string; good: boolean }[] {
-    const rows = this.db.prepare("SELECT title, fit >= ? AND NOT (status = 'rejected' AND reason LIKE 'screened:%') AS good FROM jobs WHERE screened_at IS NOT NULL AND fit IS NOT NULL").all(minFit) as { title: string; good: number }[];
+  /** The title of every job judged since a moment, and whether it passed. */
+  judgedTitles(minFit: number, since: string): { title: string; good: boolean }[] {
+    const rows = this.db.prepare("SELECT title, fit >= ? AND NOT (status = 'rejected' AND reason LIKE 'screened:%') AS good FROM jobs WHERE screened_at >= ? AND fit IS NOT NULL").all(minFit, since) as { title: string; good: number }[];
     return rows.map((r) => ({ title: r.title, good: r.good === 1 }));
   }
 
@@ -572,12 +572,12 @@ export class Ledger {
     return this.byStatus("matched").filter((r) => r.screened_at && (r.fit ?? 0) >= minFit);
   }
 
-  /** The rows that can still go out before an employer has had its limit of applications for the month, in the order given. */
-  underCompanyLimit(rows: JobRow[], max: number): JobRow[] {
+  /** The rows that can still go out before an employer has had its limit of applications for the month, in the order given. Rows already prepared are themselves part of `prepared`, so for those count only what was sent. */
+  underCompanyLimit(rows: JobRow[], max: number, prepared = true): JobRow[] {
     const used = new Map<string, number>();
     return rows.filter((r) => {
       const key = companyKey(r.company);
-      const n = used.get(key) ?? this.companyCount30d(r.company, true);
+      const n = used.get(key) ?? this.companyCount30d(r.company, prepared);
       used.set(key, n + 1);
       return n < max;
     });
@@ -825,7 +825,14 @@ export class Ledger {
 
   /** Whether the company said this job's posting is fake. Removing the company's exclusion takes that back. */
   reportedFake(row: JobRow): boolean {
-    return Boolean(screenOf(row).fake) && this.exclusions().some((e) => e.kind === "company" && e.pattern === row.company.trim());
+    return Boolean(screenOf(row).fake) && this.disowned(row.company);
+  }
+
+  /** Whether the company said any posting in its name is fake, so nothing more is sent to it. */
+  disowned(company: string): boolean {
+    const key = companyKey(company);
+    const said = this.db.prepare("SELECT company FROM jobs WHERE json_extract(screen, '$.fake')").all() as { company: string }[];
+    return said.some((j) => companyKey(j.company) === key) && this.exclusions().some((e) => e.kind === "company" && companyKey(e.pattern) === key);
   }
 
   exclusions(): ExclusionRow[] {

@@ -1,7 +1,7 @@
 import type { Config } from "./config.ts";
 import { ownAddress } from "./email.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
-import { type JobRow, type Ledger, type ScreenDetail, employerForm, screenOf } from "./ledger.ts";
+import { type JobRow, type JobStatus, type Ledger, type ScreenDetail, type Stop, employerForm, screenOf } from "./ledger.ts";
 import type { Goal, Job } from "./schema.ts";
 import { HttpError } from "./util.ts";
 
@@ -29,25 +29,21 @@ export function restIfRefused(ledger: Ledger, url: string, e: unknown): void {
   if (isWorkdayUrl(url) && tooMany(e)) restWorkday(ledger, REST_HOURS);
 }
 
-/** After this many human checks in a row, what waits on Workday is the person's to send. */
-const GIVE_UP_AFTER = 3;
-
 /**
- * Workday asked whether a person is there. Each time in a row it is left alone longer, up to a week.
- * Returns how many waiting applications were handed to the person because it keeps asking.
+ * Notes how Workday took an application. When it asked for a human check, it is left alone, longer each
+ * time in a row, and everything waiting there becomes the person's to send. Returns how many applications that was.
  */
-export function workdayAskedForPerson(ledger: Ledger, minFit: number): number {
+export function workdayAnswered(ledger: Ledger, url: string, result: { status: JobStatus; stop?: Stop }, minFit: number): number {
+  if (!isWorkdayUrl(url)) return 0;
+  if (result.status === "submitted") ledger.setMeta("workdayHumanChecks", "0");
+  if (result.stop !== "human_check") return 0;
   const times = Number(ledger.meta("workdayHumanChecks") ?? 0) + 1;
   ledger.setMeta("workdayHumanChecks", String(times));
   restWorkday(ledger, 24 * Math.min(2 ** (times - 1), 7));
-  if (times < GIVE_UP_AFTER) return 0;
-  const waiting = ledger.screened(minFit).filter((r) => isWorkdayUrl(ledger.job(r).applyUrl));
-  for (const row of waiting) ledger.setStatus(row.id, "needs_human", { reason: "the site asked for a human check on Workday, as it has every time lately", stop: "human_check" });
+  const waiting = [...ledger.screened(minFit), ...ledger.byStatus("ready")].filter((r) => isWorkdayUrl(ledger.job(r).applyUrl));
+  for (const row of waiting) ledger.setStatus(row.id, "needs_human", { reason: "Workday asked for a human check, so this one is yours to send", stop: "human_check" });
   return waiting.length;
 }
-
-/** An application went through, so Workday is letting this computer in. */
-export const workdayLetIn = (ledger: Ledger) => ledger.setMeta("workdayHumanChecks", "0");
 
 export const tooMany = (e: unknown) => e instanceof HttpError && e.status === 429;
 
@@ -89,10 +85,12 @@ export function matchesWaiting(ledger: Ledger, cfg: Config, breadth: Goal["bread
   const allowed = ledger.underCompanyLimit(sendable, cfg.quota.maxPerCompanyPer30Days);
   const waits = (r: JobRow) => resting(ledger, ledger.job(r).applyUrl) || wantsPerson(ledger.job(r).applyUrl);
   const stopped = ledger.byStatus("needs_human").filter((r) => r.stop === "human_check");
+  const forPerson = [...allowed.filter(waits), ...stopped].sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0));
+  const person = ledger.underCompanyLimit(forPerson, cfg.quota.maxPerCompanyPer30Days, false);
   return {
     queued: allowed.filter((r) => !waits(r)),
-    person: [...allowed.filter(waits), ...stopped].sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0)),
-    held: sendable.length - allowed.length,
+    person,
+    held: sendable.length - allowed.length + forPerson.length - person.length,
     yours: rows.filter((r) => !canSend(ledger.job(r), cfg)),
   };
 }

@@ -618,6 +618,35 @@ for (const waiting of [0, 1]) test(`with ${waiting} application(s) waiting on Wo
   ledger.close();
 });
 
+test("an application prepared earlier that meets Workday's human check is handed over, and an old one is dropped", async () => {
+  const { ctx, ledger } = makeCtx({ submit: "auto" });
+  ctx.cfg.workday.createAccounts = true;
+  process.env[ctx.cfg.workday.passwordEnv] = "example-only";
+  const onWorkday = (n: number, extra: Partial<Job> = {}) => job(n, "Policy Analyst", { applyUrl: `https://employer${n}.wd1.myworkdayjobs.com/jobs/job/Policy-Aide_R${n}`, autoApplicable: false, ...extra });
+  const jobs = [onWorkday(31), onWorkday(32), onWorkday(33, { postedAt: new Date(Date.now() - 100 * 86_400_000).toISOString() })];
+  ledger.addJobs(jobs, "q:1");
+  for (const j of jobs) {
+    ledger.setStatus(j.id, "matched", { fit: 90, screened: true });
+    ledger.setStatus(j.id, "ready", { reason: "the resume is ready" });
+  }
+  let opened = 0;
+  ctx.browser = {
+    newPage: async () => {
+      const page = await browser.newPage();
+      await page.route("**/*myworkdayjobs.com/**", (r) => (opened++, r.fulfill({ contentType: "text/html", body: "<body>Security check: verify you are human</body>" })));
+      return page;
+    },
+    renderResume: browser.renderResume.bind(browser), renderCover: browser.renderCover.bind(browser),
+  } as any;
+  ctx.sources = { ...ctx.sources!, sweep: async () => [] };
+  await run(ctx);
+  delete process.env[ctx.cfg.workday.passwordEnv];
+  assert.ok(opened > 0);
+  assert.deepEqual(["job31", "job32"].map((id) => [ledger.get(id)!.status, ledger.get(id)!.stop]), [["needs_human", "human_check"], ["needs_human", "human_check"]]);
+  assert.match(ledger.get("job33")!.reason!, /posted 100 days ago/);
+  ledger.close();
+});
+
 test("jobs past an employer's monthly limit aren't counted as ready to go out", () => {
   const { ledger, ctx } = makeCtx({ submit: "auto" });
   const jobs = ["Billing", "Claims", "Travel"].map((t, i) => ({ id: `c${i}`, source: "greenhouse", company: "Civic Trust, Inc.", title: `${t} Agent`, location: "Remote", url: `https://x.example/${t}`, applyUrl: `https://x.example/${t}`, description: "Answer calls.", remote: true, autoApplicable: true }) as Job);

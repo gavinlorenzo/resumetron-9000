@@ -186,7 +186,7 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
   const { cfg, ledger, mailbox, log } = ctx;
   const done = { notes: 0, applied: 0 };
   if (!cfg.outreach.enabled || !mailbox || !ctx.researcher) return done;
-  const promising = (r: JobRow) => !r.outreach_at && (r.fit ?? 0) >= cfg.outreach.minFit;
+  const promising = (r: JobRow) => !r.outreach_at && (r.fit ?? 0) >= cfg.outreach.minFit && !ledger.disowned(r.company);
   const applied = ledger.byStatus("submitted").filter((r) => promising(r) && r.packet_dir);
   const queue = [...applied, ...formless.filter(promising)].slice(0, cfg.quota.maxPerRun);
   for (const row of queue) {
@@ -355,7 +355,7 @@ export async function followUp(ctx: Omit<OutreachCtx, "prepare" | "researcher" |
   for (const due of dueFollowups(ledger, cfg.followup)) {
     if (sent >= cfg.outreach.maxPerDay) break;
     const threads = threadsOf(ledger, due.row);
-    if (!threads.length || (due.row.channel === "email" && unproven(ledger, due.row)) || ledger.reportedFake(due.row) || ledger.hasReplyInThread(due.row.id) || asksNoContact(ledger.job(due.row).description)) continue;
+    if (!threads.length || (due.row.channel === "email" && unproven(ledger, due.row)) || ledger.disowned(due.row.company) || ledger.hasReplyInThread(due.row.id) || asksNoContact(ledger.job(due.row).description)) continue;
     try {
       const path = await draftFollowup(ctx.llm, ledger, pool, due.row, due.n, due.days);
       await sendFollowup(mailbox, ledger, due.row, path, threads);

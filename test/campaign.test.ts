@@ -11,7 +11,7 @@ import { employerUrls, fillableUrls, hiringSystem } from "../src/lookup.ts";
 import { prune } from "../src/retention.ts";
 import { checkLiveness } from "../src/liveness.ts";
 import { Goal, type Job } from "../src/schema.ts";
-import { resting, takesWorkdayTurn, workdayAskedForPerson, workdayLetIn } from "../src/sendable.ts";
+import { matchesWaiting, takesWorkdayTurn, workdayAnswered } from "../src/sendable.ts";
 import type { SourceSet } from "../src/sources.ts";
 import { workspaceAt } from "../src/workspace.ts";
 import { HttpError } from "../src/util.ts";
@@ -474,20 +474,22 @@ test("Workday gets one search every two days however long applications wait ther
   assert.equal(takesWorkdayTurn(ledger), false);
 });
 
-test("when Workday keeps asking for a human check, its applications are handed to the person", () => {
-  const { ledger } = setup();
+test("a human check on Workday hands over what waits there, whatever stage it is at, within the limit per employer", () => {
+  const { ledger, ctx } = setup();
   const form = "https://acme.wd1.myworkdayjobs.com/jobs/job/Policy-Aide_R1";
-  ledger.addJobs([mk(1, { applyUrl: form }), mk(2)], "b:1");
-  for (const id of ["j1", "j2"]) ledger.setStatus(id, "matched", { fit: 90, screened: true });
+  const ask = () => workdayAnswered(ledger, form, { status: "needs_human", stop: "human_check" }, 50);
   const daysPaused = () => Math.round((Date.parse(ledger.meta("workdayPausedUntil")!) - Date.now()) / 86_400_000);
-  assert.equal(workdayAskedForPerson(ledger, 50), 0);
+  ledger.addJobs([mk(1, { applyUrl: form }), mk(2, { applyUrl: `${form}2`, company: "Org 1" }), mk(3, { applyUrl: `${form}3`, company: "Org 1" }), mk(4)], "b:1");
+  for (const id of ["j1", "j2", "j3", "j4"]) ledger.setStatus(id, "matched", { fit: 90, screened: true });
+  ledger.setStatus("j1", "ready", {});
+  assert.equal(ask(), 3);
   assert.equal(daysPaused(), 1);
-  workdayLetIn(ledger);
-  assert.equal(workdayAskedForPerson(ledger, 50), 0, "an application that went through starts the count again");
-  assert.equal(workdayAskedForPerson(ledger, 50), 0);
+  assert.deepEqual(["j1", "j2", "j4"].map((id) => ledger.get(id)!.status), ["needs_human", "needs_human", "matched"]);
+  assert.equal(matchesWaiting(ledger, ctx.cfg, "broad").person.length, ctx.cfg.quota.maxPerCompanyPer30Days);
+  assert.equal(ask(), 0);
   assert.equal(daysPaused(), 2);
-  assert.equal(workdayAskedForPerson(ledger, 50), 1);
-  assert.equal(daysPaused(), 4);
-  assert.ok(resting(ledger, form));
-  assert.deepEqual(["j1", "j2"].map((id) => [ledger.get(id)!.status, ledger.get(id)!.stop]), [["needs_human", "human_check"], ["matched", null]]);
+  workdayAnswered(ledger, form, { status: "submitted" }, 50);
+  ledger.setMeta("workdayPausedUntil", "");
+  ask();
+  assert.equal(daysPaused(), 1, "an application that went through starts the count again");
 });
