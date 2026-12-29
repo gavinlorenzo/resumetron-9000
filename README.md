@@ -67,6 +67,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 | Source | Key | Coverage | How it applies |
 |---|---|---|---|
 | Job index | None | About a million openings on employers' own boards, updated daily by the open-source [job-board-aggregator](https://github.com/Riley-Dorrington/job-board-aggregator). The AI reads the new titles closest to your goals and picks the ones worth opening | On Greenhouse, Lever, Ashby, Paylocity, BambooHR, Workable and Workday |
+| Employer registry | None | Greenhouse, Lever, Ashby and Paylocity employers the job index leaves out, from the list kept by the [career-ops](https://github.com/career-ops-hq/career-ops) contributors ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Each run reads some of their boards, so all of them come round every few days | Fills in and sends the form |
 | Greenhouse, Lever, Ashby, Paylocity, BambooHR and Workday boards | None | Employers it discovers. You can name ones on Greenhouse, Lever, Ashby and Workday yourself | Fills in and sends the form. On Workday, expect to pass a human check and press Submit yourself |
 | Workable boards | None | Employers you name or it discovers | Fills in the form, and you pass its human check with `resumetron finish` |
 | SmartRecruiters and Recruitee boards | None | Employers you name or it discovers | By email, or you finish it |

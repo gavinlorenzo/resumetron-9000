@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { Config } from "./config.ts";
+import { Registry, ashbyRemote } from "./registry.ts";
 import { Directory, type Opening, type TitlePicker } from "./directory.ts";
 import type { Home } from "./places.ts";
 import { tooMany, workdayReady } from "./sendable.ts";
@@ -118,7 +119,7 @@ async function ashby(board: string, name?: string): Promise<Job[]> {
         company: name ?? board,
         title: j.title,
         location: j.location ?? "",
-        remote: Boolean(j.isRemote) || isRemote(j.location),
+        remote: ashbyRemote(j) || isRemote(j.location),
         url: j.jobUrl,
         applyUrl: j.applyUrl ?? `${j.jobUrl}/application`,
         html: `${typeLine(j.employmentType)}${j.descriptionHtml ?? j.descriptionPlain ?? ""}`,
@@ -676,7 +677,7 @@ const TOKENS_PER_TITLE = 45;
 /** Live sources for one campaign. `root` is the workspace, which holds the day's copy of the job index and the Himalayas sign-in. */
 export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: string; rank: TitleRank; log: (s: string) => void; meter: Meter }): SourceSet {
   const directory = cfg.sources.directory
-    ? new Directory({ dir: join(camp.root, "cache"), goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays * 2, titles: Math.floor(cfg.quota.maxTokensPerRun / 3 / TOKENS_PER_TITLE), workday: workdayReady(cfg), rank: camp.rank, log: camp.log })
+    ? new Directory({ dir: join(camp.root, "cache"), goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays * 2, titles: Math.floor(cfg.quota.maxTokensPerRun / 3 / TOKENS_PER_TITLE), workday: workdayReady(cfg), rank: camp.rank, log: camp.log, registry: cfg.sources.registry ? new Registry({ path: join(camp.root, "cache", "boards.json.gz"), minutes: 3, log: camp.log }) : undefined })
     : undefined;
   return {
     async employerPosting(company, title, skip, refused) {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { Directory, type Opening, emptyPlaces } from "../src/directory.ts";
+import { Registry, ashbyRemote } from "../src/registry.ts";
 import { learnTitles } from "../src/match.ts";
 import { Goal } from "../src/schema.ts";
 
@@ -66,6 +67,43 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
 
   assert.equal((await d.find("Acme, Inc.", "Policy Analyst (Remote)"))?.[3], "https://jobs.lever.co/acme/1");
   assert.equal(downloads, 1, "one download a day");
+});
+
+test("employers the index leaves out are read from their own boards", async () => {
+  const root = join(dir, "registry");
+  const asked: string[] = [];
+  const boards: Record<string, string> = {
+    "greenhouse/n": ["newco", "gone"].map((b) => JSON.stringify({ ats: "greenhouse", region: "us", board: b, name: `${b} Inc` })).join("\n") + `\n${JSON.stringify({ ats: "greenhouse", region: "eu", board: "euco", name: "Euco" })}`,
+    "lever/a": JSON.stringify({ ats: "lever", region: "us", board: "acme", name: "Acme" }), // in the index already
+    "paylocity/p": JSON.stringify({ ats: "paylocity", board: "p-1", name: "Payco" }),
+  };
+  globalThis.fetch = (async (input: string) => {
+    const url = String(input);
+    asked.push(url);
+    if (url.endsWith("jobs_manifest.json")) return new Response(JSON.stringify({ chunks: ["c0.json.gz"] }));
+    if (url.endsWith("c0.json.gz")) return new Response(gzipSync(JSON.stringify([row(1, "Policy Analyst", "Remote - US")])));
+    const file = url.match(/employers\/boards\/(.+)\.ndjson$/)?.[1];
+    if (file) return boards[file] ? new Response(boards[file]) : new Response("", { status: 404 });
+    if (url.includes("/boards/newco/")) return new Response(JSON.stringify({ jobs: [{ id: 7, title: "Policy Aide", location: { name: "Remote - US" }, first_published: today }, { id: 8, title: "Policy Aide", location: { name: "Boston, MA" }, first_published: today }, { id: 9, title: "Policy Aide", location: { name: "Remote - US" }, first_published: "2020-01-01" }] }));
+    if (url.includes("paylocity.com")) return new Response(`<script>window.pageData = ${JSON.stringify({ Jobs: [{ JobId: 5, JobTitle: "Intake Clerk", LocationName: "Fully Remote", PublishedDate: today, IsRemote: false }] })};</script>`);
+    return new Response("", { status: 404 });
+  }) as typeof fetch;
+  const open = () => new Directory({ dir: root, goal: Goal.parse({ locations: ["Springfield"] }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, rank: learnTitles([]), registry: new Registry({ path: join(root, "boards.json.gz"), minutes: 1, log: () => {} }), log: () => {} });
+  const urls = async (d: Directory) => (await d.next(10, async (o) => o)).map((o) => o[3]).sort();
+  assert.deepEqual(await urls(open()), ["https://jobs.lever.co/acme/1"], "the first run doesn't wait for them");
+  const next = open();
+  assert.deepEqual(await urls(next), ["https://job-boards.greenhouse.io/newco/jobs/7", "https://jobs.lever.co/acme/1", "https://recruiting.paylocity.com/recruiting/Jobs/Details/5"]);
+  assert.equal(asked.some((u) => /euco|v0\/postings\/acme/.test(u)), false, "a board in the index, or in Europe, isn't read");
+  assert.equal((await next.find("Newco", "Policy Aide"))?.[0], "newco Inc");
+  asked.length = 0;
+  await urls(open());
+  assert.deepEqual(asked, [], "a board just read waits for its next turn");
+});
+
+test("a hybrid job on Ashby isn't remote", () => {
+  assert.equal(ashbyRemote({ isRemote: true, workplaceType: "Hybrid" }), false);
+  assert.equal(ashbyRemote({ isRemote: true, workplaceType: "Remote" }), true);
+  assert.equal(ashbyRemote({ isRemote: true, workplaceType: null }), true);
 });
 
 test("a place with no openings is named, once the index covers it", () => {

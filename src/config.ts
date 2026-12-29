@@ -130,6 +130,8 @@ export const Config = z.object({
     .object({
       /** A public daily index of openings on employers' own boards. Free, no key. */
       directory: z.boolean().default(true),
+      /** Reads the employers' boards the index leaves out, a few minutes on each run. Needs `directory`. */
+      registry: z.boolean().default(true),
       /** Free, keyless keyword search. Remote roles only, so used when goal.remoteOk is true. */
       himalayas: z.boolean().default(true),
       usajobs: z.object({ apiKeyEnv: z.string(), contactEmailEnv: z.string() }).optional(),

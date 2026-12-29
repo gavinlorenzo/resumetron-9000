@@ -5,6 +5,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { wantsPerson } from "./sendable.ts";
 import { companyKey, sameJob } from "./ledger.ts";
 import { fullState, type Home, placeProblem, statesIn } from "./places.ts";
+import { type Listed, type Registry } from "./registry.ts";
 import type { Goal } from "./schema.ts";
 import { errorMessage, normalize, shortHash } from "./util.ts";
 
@@ -22,6 +23,12 @@ const CLONED = 5;
 const CLONING_ACCOUNT = 15;
 /** Accounts that repost other employers' jobs on their own board. */
 const REPOSTERS = new Set(["jobgether", "Jobgether", "Weekday AI"]);
+
+/** The board in a posting's address. */
+const BOARD = /(?:greenhouse\.io|lever\.co|ashbyhq\.com)\/(?:embed\/job_app\?for=)?([^/?&]+)/i;
+const nameKey = (company: string) => companyKey(company).replace(/ /g, "");
+/** "Remote Clerk" in "Tulsa, OK". */
+const remoteInCity = (title: string, location: string) => /\b(remote|work from home)\b/i.test(title) && /^[A-Z][\w .'-]+, [A-Z]/.test(location) && !/remote/i.test(location);
 
 /** company, title, location, url, first seen (YYYY-MM-DD) */
 export type Opening = [company: string, title: string, location: string, url: string, seen: string];
@@ -68,19 +75,23 @@ export class Directory {
   /** Titles that may still be read in this run. */
   private left: number;
   private readonly path: string;
-  private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; titles: number; workday: boolean; rank: TitleRank; log: (s: string) => void };
+  /** A quick look for the words they exclude from titles. */
+  private readonly excluded: RegExp | undefined;
+  private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; titles: number; workday: boolean; rank: TitleRank; registry?: Registry; log: (s: string) => void };
 
   constructor(opts: Directory["opts"]) {
     this.opts = opts;
     this.left = opts.titles;
     this.path = join(opts.dir, "openings.json.gz");
+    const words = opts.goal.titleExclude.map((t) => normalize(t)).filter(Boolean);
+    this.excluded = words.length ? new RegExp(`(^| )(${words.join("|").replace(/\+/g, "\\+")})( |$)`) : undefined;
   }
 
   /** The next picked openings, the most promising titles first. Every title is put to `pick` once, however many openings are taken. */
   async next(limit: number, pick: TitlePicker, skip: (url: string) => boolean = () => false): Promise<Opening[]> {
     const cache = await this.load();
     const read = new Set(cache.read);
-    const all = this.left > 0 ? cache.openings.filter((o) => !read.has(shortHash(o[3]))) : [];
+    const all = this.left > 0 ? this.everything(cache).filter((o) => !read.has(shortHash(o[3]))) : [];
     let picked = cache.wanted ?? [];
     // The rest are read when they are needed. Openings that have to wait, such as Workday's during its pause, fill no places.
     const enough = () => picked.filter((o) => !skip(o[3])).length >= limit;
@@ -135,9 +146,9 @@ export class Directory {
 
   /** The employer's own opening for a job seen somewhere else. */
   async find(company: string, title: string): Promise<Opening | undefined> {
-    const key = companyKey(company).replace(/ /g, "");
+    const key = nameKey(company);
     if (key.length < 3) return undefined;
-    return (await this.load()).openings.find((o) => normalize(o[0]).replace(/ /g, "") === key && sameJob(o[1], title));
+    return this.everything(await this.load()).find((o) => nameKey(o[0]) === key && sameJob(o[1], title));
   }
 
   /** Has every title read again: with looser limits, one that was passed over may suit them now. */
@@ -152,9 +163,14 @@ export class Directory {
     return { onWorkday, elsewhere };
   }
 
+  /** The day's index, and the boards it leaves out. */
+  private everything(cache: Cache): Opening[] {
+    return [...cache.openings, ...(this.opts.registry?.openings() ?? [])];
+  }
+
   private async load(): Promise<Cache> {
     if (this.cache) return this.cache;
-    const { goal, home, log } = this.opts;
+    const { goal, home, log, registry } = this.opts;
     const key = shortHash(JSON.stringify([goal.locations, goal.remoteOk, goal.remoteOnly, goal.titleExclude, goal.eligibility.yearsExperience, home.country, home.state, this.opts.workday, goal.targetRoles, [...FILLABLE]]));
     const aim = shortHash(JSON.stringify(goal.targetRoles));
     let old: Cache | undefined;
@@ -165,11 +181,20 @@ export class Directory {
     }
     if (old && (old.aim ?? aim) !== aim) Object.assign(old, { read: [], wanted: [] });
     if (old) old.aim = aim;
-    if (old && old.key === key && Date.now() - Date.parse(old.at) < 20 * 3_600_000) return (this.cache = old);
+    const known = old;
+    // The very first run has plenty in the index, and someone waiting to see it work.
+    const readMore = async () => {
+      if (known) await registry?.read(key, (jobs) => this.suiting(jobs)).catch((e) => log(`  employers' boards outside the job index not read: ${errorMessage(e)}`));
+    };
+    if (old && old.key === key && Date.now() - Date.parse(old.at) < 20 * 3_600_000) {
+      this.cache = old;
+      await readMore();
+      return this.cache;
+    }
     try {
       const { openings, onWorkday, elsewhere } = await this.download();
-      const live = new Set(openings.map((o) => shortHash(o[3])));
-      const known = old; // another town adds openings, and only those are new
+      // Another town adds openings, and only those are new.
+      const live = new Set([...openings, ...(registry?.openings() ?? [])].map((o) => shortHash(o[3])));
       this.cache = { at: new Date().toISOString(), key, places: goal.locations, aim, openings, onWorkday, elsewhere, read: (known?.read ?? []).filter((id) => live.has(id)), wanted: (known?.wanted ?? []).filter((o) => live.has(shortHash(o[3]))) };
       this.save(this.cache);
       log(`  job index: ${openings.length.toLocaleString("en-US")} openings you could apply to, from employers' own boards`);
@@ -178,11 +203,12 @@ export class Directory {
       log(`  job index: using the copy from ${old.at.slice(0, 10)} (${errorMessage(e)})`);
       this.cache = old;
     }
+    await readMore();
     return this.cache;
   }
 
   private async download(): Promise<{ openings: Opening[]; onWorkday: number; elsewhere: number }> {
-    const { goal, home, maxAgeDays, workday } = this.opts;
+    const { goal, home, maxAgeDays, workday, registry } = this.opts;
     let onWorkday = 0;
     let elsewhere = 0;
     const mine = fullState(home.state);
@@ -193,7 +219,7 @@ export class Directory {
     };
     const chunks: string[] = JSON.parse((await get("jobs_manifest.json")).toString("utf8")).chunks;
     const oldest = new Date(Date.now() - maxAgeDays * 86_400_000).toISOString();
-    const excluded = goal.titleExclude.length ? new RegExp(`(^| )(${goal.titleExclude.map((t) => normalize(t)).filter(Boolean).join("|").replace(/\+/g, "\\+")})( |$)`) : null;
+    const indexed = new Set<string>();
     let senior = 0;
     const out: { opening: Opening; clones: Set<string>; account: Set<string> }[] = [];
     // Lead-generation accounts clone one "remote" job across dozens of cities. Employers list a remote job by state.
@@ -203,24 +229,22 @@ export class Directory {
     const worker = async () => {
       for (let file = queue.shift(); file; file = queue.shift()) {
         for (const j of JSON.parse(gunzipSync(await get(file)).toString("utf8")) as any[]) {
+          const board = String(j.url).match(BOARD)?.[1];
+          indexed.add(`${j.ats}/${nameKey(j.company ?? "")}`.toLowerCase());
+          if (board) indexed.add(`${j.ats}:${board}`.toLowerCase());
           if (!FILLABLE.has(j.ats) || !j.url || !j.title || j.is_recruiter || REPOSTERS.has(j.company) || (j.first_seen ?? "") < oldest) continue;
           const location = String(j.location ?? "");
           const clones = citiesOf(`${j.company}|${normalize(j.title)}`);
           const account = citiesOf(j.company);
-          if (/\b(remote|work from home)\b/i.test(j.title) && /^[A-Z][\w .'-]+, [A-Z]/.test(location) && !/remote/i.test(location)) {
+          if (remoteInCity(j.title, location)) {
             clones.add(location);
             account.add(location);
           }
           const remote = j.remote === true || /\bremote\b/i.test(`${location} ${j.title}`);
-          if (excluded?.test(normalize(j.title)) && excludedWord(j.title, goal)) continue;
-          if (placeProblem({ location, title: j.title, remote }, goal, home)) {
-            if (mine && !remote && !goal.remoteOnly && statesIn(location).includes(mine)) elsewhere++;
-            continue;
-          }
-          if (tooSenior(j.title, goal)) {
-            senior++;
-            continue;
-          }
+          const no = this.problem(j.title, location, remote);
+          if (no === "place" && mine && !remote && !goal.remoteOnly && statesIn(location).includes(mine)) elsewhere++;
+          if (no === "senior") senior++;
+          if (no) continue;
           if (j.ats === "Workday" && !workday) {
             onWorkday++;
             continue;
@@ -231,8 +255,24 @@ export class Directory {
     };
     await Promise.all(Array.from({ length: 6 }, worker));
     if (senior) this.opts.log(`  left out ${senior.toLocaleString("en-US")} job titles that ask for more than ${goal.eligibility.yearsExperience} year(s) of experience, such as managers and directors. A role named in targetRoles is always kept.`);
+    await registry?.update((ats, board, name) => indexed.has(`${ats}/${nameKey(name)}`) || indexed.has(`${ats}:${board}`.toLowerCase())).catch((e) => this.opts.log(`  the list of other employers' boards wasn't updated: ${errorMessage(e)}`));
     const openings = out.filter((o) => o.clones.size < CLONED && o.account.size < CLONING_ACCOUNT).map((o) => o.opening);
     return { openings, onWorkday, elsewhere };
+  }
+
+  /** Why an opening isn't for this person, going by its title and place. */
+  private problem(title: string, location: string, remote: boolean): "excluded" | "place" | "senior" | undefined {
+    const { goal, home } = this.opts;
+    if (this.excluded?.test(normalize(title)) && excludedWord(title, goal)) return "excluded";
+    if (placeProblem({ location, title, remote }, goal, home)) return "place";
+    return tooSenior(title, goal) ? "senior" : undefined;
+  }
+
+  /** The jobs on one employer's board that suit, by the same rules as the index. */
+  private suiting(jobs: Listed[]): Listed[] {
+    const oldest = new Date(Date.now() - this.opts.maxAgeDays * 86_400_000).toISOString().slice(0, 10);
+    if (new Set(jobs.filter((j) => remoteInCity(j.title, j.location)).map((j) => j.location)).size >= CLONING_ACCOUNT) return [];
+    return jobs.filter((j) => j.title && j.url && j.posted >= oldest && !this.problem(j.title, j.location, j.remote));
   }
 
   private save(cache: Cache): void {

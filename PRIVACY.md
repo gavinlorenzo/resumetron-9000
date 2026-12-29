@@ -16,7 +16,7 @@ Your CV pool, goals, standing answers, application packets, ledger and logs live
   - It sends mail to employers only when your settings allow it, and only to an address in the job posting or one published on a public page about that employer. It also sends summaries, and employers' interview requests and offers, to your own address or the one you set.
 - **Himalayas**, if you connect an account with `resumetron himalayas`: the tool asks for the application links of jobs that suit you, and Himalayas records them in your account.
 - **Web search and public pages.** To find an employer's own posting and hiring contacts, the search tool you configure receives the company name, job title and location, never anything about you.
-- **GitHub** serves the daily job index. The download is the same for everyone, and it is searched on your computer.
+- **GitHub** serves the daily job index and a list of employers' job boards. The downloads are the same for everyone, and they are searched on your computer. The boards on that list are read from the employers' hiring systems, which see your IP address and nothing about you.
 
 ## Google sign-in
 
