@@ -21,13 +21,13 @@ import { formsRead, leastFit, matchesWaiting, resting, workdayAnswered } from ".
 import { passOn, sendFollowup, threadsOf } from "./outreach.ts";
 import { type Packet, packetIn } from "./packets.ts";
 import { printApplication, printQueue, queueData } from "./views.ts";
-import { answerQuestion, askAhead, openQuestions, releaseAnswered } from "./questions.ts";
+import { answerQuestion, askAhead, changedSince, openQuestions, releaseAnswered } from "./questions.ts";
 import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
 import { WORKER, supervise } from "./supervise.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
 import { createLlm, meter } from "./llm/index.ts";
 import { importPool, interview, readSource } from "./onboard.ts";
-import { FIRST_STEP, processForm } from "./apply.ts";
+import { FIRST_STEP, applicant, processForm } from "./apply.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { run } from "./pipeline.ts";
@@ -193,7 +193,10 @@ program
     initWorkspace(w, provider);
     log(`Your job search lives in ${w.root}`);
     log(provider ? `Found ${provider.name}. ${w.config} says which AI is used.` : `No AI provider found. Install Claude Code or set ANTHROPIC_API_KEY or OPENAI_API_KEY, then run this again. Any other provider goes in ${w.config}.`);
-    if (!provider) return;
+    if (!provider) {
+      process.exitCode = 1;
+      return;
+    }
     if (files.length) await importFiles(w, files);
     if (!existsSync(w.pool)) return log("\nNext: resumetron init <your resume>");
     if (!existsSync(w.goal) && process.stdin.isTTY) await runInterview(w);
@@ -294,6 +297,7 @@ program
       };
       log(`${job.company} | ${job.title}`);
       const packet = await preparePacket(ctx, job, "tailored");
+      if (packet.unanswered) log(`The posting tells applicants to write about this in the letter, and nothing you've said answers it, so the letter leaves it out: ${packet.unanswered}`);
       log(`Wrote ${packet.dir}`);
     }, { needGoal: false }),
   );
@@ -384,17 +388,17 @@ program
           const tally = await run(ctx, { dryRun: o.dryRun, mode: o.mode });
           runLog(`\nDone. ${Object.entries(tally).map(([k, v]) => `${k}: ${v}`).join(", ") || "nothing to do"}.`);
           if (ctx.ledger.byStatus("ready", "needs_human").length) runLog("Some applications need something from you: resumetron queue");
-        } catch (e) {
-          // Nobody watches a scheduled run, so the next command they use says what went wrong.
-          ctx.ledger.setMeta("lastFailure", `${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC: ${errorMessage(e)}`);
-          runLog(`This run stopped: ${e instanceof Error ? e.stack : e}`);
-          throw e;
         } finally {
           const p = prune(ctx.ws, ctx.ledger, ctx.cfg.retention);
           const cleaned = Object.entries(p).filter(([, v]) => v > 0);
           if (cleaned.length) runLog(`Cleanup: ${cleaned.map(([k, v]) => `${k} ${v}`).join(", ")}`);
         }
       });
+    } catch (e) {
+      // Nobody watches a scheduled run, so the next command they use says what went wrong. A mistake in one of their files counts too.
+      runLog(`This run stopped: ${e instanceof Error ? e.stack : e}`);
+      await withLedger((ledger) => ledger.setMeta("lastFailure", `${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC: ${errorMessage(e)}`), w);
+      throw e;
     } finally {
       ended = true;
       release();
@@ -825,14 +829,14 @@ program
 
 program
   .command("repack").helpGroup("Looking inside:")
-  .argument("[ids...]", "jobs to rebuild (default: every application waiting on you)")
+  .argument("[ids...]", "jobs to rebuild (default: every waiting application that something you changed affects)")
   .description("rebuild the resume and cover letter for waiting applications after the pool, goal or answers change, and re-check the form (never submits)")
   .action(async (ids: string[]) =>
     alone(() => withCtx(async (ctx) => {
       const rows = ids.length
         ? ids.map((id) => ctx.ledger.must(id))
-        : ctx.ledger.byStatus("ready", "needs_human");
-      if (!rows.length) return log("Nothing waiting to rebuild.");
+        : await changedSince(ctx.ws, ctx.ledger, applicant(ctx), ctx.llm);
+      if (!rows.length) return log("Nothing you changed affects a waiting application.");
       for (const row of rows) {
         if (!["matched", "ready", "needs_human", "failed", "skipped"].includes(row.status)) {
           log(`${row.id.slice(0, 8)} is ${row.status}; only unsent applications are rebuilt`);

@@ -90,6 +90,13 @@ async function verifyBoards(companies: Goal["companies"], log: (s: string) => vo
 // ---------- Import: free-form documents -> structured pool.yaml ----------
 
 export async function readSource(path: string): Promise<string> {
+  const text = await textIn(path);
+  // A scanned resume is a picture of one.
+  if (/\.(pdf|docx)$/i.test(path) && (text.match(/\p{L}/gu) ?? []).length < 50) throw new Error(`${path} has almost no text I can read, so it may be a scan or a picture. Use the Word file it was made from, or paste its text into a .txt file.`);
+  return text;
+}
+
+async function textIn(path: string): Promise<string> {
   const ext = extname(path).toLowerCase();
   if (ext === ".pdf") {
     const { extractText } = await import("unpdf");

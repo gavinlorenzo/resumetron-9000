@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { checkGates } from "../src/gates.ts";
 import { postingSignals, payTransparencyPlace } from "../src/legitimacy.ts";
@@ -528,6 +528,36 @@ test("jobs are printed newest first, and only when every date can be read", asyn
   const order = (...entries: object[]) => (newestFirst({ contact: { name: "A", links: [] }, sections: [{ key: "x", type: "experience", heading: "Experience", entries }] } as any).sections[0].entries as any[]).map((x) => x.id);
   assert.deepEqual(order(e("a", "2019 - 2022"), e("b", "June 2023 - Present"), e("c", "Jan 2022 - Aug 2023"), e("d", "03/2023 - 05/2023")), ["b", "c", "d", "a"]);
   assert.deepEqual(order(e("a", "2019 - 2022"), e("b", "a few summers")), ["a", "b"]);
+});
+
+test("a scheduled run that can't read a file says so to the next command", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { Ledger } = await import("../src/ledger.ts");
+  const root = mkdtempSync(join(tmpdir(), "rt-broken-"));
+  const cli = (...args: string[]) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "src/cli.ts", "--home", root, ...args], { encoding: "utf8" });
+  writeFileSync(join(root, "config.yaml"), "provider: { type: command, command: none }\n");
+  writeFileSync(join(root, "pool.yaml"), readFileSync("examples/pool.example.yaml"));
+  writeFileSync(join(root, "goal.yaml"), readFileSync("examples/goal.example.yaml"));
+  assert.match(cli("queue").stdout, /Nothing is waiting for you/);
+  writeFileSync(join(root, "answers.yaml"), "answers: [oops\n");
+  assert.equal(cli("run", "--dry-run").status, 1);
+  const ledger = new Ledger(join(root, "ledger.db"));
+  assert.match(ledger.meta("lastFailure") ?? "", /answers\.yaml/);
+  ledger.close();
+  assert.match(readFileSync(join(root, "logs", `run-${new Date().toISOString().slice(0, 10)}.log`), "utf8"), /This run stopped/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("a scanned resume and a schedule that makes no sense are refused", async () => {
+  const { readSource } = await import("../src/onboard.ts");
+  const { describeSchedule } = await import("../src/schedule.ts");
+  const file = join(mkdtempSync(join(tmpdir(), "rt-scan-")), "scan.pdf");
+  // A one-page PDF with nothing written on it.
+  writeFileSync(file, "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]>>endobj\ntrailer<</Root 1 0 R>>\n");
+  await assert.rejects(readSource(file), /almost no text/);
+  rmSync(dirname(file), { recursive: true, force: true });
+  for (const bad of [{ everyHours: NaN }, { everyHours: 48 }, { everyHours: 0.5 }, { at: "25:99" }]) assert.throws(() => describeSchedule(bad), /--(every|at) takes/);
+  assert.match(describeSchedule({ everyHours: 4, at: "09:00" }), /4/);
 });
 
 test("cron runs through the person's shell, so it finds what they have set up", async () => {

@@ -45,8 +45,10 @@ const doubt = (r: JobRow) => (/\b(verify|legitimate|legitimacy|is real|reads lik
 export const posting = (url?: string) => (url && new URL(url).pathname.length > 1 ? url : undefined);
 export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]): void {
   const line = (r: { id: string; company: string; title: string; fit: number | null }) => `  ${r.id.slice(0, 8)}  ${r.company} | ${r.title}${r.fit != null ? `  (fit ${r.fit})` : ""}`;
+  let empty = true;
   const section = (title: string, lines: string[], max = 10) => {
     if (!lines.length) return;
+    empty = false;
     log(`\n${title}`);
     for (const l of lines.slice(0, max)) log(l);
     if (lines.length > max) log(`  ...and ${lines.length - max} more`);
@@ -93,6 +95,7 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
   section(`${cfg.submit === "auto" ? "Next to go out" : "Next to be prepared for you"} (${queued.length})`, queued.map((r) => `${line(r)}${doubt(r)}`), 5);
   if (held) log(`  ${held} more wait: the limit is ${cfg.quota.maxPerCompanyPer30Days} applications per employer in 30 days`);
   section("Good matches to finish yourself (open the link, or resumetron apply <id> --handoff)", yours.map((r) => `${line(r)}${doubt(r)}\n            ${posting(screenOf(r).employerUrl) ?? r.url}${/myworkdayjobs\.com/.test(`${r.url} ${r.apply_url ?? ""}`) && !cfg.workday.createAccounts ? "  (Workday: Resumetron can send these once you allow accounts, see the README)" : ""}`));
+  if (empty) log("Nothing is waiting for you, and nothing has been sent yet. `resumetron run` looks for jobs.");
 }
 
 export function printApplication(ledger: Ledger, id: string): void {

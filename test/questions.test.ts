@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -105,6 +105,36 @@ test("a date a form wants in full is read again with its format, so a year alone
   assert.equal(readFields(dir)!.fields[0].format, "MM/DD/YYYY");
   ledger.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("rebuilding waiting applications leaves out the ones nothing has changed for", async () => {
+  const { changedSince } = await import("../src/questions.ts");
+  const { writeFieldsFile } = await import("../src/packets.ts");
+  const { applicantKey } = await import("../src/forms/judge.ts");
+  const { Ledger } = await import("../src/ledger.ts");
+  const ledger = new Ledger(":memory:");
+  const root = mkdtempSync(join(tmpdir(), "rt-changed-"));
+  const ws = { pool: join(root, "pool.yaml"), goal: join(root, "goal.yaml") };
+  const later = new Date(Date.now() + 60_000);
+  writeFileSync(ws.pool, "");
+  const who = { pool: examplePool(), bank: { answers: [{ match: "weekends", answer: "No weekends" }] } };
+  const boxes = { done: { label: "Weekends?", kind: "text", required: true, status: "fill", source: "llm", value: "No" }, open: { label: "Why did you leave?", kind: "text", required: true, status: "needs_human", reason: "?" } } as const;
+  // j1 is up to date, j2 still has a question open, and j3 was decided before they said something new.
+  for (const [id, field, key] of [["j1", "done", applicantKey(who)], ["j2", "open", "old"], ["j3", "done", "old"]] as const) {
+    const dir = join(root, id);
+    mkdirSync(dir);
+    ledger.addJobs([{ id, source: "x", company: id, title: "Clerk", location: "", url: id, applyUrl: id, description: "", remote: true, autoApplicable: true } as any], "q:1");
+    ledger.setStatus(id, "needs_human", { packet_dir: dir, force: true });
+    writeFieldsFile(dir, { resumeText: "x", key, fields: [boxes[field]] });
+    writeFileSync(join(dir, "packet.json"), "{}");
+    utimesSync(join(dir, "packet.json"), later, later);
+  }
+  const llm = { complete: async () => ({ text: JSON.stringify({ questions: [{ id: "Q1", verdict: "ask", answer: null, basis: null, rulesOut: false }] }), usage: { input: 1, output: 1, cached: 0 } }) } as any;
+  assert.deepEqual((await changedSince(ws, ledger, who, llm)).map((r) => r.id), ["j3"]);
+  utimesSync(ws.pool, new Date(later.getTime() + 60_000), new Date(later.getTime() + 60_000));
+  assert.equal((await changedSince(ws, ledger, who, llm)).length, 3, "a changed resume changes them all");
+  ledger.close();
+  rmSync(root, { recursive: true, force: true });
 });
 
 test("a year alone never goes in a month and year box, and a job they still have needs no end date", async () => {

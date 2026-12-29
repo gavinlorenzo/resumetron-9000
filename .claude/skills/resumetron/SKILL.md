@@ -52,7 +52,7 @@ keywords: [policy, legislation, research]     # 8 to 20 terms a good posting wou
 locations: ["Springfield, IL", "Chatham, IL", "Rochester, IL"]   # name every town they'd commute to, with the state
 remoteOk: true
 minSalary: 45000            # yearly, or null
-dealbreakers: [unpaid, full-time]
+dealbreakers: [unpaid, commission only]
 blockedCompanies: []        # employers to avoid, by name; a change also drops applications not sent yet
 eligibility: { needsSponsorship: false, usCitizen: true, clearance: null, yearsExperience: 1, degree: bachelor, languages: [English, Spanish (conversational)] }   # degree: the highest they have finished; none for a student working toward their first. Give each language its level unless they are fluent
 notes: "Why this plan."

@@ -41,6 +41,9 @@ export function checkSchedule(spec: ScheduleSpec): string {
 const windowless = (cmd: string) => `conhost.exe --headless ${cmd}`;
 
 export function describeSchedule(spec: ScheduleSpec): string {
+  const { everyHours: every, at } = spec;
+  if (every !== undefined && !(Number.isInteger(every) && every >= 1 && every <= 23)) throw new Error("--every takes a whole number of hours from 1 to 23");
+  if (at !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) throw new Error("--at takes a time from 00:00 to 23:59, such as 09:00");
   const cmd = runCommand(spec);
   if (process.platform === "win32") {
     const when = spec.everyHours ? `/SC HOURLY /MO ${spec.everyHours}` : `/SC DAILY /ST ${spec.at ?? "09:00"}`;

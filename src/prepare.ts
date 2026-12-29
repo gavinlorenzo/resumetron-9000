@@ -45,6 +45,7 @@ export async function preparePacket(ctx: Ctx, job: Job, mode: Config["mode"], st
     JSON.stringify(
       {
         job: { id: job.id, company: job.company, title: job.title, url: job.url, applyUrl: job.applyUrl },
+        asks,
         mode,
         standard: standard?.name,
         plan,

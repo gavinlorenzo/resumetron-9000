@@ -1,3 +1,5 @@
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { type Applicant, applicantKey, judge, aboutAsker, aboutThisJob, sentStatement } from "./forms/judge.ts";
 import { AI_CHECK, wontFit, APPLIED_BEFORE, HISTORY_DATE, bareDate, notOffered, malformed, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
@@ -169,6 +171,20 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
     released++;
   }
   return released;
+}
+
+/** Waiting applications that would come out differently now. One that still has a question open waits for its answer. */
+export async function changedSince(ws: Pick<Workspace, "pool" | "goal">, ledger: Ledger, applicant: Applicant, llm: Llm): Promise<JobRow[]> {
+  const waiting = ledger.byStatus("ready", "needs_human");
+  await releaseAnswered(ledger, applicant, llm);
+  const edited = Math.max(...[ws.pool, ws.goal].filter((p) => existsSync(p)).map((p) => statSync(p).mtimeMs));
+  return waiting.filter((row) => {
+    const now = ledger.must(row.id);
+    if (now.status === "skipped") return false; // an answer ruled it out
+    const documents = join(row.packet_dir ?? "", "packet.json");
+    if (!row.packet_dir || !existsSync(documents) || statSync(documents).mtimeMs < edited || now.status !== row.status) return true;
+    return readFields(row.packet_dir)?.key !== applicantKey(applicant, ledger.sentTo(row.company));
+  });
 }
 
 type Resolved = Extract<Resolution, { status: "fill" }> extends infer R ? Omit<R, "field"> : never;
