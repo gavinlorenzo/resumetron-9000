@@ -43,6 +43,7 @@ export interface Listed {
   location: string;
   remote: boolean;
   url: string;
+  /** YYYY-MM-DD, or empty when the board doesn't say. */
   posted: string;
 }
 
@@ -70,7 +71,7 @@ const LISTS: Record<System, (board: string) => Promise<Listed[]>> = {
     ((await fetchJson(`https://${encodeURIComponent(board)}.pinpointhq.com/postings.json`)).data ?? []).map((j: any) => {
       const remote = j.workplace_type === "remote";
       const place = [j.location?.city, j.location?.province].filter(Boolean).join(", ");
-      return { title: j.title, location: (remote ? j.location?.name || "Remote" : place || j.location?.name) ?? "", remote, url: `https://${board}.pinpointhq.com/en/postings/${String(j.path).match(/[0-9a-f-]{36}/i)?.[0]}`, posted: day(undefined) };
+      return { title: j.title, location: (remote ? j.location?.name || "Remote" : place || j.location?.name) ?? "", remote, url: `https://${board}.pinpointhq.com/en/postings/${String(j.path).match(/[0-9a-f-]{36}/i)?.[0]}`, posted: "" };
     }),
   paylocity: async (board) => {
     const page = await (await politeFetch(`https://recruiting.paylocity.com/Recruiting/Jobs/All/${encodeURIComponent(board)}`)).text();

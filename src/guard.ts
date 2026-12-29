@@ -48,6 +48,13 @@ const CHANGES: [RegExp, Quantity["kind"], number][] = [
   [/\bdoubl(?:ed|ing)\b(?! as\b)/gi, "mult", 2],
   [/\btripl(?:ed|ing)\b/gi, "mult", 3],
   [/\bquadrupl(?:ed|ing)\b/gi, "mult", 4],
+  [/\btwofold\b|\btwice (?:the|as (?:many|much))\b/gi, "mult", 2],
+  [/\bthreefold\b/gi, "mult", 3],
+  [/\bfourfold\b/gi, "mult", 4],
+  [/\bfivefold\b/gi, "mult", 5],
+  [/\btenfold\b/gi, "mult", 10],
+  [/\bby (?:a|one)[- ]third\b|\ba third (?:more|less|fewer|faster)\b/gi, "pct", 33],
+  [/\bby (?:a|one)[- ]quarter\b|\ba quarter (?:more|less|fewer|faster)\b/gi, "pct", 25],
 ];
 
 /** Every number in the text, with its kind and full value. */

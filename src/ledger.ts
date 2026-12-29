@@ -82,6 +82,8 @@ export interface ScreenDetail {
   emailed?: boolean;
   /** The company said this posting isn't its own. */
   fake?: boolean;
+  /** The site wanted a person when the tool sent it, whoever finished it afterwards. */
+  askedForPerson?: 1;
 }
 
 export const screenOf = (row: Pick<JobRow, "screen">): ScreenDetail => (row.screen ? JSON.parse(row.screen) : {});
@@ -515,6 +517,7 @@ export class Ledger {
          WHERE id = ?`,
       )
       .run(status, fields.fit ?? null, fields.reason ?? null, fields.stop ?? null, fields.packet_dir ?? null, t, fields.screened ? t : null, status, t, status, t, id);
+    if (fields.stop === "human_check" && fields.reason?.includes("asked for a human check")) this.db.prepare("UPDATE jobs SET screen = json_set(COALESCE(screen, '{}'), '$.askedForPerson', 1) WHERE id = ?").run(id);
   }
 
   /** Recorded before anything is sent, so a crash right after can't lead to a second application. */
@@ -539,9 +542,9 @@ export class Ledger {
     return rows.map((r) => this.job(r));
   }
 
-  /** The forms that took an application or asked for a human check, in the past `days`. */
+  /** The forms that took an application from the tool or asked for a human check, in the past `days`. One a person finished still asked. */
   sentOrChecked(days: number): { url: string; sent: 0 | 1 }[] {
-    return this.db.prepare("SELECT apply_url AS url, status = 'submitted' AS sent FROM jobs WHERE (status = 'submitted' OR stop = 'human_check') AND COALESCE(submitted_at, updated_at, discovered_at) >= ?").all(daysAgo(days)) as { url: string; sent: 0 | 1 }[];
+    return this.db.prepare("SELECT apply_url AS url, json_extract(screen, '$.askedForPerson') IS NULL AS sent FROM jobs WHERE (status = 'submitted' OR json_extract(screen, '$.askedForPerson') IS NOT NULL) AND COALESCE(submitted_at, updated_at, discovered_at) >= ?").all(daysAgo(days)) as { url: string; sent: 0 | 1 }[];
   }
 
   /** Puts back this past week's jobs that only fell short of a bar that has since been lowered. */

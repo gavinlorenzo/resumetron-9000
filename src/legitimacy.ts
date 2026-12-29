@@ -82,7 +82,7 @@ export function fakeListings(job: Job, listings: Job[]): string | undefined {
   if (typists >= MANY_TYPISTS) return `the employer advertises ${typists} different remote typing jobs, as fake ones do`;
   const pay = alike.flatMap((j) => j.salaryMin ?? salaryRange(j.description).salaryMin ?? []).sort((a, b) => a - b);
   const usual = pay[Math.floor(pay.length / 2)];
-  if (typists && pay.length >= MANY_CLERKS && usual >= CLERK_PAY) return `the employer advertises ${alike.length} different remote clerk jobs, typing among them, for about $${Math.round(usual / 2080)} an hour, as fake ones do`;
+  if (typists >= 2 && pay.length >= MANY_CLERKS && usual >= CLERK_PAY) return `the employer advertises ${alike.length} different remote clerk jobs, typing among them, for about $${Math.round(usual / 2080)} an hour, as fake ones do`;
   return undefined;
 }
 

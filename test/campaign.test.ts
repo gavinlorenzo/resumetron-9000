@@ -499,7 +499,7 @@ test("a hiring system that keeps asking for a person goes last, by what happened
   const strict = (n: number) => `https://jobs.ashbyhq.com/org${n}/${n}/application`;
   const open = (n: number) => `https://job-boards.greenhouse.io/org${n}/jobs/${n}`;
   ledger.addJobs(Array.from({ length: 20 }, (_, i) => mk(i, { applyUrl: i < 10 ? strict(i) : open(i), autoApplicable: true })), "b:1");
-  const stop = (i: number) => ledger.setStatus(`j${i}`, "needs_human", { reason: "asked", stop: "human_check", force: true });
+  const stop = (i: number) => ledger.setStatus(`j${i}`, "needs_human", { reason: "the site asked for a human check with a CAPTCHA", stop: "human_check", force: true });
   for (let i = 0; i < 7; i++) stop(i);
   assert.equal(needsPerson(ledger)(strict(99)), false, "too few to tell");
   stop(7);
@@ -508,7 +508,9 @@ test("a hiring system that keeps asking for a person goes last, by what happened
   assert.equal(needsPerson(ledger)(open(99)), false);
   for (const id of ["j8", "j11"]) ledger.setStatus(id, "matched", { fit: 90, screened: true });
   assert.deepEqual(matchesWaiting(ledger, ctx.cfg, "broad").queued.map((r) => r.id), ["j11"]);
-  for (const id of ["j8", "j9"]) ledger.setStatus(id, "submitted", { force: true });
-  ledger.setStatus("j0", "submitted", { force: true });
+  for (const id of ["j0", "j1", "j2", "j3"]) ledger.setStatus(id, "submitted");
+  assert.equal(needsPerson(ledger)(strict(99)), true, "the ones a person finished still asked for one");
+  ledger.addJobs([20, 21, 22, 23].map((i) => mk(i, { applyUrl: strict(i) })), "b:1");
+  for (const id of ["j8", "j9", "j20", "j21"]) ledger.setStatus(id, "submitted", { force: true });
   assert.equal(needsPerson(ledger)(strict(99)), false, "once enough go through, they count again");
 });

@@ -127,10 +127,10 @@ export class Directory {
     return page;
   }
 
-  /** The ones that can go out without a person, then by how promising the title looks, then newest. */
+  /** By how promising the title looks, then the ones that can go out without a person, then newest. */
   private closestFirst(openings: Opening[]): Opening[] {
     const near = new Map(openings.map((o) => [o, this.opts.rank(o[1], relevance({ title: o[1], description: "" }, this.opts.goal.targetRoles, []))]));
-    return [...openings].sort((a, b) => Number(this.opts.wantsPerson(a[3])) - Number(this.opts.wantsPerson(b[3])) || near.get(b)! - near.get(a)! || b[4].localeCompare(a[4]));
+    return [...openings].sort((a, b) => near.get(b)! - near.get(a)! || Number(this.opts.wantsPerson(a[3])) - Number(this.opts.wantsPerson(b[3])) || b[4].localeCompare(a[4]));
   }
 
   /** Call when every opening handed out has been read. The ones whose boards didn't answer come up again on the next run. */
@@ -273,7 +273,7 @@ export class Directory {
   private suiting(jobs: Listed[]): Listed[] {
     const oldest = new Date(Date.now() - this.opts.maxAgeDays * 86_400_000).toISOString().slice(0, 10);
     if (new Set(jobs.filter((j) => remoteInCity(j.title, j.location)).map((j) => j.location)).size >= CLONING_ACCOUNT) return [];
-    return jobs.filter((j) => j.title && j.url && j.posted >= oldest && !this.problem(j.title, j.location, j.remote));
+    return jobs.filter((j) => j.title && j.url && (!j.posted || j.posted >= oldest) && !this.problem(j.title, j.location, j.remote));
   }
 
   private save(cache: Cache): void {

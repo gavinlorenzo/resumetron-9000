@@ -87,7 +87,7 @@ const job = (description: string, extra: Partial<Job> = {}): Job => ({
 
 test("an employer with a wall of easy remote jobs is taken for a fake one, and real ones are not", () => {
   const posting = (title: string, pay: string, extra: object = {}) => job(`Pay: $${pay} / hour\nHelp our customers.`, { title, company: "Clearwater Tasks", ...extra });
-  const wall = ["Data Entry Assistant", "Call Center Agent", "Phone Support Specialist", "Technical Support Specialist", "Administrative Assistant"].map((t) => posting(t, "28.00 - $32.00"));
+  const wall = ["Data Entry Assistant", "Call Center Agent", "Phone Support Specialist", "Technical Support Specialist", "Remote Typist"].map((t) => posting(t, "28.00 - $32.00"));
   assert.match(fakeListings(wall[1], wall)!, /5 different remote clerk jobs/);
   assert.equal(fakeListings(posting("Policy Analyst", "28.00 - $32.00"), wall), undefined, "only the easy jobs themselves");
   const ordinary = wall.map((j) => posting(j.title, "15.00 - $18.00"));
@@ -575,6 +575,7 @@ test("a change in size told in words needs a source like any number", async () =
   const { unbackedNumbers } = await import("../src/guard.ts");
   assert.deepEqual(unbackedNumbers("Cut call wait times by half and doubled sign-ups", "Answered calls and signed people up"), ["by half", "doubled"]);
   assert.deepEqual(unbackedNumbers("Cut wait times by half and doubled sales", "Cut wait times 50%; sales grew 2x"), []);
+  assert.deepEqual(unbackedNumbers("Handled twice the usual volume, cut waste by a third and grew sales fourfold", "Handled orders and cut waste"), ["twice the", "fourfold", "by a third"]);
   assert.deepEqual(unbackedNumbers("Doubled as cashier during half-day shifts", "Also worked the register"), []);
 });
 
