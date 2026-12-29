@@ -365,9 +365,10 @@ program
     // Each run logs to one file per day; old ones are pruned.
     mkdirSync(join(w.root, "logs"), { recursive: true });
     const logFile = join(w.root, "logs", `run-${new Date().toISOString().slice(0, 10)}.log`);
+    const record = (s: string) => appendFileSync(logFile, `${new Date().toISOString().slice(11, 19)} ${s}\n`);
     const runLog = (s: string) => {
       console.log(s);
-      appendFileSync(logFile, `${new Date().toISOString().slice(11, 19)} ${s}\n`);
+      record(s);
     };
     if (!process.env[WORKER]) {
       let last = "";
@@ -396,7 +397,7 @@ program
       });
     } catch (e) {
       // Nobody watches a scheduled run, so the next command they use says what went wrong. A mistake in one of their files counts too.
-      runLog(`This run stopped: ${e instanceof Error ? e.stack : e}`);
+      record(`This run stopped: ${e instanceof Error ? e.stack : e}`);
       await withLedger((ledger) => ledger.setMeta("lastFailure", `${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC: ${errorMessage(e)}`), w);
       throw e;
     } finally {
@@ -933,8 +934,8 @@ program
   .requiredOption("--discussed <notes>", "what you talked about, in your words")
   .action(async (id: string, o) =>
     withCtx(async (ctx) => {
-      const row = ctx.ledger.get(id);
-      if (!row?.packet_dir) throw new Error(`no application ${id}`);
+      const row = ctx.ledger.must(id);
+      if (!row.packet_dir) throw new Error(`nothing has been prepared for ${row.company} | ${row.title}`);
       ctx.ledger.setOutcome(row.id, "interview");
       log(`Draft: ${await draftThanks(ctx.llm, ctx.ledger, ctx.pool, row, o.who, o.discussed)}`);
     }, { needGoal: false }),
@@ -967,8 +968,8 @@ program
   .option("--stage <stage>", "phone screen | hiring manager | panel | final", "hiring manager")
   .action(async (id: string, o) =>
     withCtx(async (ctx) => {
-      const row = ctx.ledger.get(id);
-      if (!row?.packet_dir) throw new Error(`no application ${id}`);
+      const row = ctx.ledger.must(id);
+      if (!row.packet_dir) throw new Error(`nothing has been prepared for ${row.company} | ${row.title}`);
       const path = await prepPack(ctx.llm, ctx.pool, row, ctx.ledger.job(row), loadStories(ctx.ws).stories, o.stage, screenOf(row).gaps ?? []);
       log(`Wrote ${path}`);
     }, { needGoal: false }),

@@ -138,6 +138,12 @@ export async function draftThanks(llm: Llm, ledger: Ledger, pool: Pool, row: Job
     `{"subject": "", "body": ""}`,
   );
   const kept = guard(draft.body, own, g.posting);
+  const invented = (await inventedIn(llm, new Map([["note", kept.text]]), `${docToText(pool)}\n${own}\nThey were interviewed by ${who} and are thanking them.`)).get("note") ?? [];
+  for (const { sentence } of invented) {
+    if (!kept.text.includes(sentence)) continue;
+    kept.text = kept.text.replace(sentence, "").replace(/ {2,}/g, " ").replace(/^ +/gm, "");
+    kept.removed.push(sentence);
+  }
   const n = followupsFor(ledger, row.id, "thanks").length + 1;
   const path = join(row.packet_dir!, `thanks-${n}.txt`);
   writeFileSync(path, `Subject: ${draft.subject}\n\n${kept.text}\n${kept.removed.length ? `\n# Removed for citing unverified facts:\n${kept.removed.map((r) => `# ${r}`).join("\n")}\n` : ""}`);

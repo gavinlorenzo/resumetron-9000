@@ -582,10 +582,14 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
   if (dryRun && !finished && example) {
     const { job, standard } = example;
     log(`\n> ${job.company} | ${job.title}: writing its resume, so you have one to look at`);
-    const { dir, resumePath, resumeText, coverText } = await preparePacket(ctx, job, mode, standard);
-    writeFieldsFile(dir, { fields: [], ...readFields(dir), resumeText, coverText });
-    ledger.setStatus(job.id, ledger.must(job.id).status, { packet_dir: dir, stop: ledger.must(job.id).stop ?? undefined });
-    log(`  ${resumePath}`);
+    try {
+      const { dir, resumePath, resumeText, coverText } = await preparePacket(ctx, job, mode, standard);
+      writeFieldsFile(dir, { fields: [], ...readFields(dir), resumeText, coverText });
+      ledger.setStatus(job.id, ledger.must(job.id).status, { packet_dir: dir, stop: ledger.must(job.id).stop ?? undefined });
+      log(`  ${resumePath}`);
+    } catch (e) {
+      log(`  not written: ${errorMessage(e)}`);
+    }
   }
   for (const [host, n] of refusing) if (n) log(`\n${n} more job(s) on ${host} wait for the next run, because it isn't opening.`);
 }
@@ -750,7 +754,10 @@ async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClo
     const good = results.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).filter((x) => x && worthApplying(x, minFit)).length;
     log(`  judged ${open.length}: ${good} good match${good === 1 ? "" : "es"}`);
     const failure = results.find((r) => r.status === "rejected")?.reason;
-    if (failure instanceof BudgetExceededError) return undefined;
+    if (failure instanceof BudgetExceededError) {
+      log(`  ${failure.message}; the postings left are judged on the next run`);
+      break;
+    }
     if (failure) {
       if (await providerDown(ctx.llm)) return failure;
       log(`  screening a batch failed: ${errorMessage(failure)}`);

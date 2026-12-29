@@ -40,12 +40,17 @@ export type RecordUsage = (purpose: string, usage: LlmUsage) => void;
 /** Wraps a model so its use is recorded and counted. */
 export type Meter = (inner: Llm) => Llm;
 
+/** Finding jobs stops at this share of the limit, so there is always some left to apply with. */
+const TO_FIND = 0.7;
+const FINDING = new Set(["titles", "screen", "lookup"]);
+
 /** One token limit shared by every model wrapped with the meter it returns. */
 export function meter(limit: number, record: RecordUsage): Meter {
   let spent = 0;
   return (inner) => ({
     async complete(req) {
       if (spent >= limit) throw new BudgetExceededError(`token budget of ${limit} reached`);
+      if (FINDING.has(req.purpose) && spent >= limit * TO_FIND) throw new BudgetExceededError(`the part of the ${limit} token budget for finding jobs is used`);
       const res = await inner.complete(req);
       spent += res.usage.input + res.usage.output;
       record(req.purpose, res.usage);

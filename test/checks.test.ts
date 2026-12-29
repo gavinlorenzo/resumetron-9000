@@ -548,6 +548,17 @@ test("a scheduled run that can't read a file says so to the next command", async
   rmSync(root, { recursive: true, force: true });
 });
 
+test("finding jobs leaves part of the token limit for applying", async () => {
+  const { meter } = await import("../src/llm/index.ts");
+  const llm = meter(100, () => {})({ complete: async () => ({ text: "", usage: { input: 35, output: 0, cached: 0 } }) } as any);
+  const ask = (purpose: string) => llm.complete({ purpose, system: "", messages: [] });
+  await ask("screen");
+  await ask("lookup");
+  await assert.rejects(ask("screen"), /finding jobs/);
+  await ask("cover");
+  await assert.rejects(ask("cover"), /token budget of 100 reached/);
+});
+
 test("a change in size told in words needs a source like any number", async () => {
   const { unbackedNumbers } = await import("../src/guard.ts");
   assert.deepEqual(unbackedNumbers("Cut call wait times by half and doubled sign-ups", "Answered calls and signed people up"), ["by half", "doubled"]);

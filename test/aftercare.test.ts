@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { draftFollowup, dueFollowups, followupsFor } from "../src/aftercare.ts";
+import { draftFollowup, draftThanks, dueFollowups, followupsFor } from "../src/aftercare.ts";
 import { Ledger } from "../src/ledger.ts";
 import type { Llm } from "../src/llm/index.ts";
 import { importConnections, knownAt, parseConnections } from "../src/network.ts";
@@ -115,4 +115,18 @@ test("the report groups reasons and keeps small samples honest", () => {
   assert.equal(r.bySource[0].sent, 6);
   assert.ok(r.bySource[0].rate !== null && Math.abs(r.bySource[0].rate - 1 / 6) < 1e-9);
   assert.ok(existsSync(root));
+});
+
+test("a thank-you note loses the feelings nobody mentioned", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rt-thanks-"));
+  const ledger = new Ledger(":memory:");
+  ledger.addJobs([{ id: "t", source: "x", company: "Civic Labs", title: "Policy Analyst", location: "", url: "t", applyUrl: "t", description: "Write policy briefs.", remote: true, autoApplicable: true } as any], "q:1");
+  ledger.setStatus("t", "submitted", { packet_dir: root, force: true });
+  const loved = "I have always loved zoning.";
+  const llm = { complete: async (req: any) => ({ text: JSON.stringify(req.purpose === "claims" ? { invented: [{ id: "note", sentence: loved, claim: "loved" }] } : { subject: "Thank you", body: `Dear Dana, thank you for your time today. ${loved} I would be glad to help.` }), usage: { input: 1, output: 1, cached: 0 } }) } as any;
+  const note = readFileSync(await draftThanks(llm, ledger, examplePool(), ledger.get("t")!, "Dana", "zoning"), "utf8");
+  assert.match(note, /time today\. I would be glad/);
+  assert.match(note, /# .*loved zoning/);
+  ledger.close();
+  rmSync(root, { recursive: true, force: true });
 });

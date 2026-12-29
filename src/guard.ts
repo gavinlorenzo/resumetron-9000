@@ -47,6 +47,7 @@ const CHANGES: [RegExp, Quantity["kind"], number][] = [
   [/\b(?:(?:by|in) half|halv(?:ed|ing))\b/gi, "pct", 50],
   [/\bdoubl(?:ed|ing)\b(?! as\b)/gi, "mult", 2],
   [/\btripl(?:ed|ing)\b/gi, "mult", 3],
+  [/\bquadrupl(?:ed|ing)\b/gi, "mult", 4],
 ];
 
 /** Every number in the text, with its kind and full value. */

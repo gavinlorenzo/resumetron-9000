@@ -109,7 +109,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
     ledger.setStatus(row.id, "skipped", { reason: ruledOutReason(q.label, answer), stop: "ruled_out" });
     return;
   }
-  if (row.status === "needs_human" && !data.fields.some(isOpen)) ledger.setStatus(row.id, "matched", { reason: "its questions are answered now" });
+  if (row.status === "needs_human" && !data.fields.some(isOpen)) ledger.setStatus(row.id, "matched", { reason: ANSWERED });
 }
 
 /**
@@ -167,25 +167,30 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
       continue;
     }
     if (fields.some(isOpen)) continue;
-    ledger.setStatus(row.id, "matched", { reason: "its questions are answered now" });
+    ledger.setStatus(row.id, "matched", { reason: ANSWERED });
     released++;
   }
   return released;
 }
 
 /** Waiting applications that would come out differently now. One that still has a question open waits for its answer. */
-export async function changedSince(ws: Pick<Workspace, "pool" | "goal">, ledger: Ledger, applicant: Applicant, llm: Llm): Promise<JobRow[]> {
+export async function changedSince(ws: Pick<Workspace, "pool" | "goal" | "config" | "coverTemplate">, ledger: Ledger, applicant: Applicant, llm: Llm): Promise<JobRow[]> {
   const waiting = ledger.byStatus("ready", "needs_human");
   await releaseAnswered(ledger, applicant, llm);
-  const edited = Math.max(...[ws.pool, ws.goal].filter((p) => existsSync(p)).map((p) => statSync(p).mtimeMs));
-  return waiting.filter((row) => {
-    const now = ledger.must(row.id);
-    if (now.status === "skipped") return false; // an answer ruled it out
-    const documents = join(row.packet_dir ?? "", "packet.json");
-    if (!row.packet_dir || !existsSync(documents) || statSync(documents).mtimeMs < edited || now.status !== row.status) return true;
-    return readFields(row.packet_dir)?.key !== applicantKey(applicant, ledger.sentTo(row.company));
+  const released = ledger.byStatus("matched").filter((r) => r.reason === ANSWERED);
+  const edited = Math.max(...[ws.pool, ws.goal, ws.config, ws.coverTemplate].filter((p) => existsSync(p)).map((p) => statSync(p).mtimeMs));
+  const still = waiting.map((r) => ledger.must(r.id)).filter((r) => r.status === "ready" || r.status === "needs_human");
+  return [...released, ...still].filter((row) => {
+    if (!row.packet_dir || row.reason === ANSWERED) return true;
+    const documents = join(row.packet_dir, "packet.json");
+    const file = readFields(row.packet_dir);
+    // Its resume is written once its questions are answered.
+    if (!existsSync(documents)) return !file?.fields.some(isOpen);
+    return statSync(documents).mtimeMs < edited || file?.key !== applicantKey(applicant, ledger.sentTo(row.company));
   });
 }
+
+const ANSWERED = "its questions are answered now";
 
 type Resolved = Extract<Resolution, { status: "fill" }> extends infer R ? Omit<R, "field"> : never;
 const isOpen = (f: FieldRecord) => f.status === "needs_human";
