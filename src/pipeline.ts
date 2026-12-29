@@ -7,14 +7,14 @@ import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
 import { canSend, formsRead, leastFit, needsPerson, restIfRefused, resting, sparesWorkday, takesWorkdayTurn, workdayAnswered } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
-import { checkEmployer, heldFor } from "./employer.ts";
+import { employerDoubt } from "./employer.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { type GateHit, checkGates, withLevels } from "./gates.ts";
 import { onlyPreferred } from "./instructions.ts";
 import { judgeAgain } from "./limits.ts";
 import { ASKED_FOR, companyKey, type JobRow, type Ledger, screenOf, type ScreenDetail } from "./ledger.ts";
-import { CLERK_WORK, fakeListings, isClerkWork, postingSignals } from "./legitimacy.ts";
+import { CLERK_WORK, fakeListings, postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
 import { SCREEN_BATCH, goalKeywords, goalTargets, type TitleRank, hardFilter, isBlocked, learnTitles, pickStandard, pickTitles, relevance, screenJobs, tooOld, worthApplying } from "./match.ts";
 import { findOwnForm } from "./ownform.ts";
@@ -643,17 +643,6 @@ async function readAhead(ctx: Ctx, { mode, sendable, bump }: Run): Promise<void>
       if (await providerDown(ctx.llm)) throw new Outage(e);
       log(`  read ahead: ${job.company} | ${job.title}: ${errorMessage(e)}; its turn comes on a later run`);
     }
-  }
-}
-
-/** Why an application waits because of its employer. "later" when an easy remote job's employer couldn't be looked up. */
-async function employerDoubt(ctx: Ctx, job: Job): Promise<{ held?: string; later?: true }> {
-  try {
-    return { held: heldFor(job, (await checkEmployer(ctx, job))?.doubt) };
-  } catch (e) {
-    if (e instanceof BudgetExceededError) throw e;
-    ctx.log(`  the employer couldn't be looked up: ${errorMessage(e)}`);
-    return isClerkWork(job) ? { later: true } : {};
   }
 }
 

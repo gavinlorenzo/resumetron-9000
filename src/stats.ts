@@ -55,25 +55,3 @@ export function probBelow(p: Posterior, x: number, n = 6000, seed?: number): num
   for (let i = 0; i < n; i++) if (betaSample(p.a, p.b, r) < x) below++;
   return below / n;
 }
-
-/**
- * Thompson allocation: the share of draws in which each option has the highest sampled
- * rate. It favors what's working while every option keeps some chance of being tried.
- */
-export function thompsonShares(ps: Posterior[], n = 4000, seed?: number): number[] {
-  const r = rng(seed);
-  const wins = ps.map(() => 0);
-  for (let i = 0; i < n; i++) {
-    let best = 0;
-    let bestV = -1;
-    ps.forEach((p, j) => {
-      const v = betaSample(p.a, p.b, r);
-      if (v > bestV) {
-        bestV = v;
-        best = j;
-      }
-    });
-    wins[best]++;
-  }
-  return wins.map((w) => w / n);
-}

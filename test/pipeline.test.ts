@@ -248,6 +248,7 @@ test("with today's applications used up, waiting forms are read so their questio
 test("a finished application waiting to go out doesn't hold up its own sending", async () => {
   const { ctx, ledger } = makeCtx({ submit: "auto" });
   ctx.cfg.quota.maxPerDay = 1;
+  ctx.sources!.sweep = async () => []; // so nothing else competes for the one place
   ledger.addJobs([job(1, "Policy Analyst")], "board:test");
   ledger.setStatus("job1", "matched", { fit: 80, screened: true });
   ledger.setStatus("job1", "ready");
@@ -380,13 +381,14 @@ test("an employer is looked up once before it gets anything about the person, an
     };
     await run(ctx);
     const [held] = ledger.byStatus("needs_human");
-    assert.match(held.reason!, /^this employer may be a fake: A page describes fake jobs under this name\. If you know it's real: resumetron apply \w+$/);
+    assert.match(held.reason!, /^this employer may be a fake\. If you know it's real: resumetron apply \w+ \(A page describes fake jobs under this name\.\)$/);
     assert.equal(done().length, 1, "the next one goes out in its place");
     const job = ledger.job(held);
     assert.equal(checkedEmployer(ledger, job)?.doubt?.kind, "fake", "its other jobs are held without another search");
     assert.equal(checkedEmployer(ledger, { ...job, applyUrl: "https://elsewhere.example/1" }), undefined, "the same name on another site is looked up by itself");
     trustEmployer(ledger, job);
     assert.equal(checkedEmployer(ledger, job)?.doubt, undefined, "once the person has sent one, the others go too");
+    assert.equal(ledger.must(held.id).status, "matched", "and the ones already held");
     assert.equal(new Set(asked).size, asked.length);
     ledger.close();
   }

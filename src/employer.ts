@@ -1,9 +1,11 @@
 import { z } from "zod";
 import type { Ctx } from "./context.ts";
 import { type Ledger, companyKey } from "./ledger.ts";
-import { type Meter, completeJson, createLlm } from "./llm/index.ts";
+import { isClerkWork } from "./legitimacy.ts";
+import { BudgetExceededError, type Meter, completeJson, createLlm } from "./llm/index.ts";
 import type { Job } from "./schema.ts";
 import { system } from "./sendable.ts";
+import { errorMessage } from "./util.ts";
 
 // Before an employer gets anyone's address, phone number and resume, the web is searched once for signs that it's a fake.
 
@@ -53,6 +55,8 @@ const keyOf = (job: Job) => `employer:${companyKey(job.company)}|${system(job.ap
 interface Checked {
   at: string;
   doubt?: Doubt;
+  /** There was a doubt, and the person sent an application anyway. */
+  trusted?: true;
 }
 
 /** What an earlier check of this employer found. Undefined when there was none lately. */
@@ -61,29 +65,57 @@ export function checkedEmployer(ledger: Ledger, job: Job): Checked | undefined {
   return saved && Date.parse(saved.at) > Date.now() - DAYS * 86_400_000 ? saved : undefined;
 }
 
-const save = (ledger: Ledger, job: Job, doubt?: Doubt): Checked => {
-  const checked: Checked = { at: new Date().toISOString(), doubt };
+const save = (ledger: Ledger, job: Job, found: Omit<Checked, "at">): Checked => {
+  const checked: Checked = { at: new Date().toISOString(), ...found };
   ledger.setMeta(keyOf(job), JSON.stringify(checked));
   return checked;
 };
 
-/** The person sent something to this employer knowing about the doubt, so its other jobs aren't held for it. */
-export const trustEmployer = (ledger: Ledger, job: Job): void => void (checkedEmployer(ledger, job)?.doubt && save(ledger, job));
-
 /** Looks the employer of a remote job up, once for all its jobs there. Fake employers only offer remote work. Undefined when there is no web search. */
-export async function checkEmployer({ cfg, ledger, checker, meter }: Pick<Ctx, "cfg" | "ledger" | "checker" | "meter">, job: Job): Promise<Checked | undefined> {
+async function checkEmployer({ cfg, ledger, checker, meter }: Checking, job: Job): Promise<Checked | undefined> {
   const known = checkedEmployer(ledger, job);
   if (known || !job.remote) return known;
   const lookup = cfg.sources.lookup;
   const check = checker ?? (lookup?.type === "command" ? webChecker(lookup, meter) : undefined);
-  return check && save(ledger, job, await check(job));
+  return check && save(ledger, job, { doubt: await check(job) });
 }
 
-/** Why an application waits for the person, when there is a doubt about its employer. */
-export function heldFor(job: Job, doubt?: Doubt): string | undefined {
+type Checking = Pick<Ctx, "cfg" | "ledger" | "checker" | "meter" | "log">;
+
+/** Why an application waits because of its employer, asked before anything about the person goes out. "later" when an easy remote job's employer couldn't be looked up. */
+export async function employerDoubt(ctx: Checking, job: Job): Promise<{ held?: string; later?: true }> {
+  try {
+    return { held: heldFor(job, (await checkEmployer(ctx, job))?.doubt) };
+  } catch (e) {
+    if (e instanceof BudgetExceededError) throw e;
+    ctx.log(`  the employer couldn't be looked up: ${errorMessage(e)}`);
+    return isClerkWork(job) ? { later: true } : {};
+  }
+}
+
+/** Said when the person is about to press Submit themselves. */
+export async function warnOfDoubt(ctx: Checking, job: Job): Promise<void> {
+  const checked = await checkEmployer(ctx, job).catch(() => undefined);
+  if (checked?.doubt) ctx.log(`  Check this employer before you send it. ${checked.doubt.report}`);
+  else if (!checked && job.remote) ctx.log("  This employer couldn't be looked up, so make sure it's real before you send it.");
+}
+
+/** The person sent something to this employer knowing about the doubt, so its other jobs go ahead, the held ones too. */
+export function trustEmployer(ledger: Ledger, job: Job): void {
+  const doubt = checkedEmployer(ledger, job)?.doubt;
+  if (!doubt) return;
+  save(ledger, job, { trusted: true });
+  for (const row of ledger.byStatus("needs_human")) {
+    const other = ledger.job(row);
+    if (keyOf(other) === keyOf(job) && row.reason === heldFor(other, doubt)) ledger.setStatus(row.id, "matched", { reason: "you sent this employer another application" });
+  }
+}
+
+/** The command comes first, because lists cut long reasons short. */
+function heldFor(job: Job, doubt?: Doubt): string | undefined {
   if (!doubt) return undefined;
   const send = `resumetron apply ${job.id.slice(0, 8)}`;
   return doubt.kind === "fake"
-    ? `this employer may be a fake: ${doubt.report} If you know it's real: ${send}`
-    : `nothing shows what this employer does: ${doubt.report} Look for its website or a phone number, and if it's real: ${send}`;
+    ? `this employer may be a fake. If you know it's real: ${send} (${doubt.report})`
+    : `nothing shows what this employer does. Look for its website or a phone number, and if it's real: ${send} (${doubt.report})`;
 }

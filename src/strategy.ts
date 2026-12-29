@@ -8,7 +8,7 @@ import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import { type Goal, type Pool, TrackSeed } from "./schema.ts";
 import { addSearch } from "./campaign.ts";
-import { type Posterior, probBelow, thompsonShares } from "./stats.ts";
+import { type Posterior, probBelow } from "./stats.ts";
 
 // The strategy layer. A track is a hypothesis: "this kind of role, at these kinds of
 // employers, is where this person gets interviews." Tracks share the daily quota by how
@@ -91,9 +91,9 @@ export function trackStats(ledger: Ledger, mode: Config["mode"], now = new Date(
 }
 
 /**
- * Splits the quota across live tracks: Thompson sampling on their posteriors, then floors
- * so every active track keeps getting tried, cemented tracks keep a protected share, and
- * proposed tracks share a small exploration slice.
+ * Splits the quota across live tracks: more to the ones that get interviews, with floors so
+ * every active track keeps getting tried and cemented tracks keep a protected share.
+ * Proposed tracks share a small exploration slice.
  */
 export function allocate(stats: TrackStats[], s: Config["strategy"]): Map<number, number> {
   const live = stats.filter((x) => ["active", "cemented"].includes(x.track.status));
@@ -102,13 +102,14 @@ export function allocate(stats: TrackStats[], s: Config["strategy"]): Map<number
   const exploreTotal = proposed.length ? (live.length ? s.explorationShare : 1) : 0;
   for (const p of proposed) out.set(p.track.id, exploreTotal / proposed.length);
   if (!live.length) return out;
-  const raw = thompsonShares(live.map((x) => x.posterior), 4000, 7);
+  const rates = live.map(({ posterior: { a, b } }) => a / (a + b));
+  const total = rates.reduce((a, b) => a + b, 0);
   const floors = live.map((x) => (x.track.status === "cemented" ? s.cementedMinShare : s.minShare));
   const floorSum = floors.reduce((a, b) => a + b, 0);
   const budget = 1 - exploreTotal;
-  // If the floors alone exceed the budget, split it by floors; otherwise floors plus a Thompson-weighted remainder.
+  // If the floors alone exceed the budget, split it by floors; otherwise floors plus a remainder shared by interview rate.
   live.forEach((x, i) => {
-    const share = floorSum >= 1 ? floors[i] / floorSum : floors[i] + raw[i] * (1 - floorSum);
+    const share = floorSum >= 1 ? floors[i] / floorSum : floors[i] + (rates[i] / total) * (1 - floorSum);
     out.set(x.track.id, share * budget);
   });
   return out;
