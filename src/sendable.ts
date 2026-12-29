@@ -29,6 +29,26 @@ export function restIfRefused(ledger: Ledger, url: string, e: unknown): void {
   if (isWorkdayUrl(url) && tooMany(e)) restWorkday(ledger, REST_HOURS);
 }
 
+/** After this many human checks in a row, what waits on Workday is the person's to send. */
+const GIVE_UP_AFTER = 3;
+
+/**
+ * Workday asked whether a person is there. Each time in a row it is left alone longer, up to a week.
+ * Returns how many waiting applications were handed to the person because it keeps asking.
+ */
+export function workdayAskedForPerson(ledger: Ledger, minFit: number): number {
+  const times = Number(ledger.meta("workdayHumanChecks") ?? 0) + 1;
+  ledger.setMeta("workdayHumanChecks", String(times));
+  restWorkday(ledger, 24 * Math.min(2 ** (times - 1), 7));
+  if (times < GIVE_UP_AFTER) return 0;
+  const waiting = ledger.screened(minFit).filter((r) => isWorkdayUrl(ledger.job(r).applyUrl));
+  for (const row of waiting) ledger.setStatus(row.id, "needs_human", { reason: "the site asked for a human check on Workday, as it has every time lately", stop: "human_check" });
+  return waiting.length;
+}
+
+/** An application went through, so Workday is letting this computer in. */
+export const workdayLetIn = (ledger: Ledger) => ledger.setMeta("workdayHumanChecks", "0");
+
 export const tooMany = (e: unknown) => e instanceof HttpError && e.status === 429;
 
 /**

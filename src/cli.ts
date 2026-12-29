@@ -982,7 +982,7 @@ program
         log(`In line for the next runs: ${queued.length}${formsRead(queued)}`);
       }
       const paused = ledger.meta("workdayPausedUntil") ?? "";
-      if (paused > new Date().toISOString()) log(`Workday asked for a human check or for fewer requests, so its jobs wait until ${new Date(paused).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}. If it was a human check, you can pass it yourself and send them now: resumetron finish`);
+      if (paused > new Date().toISOString()) log(`Workday asked for a human check or for fewer requests, so its jobs wait until ${new Date(paused).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. If it was a human check, you can pass it yourself and send them now: resumetron finish`);
       const started = ledger.byStatus("ready").filter((r) => r.reason?.includes(FIRST_STEP)).length;
       log(`Jobs: ${Object.entries(ledger.counts()).map(([k, v]) => `${k === "matched" ? "waiting to be judged or applied to" : k} ${v}${k === "ready" && started ? ` (${started} with only the first step filled in)` : ""}`).join(", ") || "none yet"}`);
       log(`Campaign: ${ledger.queries("active").length} active searches, ${ledger.boards("active").length} company boards, ${ledger.exclusions().length} exclusions`);

@@ -118,6 +118,8 @@ With `submit: review`, nothing is emailed to an employer unless you send it.
 
 Most employers on Workday need an account on their own site. Choose a password just for these accounts and put it in `RESUMETRON_WORKDAY_PASSWORD`. Set `workday.createAccounts: true` as well, and Workday jobs join the search. Until then the search leaves them out, and `apply <id> --create-account` handles a single one. The tool signs in before it registers, verifies the account by email, fills in each page, and checks Workday's Review page against your answers before it submits.
 
+Workday often asks automatic browsers for a human check, and then the tool leaves it alone for a day or more. After three checks in a row, the applications waiting there are handed to you: `resumetron finish` opens each one filled in, and you pass the check and press Submit.
+
 ## Strategy
 
 The search runs as a set of tracks. Each track is a bet, such as "entry-level legislative jobs, because of the city hall internship". Tracks that get interviews get more of the daily quota, and every active track keeps a share. A weekly review writes a memo and proposes changes, but only the numbers can retire a track or make it permanent. About 3% of applications lead to an interview (about 6% with a tailored resume), and half of interviews come after more than 23 days, so the verdict stays "too early" for a while.

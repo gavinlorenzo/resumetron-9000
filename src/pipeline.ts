@@ -5,7 +5,7 @@ import type { TitlePicker } from "./directory.ts";
 import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
-import { canSend, formsRead, leastFit, restIfRefused, resting, restWorkday, sparesWorkday, takesWorkdayTurn, wantsPerson } from "./sendable.ts";
+import { canSend, formsRead, leastFit, restIfRefused, resting, sparesWorkday, takesWorkdayTurn, wantsPerson, workdayAskedForPerson, workdayLetIn } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
@@ -481,14 +481,16 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
       const blocked = "blocked" in prepared ? prepared.blocked : undefined;
       const result = "packet" in prepared ? await processForm(ctx, p.job, prepared.packet, { submit: sending, mode, signIn: !dryRun }) : prepared.blocked;
       if (onWorkday && result.stop === "human_check") {
-        // Asking again right away only makes it worse. Each job gets one more try after a day, then it's yours.
-        restWorkday(ledger, 24);
-        if (p.row.stop !== "human_check") {
-          log(`  ${result.detail}. Leaving Workday alone until tomorrow.`);
-          ledger.setStatus(p.job.id, "matched", { reason: `${result.detail}; trying once more tomorrow`, stop: "human_check" });
+        // Asking again right away only makes it worse. Each job gets one more try, then it's yours.
+        const handed = workdayAskedForPerson(ledger, minFit);
+        if (handed) log(`  Workday keeps asking for a human check, so the ${handed} application(s) waiting there are yours to send. Each opens filled in: resumetron finish`);
+        else if (p.row.stop !== "human_check") {
+          log(`  ${result.detail}. Leaving Workday alone for a while.`);
+          ledger.setStatus(p.job.id, "matched", { reason: `${result.detail}; trying once more later`, stop: "human_check" });
           continue;
         }
       }
+      if (onWorkday && result.status === "submitted") workdayLetIn(ledger);
       ledger.setStatus(p.job.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: "packet" in prepared ? prepared.packet.dir : packetDir(ctx.ws.applications, p.job) });
       const started = result.status === "ready" && result.detail.includes(FIRST_STEP);
       bump(started ? "started" : result.status);
