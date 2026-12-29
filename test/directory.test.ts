@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { Directory, type Opening, emptyPlaces } from "../src/directory.ts";
+import { learnTitles } from "../src/match.ts";
 import { Goal } from "../src/schema.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "rt-dir-"));
@@ -36,7 +37,7 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
     downloads++;
     return new Response(gzipSync(JSON.stringify(chunk)));
   }) as typeof fetch;
-  const open = () => new Directory({ dir, goal: Goal.parse({ locations: ["Springfield"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, log: () => {} });
+  const open = () => new Directory({ dir, goal: Goal.parse({ locations: ["Springfield"], titleExclude: ["Senior"], eligibility: { yearsExperience: 1 } }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, rank: learnTitles([]), log: () => {} });
   const ids = (openings: Opening[]) => openings.map((o) => Number(o[3].split("/").pop())).sort();
   const shown: number[] = [];
   const analysts = async (openings: Opening[]) => {
@@ -44,7 +45,7 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
     return openings.filter((o) => /analyst|cook/i.test(o[1]));
   };
 
-  const blocked = new Directory({ dir: join(dir, "blocked"), goal: Goal.parse({ locations: ["Springfield"] }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, log: () => {} });
+  const blocked = new Directory({ dir: join(dir, "blocked"), goal: Goal.parse({ locations: ["Springfield"] }), home: { country: "United States", state: "IL" }, maxAgeDays: 30, titles: 10_000, workday: false, rank: learnTitles([]), log: () => {} });
   await blocked.finish([["acme", "Policy Analyst", "Remote - US", "https://jobs.lever.co/acme/1", today]]);
   assert.ok((await blocked.next(1, async (o) => o, (url) => url.endsWith("/1"))).length, "an opening that has to wait doesn't stop new titles from being read");
   downloads = 0;
@@ -71,4 +72,13 @@ test("a place with no openings is named, once the index covers it", () => {
   assert.deepEqual(emptyPlaces(dir, ["Springfield, IL", "Springfeild, IL", "Chatham, IL"], { country: "United States", state: "IL" }), ["Springfeild, IL"]);
   assert.deepEqual(emptyPlaces(join(dir, "none"), ["Springfield, IL"], {}), []);
   rmSync(dir, { recursive: true });
+});
+
+test("titles like the ones that suited someone go first, once enough jobs are judged", () => {
+  const judged = Array.from({ length: 100 }, (_, i) => (i < 20 ? { title: "Intake Coordinator", good: true } : { title: "Fraud Engineer", good: i === 99 }));
+  const rank = learnTitles(judged);
+  assert.ok(rank("Patient Intake Specialist", 0) > rank("Fraud Engineer II", 0.5), "past verdicts outweigh a word shared with a target role");
+  assert.ok(rank("Fraud Analyst", 1) > rank("Fraud Engineer", 0.5), "being close to a target role still counts");
+  assert.equal(rank("Zookeeper", 0.4), 0.45, "a title made of new words is average");
+  assert.equal(learnTitles(judged.slice(0, 50))("Fraud Engineer", 0.5), 0.5, "too few verdicts change nothing");
 });

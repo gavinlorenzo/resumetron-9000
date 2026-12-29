@@ -80,6 +80,38 @@ export function relevance(job: Pick<Job, "title" | "description">, targets: stri
   return targets.length && keywords.length ? 0.6 * titleScore + 0.4 * kwScore : targets.length ? titleScore : kwScore;
 }
 
+/** How promising a title looks, given its relevance to the goal. */
+export type TitleRank = (title: string, near: number) => number;
+
+/** Fewer judged jobs than this, or fewer good ones, say too little about which titles suit someone. */
+const ENOUGH_JUDGED = 100;
+const ENOUGH_GOOD = 10;
+/** How many average jobs each word starts out with, so one good or bad job says little about a word. */
+const PRIOR = 5;
+
+/** Learns from the jobs judged so far which words in a title go with a good match. Until there are enough of them, relevance alone counts. */
+export function learnTitles(judged: { title: string; good: boolean }[]): TitleRank {
+  const good = judged.filter((j) => j.good).length;
+  if (judged.length < ENOUGH_JUDGED || good < ENOUGH_GOOD || good === judged.length) return (_, near) => near;
+  const usual = good / judged.length;
+  const logOdds = (p: number) => Math.log(p / (1 - p));
+  const seen = new Map<string, { n: number; good: number }>();
+  for (const j of judged) {
+    for (const w of words(j.title)) {
+      const s = seen.get(w) ?? { n: 0, good: 0 };
+      seen.set(w, { n: s.n + 1, good: s.good + Number(j.good) });
+    }
+  }
+  return (title, near) => {
+    let sum = 0;
+    for (const w of words(title)) {
+      const s = seen.get(w);
+      if (s) sum += logOdds((s.good + PRIOR * usual) / (s.n + PRIOR)) - logOdds(usual);
+    }
+    return (near + 1 / (1 + Math.exp(-sum))) / 2;
+  };
+}
+
 /** The best standard resume for a job in efficiency mode, if any clears the bar. */
 export function pickStandard(job: Job, standards: Standard[], min: number): { standard: Standard; score: number } | null {
   let best: { standard: Standard; score: number } | null = null;

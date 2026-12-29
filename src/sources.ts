@@ -12,6 +12,7 @@ import { isPaylocityUrl } from "./forms/paylocity.ts";
 import { type ApplyLink, himalayasLinks, himalayasToken } from "./himalayas.ts";
 import { createLookup } from "./lookup.ts";
 import { salaryRange, yearly } from "./pay.ts";
+import type { TitleRank } from "./match.ts";
 import { errorMessage, HttpError, canonicalUrl, decodeEntities, fetchJson, htmlToText, politeFetch, shortHash } from "./util.ts";
 
 // Job sources are official public APIs only. LinkedIn and Indeed are deliberately absent:
@@ -670,9 +671,9 @@ const READ_AT_ONCE = 10;
 const TOKENS_PER_TITLE = 45;
 
 /** Live sources for one campaign. `root` is the workspace, which holds the day's copy of the job index and the Himalayas sign-in. */
-export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: string; log: (s: string) => void; meter: Meter }): SourceSet {
+export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: string; rank: TitleRank; log: (s: string) => void; meter: Meter }): SourceSet {
   const directory = cfg.sources.directory
-    ? new Directory({ dir: join(camp.root, "cache"), goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays * 2, titles: Math.floor(cfg.quota.maxTokensPerRun / 3 / TOKENS_PER_TITLE), workday: workdayReady(cfg), log: camp.log })
+    ? new Directory({ dir: join(camp.root, "cache"), goal: camp.goal, home: camp.home, maxAgeDays: cfg.matching.maxAgeDays * 2, titles: Math.floor(cfg.quota.maxTokensPerRun / 3 / TOKENS_PER_TITLE), workday: workdayReady(cfg), rank: camp.rank, log: camp.log })
     : undefined;
   return {
     async employerPosting(company, title, skip, refused) {

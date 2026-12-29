@@ -1,4 +1,4 @@
-import { excludedWord, relevance, tooSenior } from "./match.ts";
+import { type TitleRank, excludedWord, relevance, tooSenior } from "./match.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -68,7 +68,7 @@ export class Directory {
   /** Titles that may still be read in this run. */
   private left: number;
   private readonly path: string;
-  private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; titles: number; workday: boolean; log: (s: string) => void };
+  private readonly opts: { dir: string; goal: Goal; home: Home; maxAgeDays: number; titles: number; workday: boolean; rank: TitleRank; log: (s: string) => void };
 
   constructor(opts: Directory["opts"]) {
     this.opts = opts;
@@ -76,7 +76,7 @@ export class Directory {
     this.path = join(opts.dir, "openings.json.gz");
   }
 
-  /** The next picked openings, the closest to the target roles first. Every title is put to `pick` once, however many openings are taken. */
+  /** The next picked openings, the most promising titles first. Every title is put to `pick` once, however many openings are taken. */
   async next(limit: number, pick: TitlePicker, skip: (url: string) => boolean = () => false): Promise<Opening[]> {
     const cache = await this.load();
     const read = new Set(cache.read);
@@ -117,9 +117,9 @@ export class Directory {
     return page;
   }
 
-  /** By how close the title is to a target role, then the ones that can go out without a person, then newest. */
+  /** By how promising the title looks, then the ones that can go out without a person, then newest. */
   private closestFirst(openings: Opening[]): Opening[] {
-    const near = new Map(openings.map((o) => [o, relevance({ title: o[1], description: "" }, this.opts.goal.targetRoles, [])]));
+    const near = new Map(openings.map((o) => [o, this.opts.rank(o[1], relevance({ title: o[1], description: "" }, this.opts.goal.targetRoles, []))]));
     return [...openings].sort((a, b) => near.get(b)! - near.get(a)! || Number(wantsPerson(a[3])) - Number(wantsPerson(b[3])) || b[4].localeCompare(a[4]));
   }
 

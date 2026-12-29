@@ -520,6 +520,12 @@ export class Ledger {
     this.setStatus(id, "unconfirmed", { reason: "it was being sent when Resumetron stopped, so it may have arrived", packet_dir: packetDir, force: true });
   }
 
+  /** The title of every job judged so far, and whether it passed. */
+  judgedTitles(minFit: number): { title: string; good: boolean }[] {
+    const rows = this.db.prepare("SELECT title, fit >= ? AND NOT (status = 'rejected' AND reason LIKE 'screened:%') AS good FROM jobs WHERE screened_at IS NOT NULL AND fit IS NOT NULL").all(minFit) as { title: string; good: number }[];
+    return rows.map((r) => ({ title: r.title, good: r.good === 1 }));
+  }
+
   /** Jobs that scored high enough but were turned down for another reason this past week, best first. */
   turnedDown(minFit: number, days = 7): JobRow[] {
     return this.db.prepare("SELECT * FROM jobs WHERE status = 'rejected' AND screened_at IS NOT NULL AND fit >= ? AND reason LIKE 'screened:%' AND COALESCE(updated_at, discovered_at) >= ? ORDER BY fit DESC").all(minFit, daysAgo(days)) as unknown as JobRow[];

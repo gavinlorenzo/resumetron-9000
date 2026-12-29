@@ -15,7 +15,7 @@ import { judgeAgain } from "./limits.ts";
 import { ASKED_FOR, companyKey, type JobRow, type Ledger, screenOf, type ScreenDetail } from "./ledger.ts";
 import { postingSignals } from "./legitimacy.ts";
 import { BudgetExceededError, type Llm } from "./llm/index.ts";
-import { SCREEN_BATCH, goalKeywords, goalTargets, hardFilter, isBlocked, pickStandard, pickTitles, relevance, screenJobs, tooOld, worthApplying } from "./match.ts";
+import { SCREEN_BATCH, goalKeywords, goalTargets, type TitleRank, hardFilter, isBlocked, learnTitles, pickStandard, pickTitles, relevance, screenJobs, tooOld, worthApplying } from "./match.ts";
 import { findOwnForm } from "./ownform.ts";
 import { followUp, passOn, reachOut, webResearcher } from "./outreach.ts";
 import { type Packet, packetDir, packetIn, readFields, writeFieldsFile } from "./packets.ts";
@@ -41,6 +41,7 @@ interface Run {
   dryRun: boolean;
   home: Home;
   minFit: number;
+  rank: TitleRank;
   /** Screened jobs to keep in stock. */
   enough: number;
   /** Screened jobs Resumetron can apply to. */
@@ -68,8 +69,9 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const home = { country: ctx.pool.contact.country, state: ctx.pool.contact.state };
   const tally: Record<string, number> = {};
   const bump = (k: string) => void (tally[k] = (tally[k] ?? 0) + 1);
-  const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, log, meter: ctx.meter });
   const minFit = leastFit(cfg, goal.breadth);
+  const rank = learnTitles(ledger.judgedTitles(minFit));
+  const live = ctx.sources ?? liveSources(cfg, { goal, home, root: ctx.ws.root, rank, log, meter: ctx.meter });
   const refused = (url: string, e: unknown) => restIfRefused(ledger, url, e);
   const searchesWorkday = takesWorkdayTurn(ledger);
   const spared = () => sparesWorkday({ ledger, cfg, goal, searchesWorkday });
@@ -93,7 +95,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   };
   const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources, log, searchesWorkday };
   const r: Run = {
-    mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, camp, tally, bump,
+    mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, rank, camp, tally, bump,
     // A trial run is there to show a few finished applications soon. The runs after it fill the line.
     enough: opts.dryRun ? cfg.quota.maxPerRun * 2 : cfg.quota.maxPerDay * STOCK_DAYS,
     sendable: () => ledger.underCompanyLimit(ledger.screened(minFit).filter((row) => canSend(ledger.job(row), cfg) && !resting(ledger, ledger.job(row).applyUrl) && !wantsPerson(ledger.job(row).applyUrl)), cfg.quota.maxPerCompanyPer30Days),
@@ -199,7 +201,7 @@ async function widenSearch(ctx: Ctx, { camp, mode, enough, sendable }: Run): Pro
   }
 }
 
-/** The least a job from the index scores for having been picked: it goes to the judge before keyword matches, closest titles first. */
+/** The least a job from the index scores for having been picked: it goes to the judge before keyword matches, most promising titles first. */
 const PICKED = 0.8;
 
 async function search({ ledger, log, llm, goal, pool }: Ctx, { camp, mode, tally }: Run): Promise<void> {
@@ -217,7 +219,7 @@ async function search({ ledger, log, llm, goal, pool }: Ctx, { camp, mode, tally
 }
 
 /** Free filters on everything not yet judged. Broad campaigns rank instead of rejecting on keywords. */
-async function filterNew(ctx: Ctx, { home, bump }: Run): Promise<void> {
+async function filterNew(ctx: Ctx, { home, rank, bump }: Run): Promise<void> {
   const { cfg, goal, ledger } = ctx;
   const broad = goal.breadth === "broad";
   const exclusions = ledger.exclusions();
@@ -228,12 +230,12 @@ async function filterNew(ctx: Ctx, { home, bump }: Run): Promise<void> {
     const own = broad && origin ? queryText.get(origin) : undefined;
     return own ? [...goalTargets(goal), own] : goalTargets(goal);
   };
-  const scoreOf = (row: JobRow, job: Job) => {
-    const near = relevance(job, targetsFor(row.origin), keywords);
-    return row.origin === FROM_INDEX ? PICKED + (1 - PICKED) * near : near;
-  };
+  const nearness = (row: JobRow, job: Job) => relevance(job, targetsFor(row.origin), keywords);
   // Only so many postings are judged in a run, so those Resumetron can apply to itself go first.
-  const placeInLine = (score: number, job: Job) => Math.round(score * (canSend(job, cfg) ? 100 : 75));
+  const placeInLine = (row: JobRow, job: Job, near = nearness(row, job)) => {
+    const promise = rank(job.title, near);
+    return Math.round((row.origin === FROM_INDEX ? PICKED + (1 - PICKED) * promise : promise) * (canSend(job, cfg) ? 100 : 75));
+  };
   const keywords = broad ? [...new Set([...goalKeywords(goal), ...poolTags(ctx.pool)])] : goalKeywords(goal);
   const hits = new Map<number, number>();
   const unmet: { row: JobRow; job: Job; hit: GateHit; screen: ScreenDetail }[] = [];
@@ -264,7 +266,7 @@ async function filterNew(ctx: Ctx, { home, bump }: Run): Promise<void> {
         continue;
       }
       if (row.screened_at) continue;
-      ledger.setStatus(row.id, "matched", { fit: placeInLine(scoreOf(row, job), job) });
+      ledger.setStatus(row.id, "matched", { fit: placeInLine(row, job) });
     }
     const languages = withLevels(goal.eligibility.languages, docToText(ctx.pool));
     for (const row of ledger.byStatus("discovered")) {
@@ -286,11 +288,11 @@ async function filterNew(ctx: Ctx, { home, bump }: Run): Promise<void> {
           ledger.setScreen(row.id, { gates: gates.unknown.map(said), warnings: [...signals.warn, ...(job.flags ?? [])] });
         }
       }
-      const score = scoreOf(row, job);
+      const near = nearness(row, job);
       if (why) ledger.setStatus(row.id, "rejected", { reason: why });
-      else if (!broad && score < cfg.matching.minKeywordScore) ledger.setStatus(row.id, "rejected", { reason: `low keyword match (${score.toFixed(2)})` });
+      else if (!broad && row.origin !== FROM_INDEX && near < cfg.matching.minKeywordScore) ledger.setStatus(row.id, "rejected", { reason: `low keyword match (${near.toFixed(2)})` });
       else {
-        ledger.setStatus(row.id, "matched", { fit: placeInLine(score, job), reason: "keyword match" });
+        ledger.setStatus(row.id, "matched", { fit: placeInLine(row, job, near), reason: "keyword match" });
         continue;
       }
       bump("rejected");
@@ -312,7 +314,7 @@ async function filterNew(ctx: Ctx, { home, bump }: Run): Promise<void> {
     for (const { row, job, hit, screen } of unmet) {
       if (wishes.has(row.id)) {
         ledger.setScreen(row.id, screen);
-        ledger.setStatus(row.id, "matched", { fit: placeInLine(scoreOf(row, job), job), reason: "keyword match" });
+        ledger.setStatus(row.id, "matched", { fit: placeInLine(row, job), reason: "keyword match" });
       } else {
         ledger.setStatus(row.id, "rejected", { reason: unmetReason(hit) });
         bump("rejected");
@@ -630,7 +632,7 @@ const CLOSE_CALL = 5;
 
 /**
  * Screens waiting postings until `short()` says the stock is full or the run's limit is reached.
- * Jobs that can go out without a person go first, then others with a form Resumetron can fill, each by best keyword match. Returns the error when
+ * Jobs that can go out without a person go first, then others with a form Resumetron can fill, each the most promising first. Returns the error when
  * the model provider has stopped answering.
  */
 async function screen(ctx: Ctx, minFit: number, short: () => number, rejectIfClosed: (j: Job) => Promise<string | undefined>, bump: (k: string) => void): Promise<unknown> {
