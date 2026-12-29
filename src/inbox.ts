@@ -36,7 +36,7 @@ export function classifyReply(subject: string, text: string): ReplyKind {
   return "unclear";
 }
 
-const ONE_TIME_CODE = /\b(security|verification|confirmation|one.?time|access|sign.?in|login) (pass)?code\b|\bverify your (e-?mail|account|identity)\b/i;
+const ONE_TIME_CODE = /\b(security|verification|confirmation|one.?time|access|sign.?in|login) (pass)?code\b|\bverify your (\w+ )?(e-?mail|account|identity)\b/i;
 /** A subject that sounds like an invitation. Such mail is only pointed out when it can't be tied to an application, never opened. */
 const INVITING = /\b(interview|phone (screen|call)|screening call|your application|job offer|offer letter)\b/i;
 

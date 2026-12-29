@@ -95,6 +95,7 @@ test("mail from a payroll system's hiring side, or from an address that spells o
     mail(3, "do-not-reply@mail.paylocity.com", "Your open enrollment starts today", "private"),
     mail(4, "no-reply@greenhouse.io", "An update", "Unfortunately, we have decided to pursue other candidates."),
     mail(5, "no-reply@greenhouse.io", "Thank you", "Thank you for applying. We have received your application."),
+    mail(6, "acme@otp.workday.com", "Verify your candidate account", "private"),
   ]);
   await syncInbox(box, ledger, { limit: 50, log: (s) => log.push(s) });
   assert.deepEqual(["j1", "j2"].map((id) => ledger.get(id)!.outcome), ["interview", "rejected"]);
