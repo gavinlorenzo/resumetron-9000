@@ -81,6 +81,27 @@ test("inbox sync matches replies to applications, reads only likely bodies, and 
   assert.equal(ledger.setOutcome("j2", "rejected"), false, "an interview is never downgraded");
 });
 
+test("mail from a payroll system's hiring side, or from an address that spells out the employer, is read", async () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  const job = (id: string, company: string, title: string): Job => ({ id, source: "t", company, title, location: "", remote: false, url: id, applyUrl: id, description: "", autoApplicable: true });
+  ledger.addJobs([job("j1", "Civic Labs, LLC", "Policy Analyst"), job("j2", "Springfield Tutoring", "Enrollment Advisor")], "q:1");
+  for (const id of ["j1", "j2"]) ledger.setStatus(id, "submitted", { force: true });
+  const mail = (uid: number, from: string, subject: string, text: string): InboundMessage => ({ uid, messageId: `<${uid}>`, inReplyTo: [], from, subject, date: "", text });
+  const log: string[] = [];
+  const box = fakeMailbox([
+    mail(1, "do-not-reply@mail.paylocity.com", "Your application", "Civic Labs LLC would like to schedule an interview for Policy Analyst. What is your availability?"),
+    mail(2, "springfieldtutoringjobs@school.example", "Important information about your application", "Unfortunately, your application for Enrollment Advisor at Springfield Tutoring was not selected."),
+    mail(3, "do-not-reply@mail.paylocity.com", "Your open enrollment starts today", "private"),
+    mail(4, "no-reply@greenhouse.io", "An update", "Unfortunately, we have decided to pursue other candidates."),
+    mail(5, "no-reply@greenhouse.io", "Thank you", "Thank you for applying. We have received your application."),
+  ]);
+  await syncInbox(box, ledger, { limit: 50, log: (s) => log.push(s) });
+  assert.deepEqual(["j1", "j2"].map((id) => ledger.get(id)!.outcome), ["interview", "rejected"]);
+  assert.deepEqual(box.bodiesFetched, [1, 2, 4, 5], "payroll mail stays closed");
+  assert.equal(log.filter((l) => /check your inbox/.test(l)).length, 1, "a decision nobody can place is pointed out, and a receipt is not");
+});
+
 test("a reply that needs the person reaches them, even when sending the notice fails the first time", async () => {
   const { passOn } = await import("../src/outreach.ts");
   const ledger = new Ledger(":memory:");

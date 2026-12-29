@@ -48,7 +48,9 @@ const PRESETS = {
 /** Some hiring systems put HTML in the plain-text part. */
 const textOf = (mail: { text?: string; html?: string }): string => {
   const plain = mail.text?.trim();
-  return !plain || /<\/(p|div|a|span|strong)>/i.test(plain) ? htmlToText(plain || (mail.html ?? "")) : plain;
+  const text = !plain || /<\/(p|div|a|span|strong)>/i.test(plain) ? htmlToText(plain || (mail.html ?? "")) : plain;
+  // Many emails pad their preview line with invisible characters, which would use up the part that gets read.
+  return text.replace(/[\u034f\u200b-\u200d\u2060\ufeff]/g, "").replace(/[ \t\u00a0]{2,}/g, " ");
 };
 
 /** `root` is the workspace, which relative OAuth file paths are resolved against. */
