@@ -13,7 +13,7 @@ export const canSend = (job: Job, cfg: Pick<Config, "email" | "workday">) =>
 export const workdayReady = (cfg: Pick<Config, "workday">) => cfg.workday.createAccounts && Boolean(process.env[cfg.workday.passwordEnv]);
 
 /** "ashbyhq.com": every employer on one hiring system. */
-const system = (url: string) => (URL.canParse(url) ? new URL(url).hostname.split(".").slice(-2).join(".") : "");
+export const system = (url: string) => (URL.canParse(url) ? new URL(url).hostname.split(".").slice(-2).join(".") : "");
 
 /** Fewer applications than this say little about a hiring system. */
 const ENOUGH_TRIES = 8;

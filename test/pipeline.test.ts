@@ -1,4 +1,4 @@
-import { checkedEmployer } from "../src/employer.ts";
+import { checkedEmployer, trustEmployer } from "../src/employer.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -376,13 +376,17 @@ test("an employer is looked up once before it gets anything about the person, an
     ctx.checker = async (job) => {
       assert.equal(done().length, 0, "nothing has gone out yet");
       asked.push(job.company);
-      return asked.length === 1 ? "A page describes fake jobs under this name." : undefined;
+      return asked.length === 1 ? { kind: "fake", report: "A page describes fake jobs under this name." } : undefined;
     };
     await run(ctx);
     const [held] = ledger.byStatus("needs_human");
     assert.match(held.reason!, /^this employer may be a fake: A page describes fake jobs under this name\. If you know it's real: resumetron apply \w+$/);
     assert.equal(done().length, 1, "the next one goes out in its place");
-    assert.equal(checkedEmployer(ledger, held.company)?.report, "A page describes fake jobs under this name.", "its other jobs are held without another search");
+    const job = ledger.job(held);
+    assert.equal(checkedEmployer(ledger, job)?.doubt?.kind, "fake", "its other jobs are held without another search");
+    assert.equal(checkedEmployer(ledger, { ...job, applyUrl: "https://elsewhere.example/1" }), undefined, "the same name on another site is looked up by itself");
+    trustEmployer(ledger, job);
+    assert.equal(checkedEmployer(ledger, job)?.doubt, undefined, "once the person has sent one, the others go too");
     assert.equal(new Set(asked).size, asked.length);
     ledger.close();
   }

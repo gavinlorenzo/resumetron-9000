@@ -7,7 +7,7 @@ import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
 import { canSend, formsRead, leastFit, needsPerson, restIfRefused, resting, sparesWorkday, takesWorkdayTurn, workdayAnswered } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
-import { checkEmployer, webChecker } from "./employer.ts";
+import { checkEmployer, heldFor } from "./employer.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { type GateHit, checkGates, withLevels } from "./gates.ts";
@@ -533,16 +533,15 @@ async function apply(ctx: Ctx, { mode, sending, dryRun, minFit, bump, rejectIfCl
       }
       const blocked = "blocked" in prepared ? prepared.blocked : undefined;
       if ("packet" in prepared && !dryRun && !wantsPerson(p.job.applyUrl) && p.row.reason !== ASKED_FOR) {
-        const { report, later } = await employerDoubt(ctx, p.job);
+        const { held, later } = await employerDoubt(ctx, p.job);
         if (later) {
           log("  left for the next run, because fake employers advertise this kind of job");
           continue;
         }
-        if (report) {
-          const reason = `this employer may be a fake: ${report} If you know it's real: resumetron apply ${p.job.id.slice(0, 8)}`;
-          ledger.setStatus(p.job.id, "needs_human", { reason, packet_dir: prepared.packet.dir });
+        if (held) {
+          ledger.setStatus(p.job.id, "needs_human", { reason: held, packet_dir: prepared.packet.dir });
           bump("needs_human");
-          log(`  needs_human: ${reason}`);
+          log(`  needs_human: ${held}`);
           continue;
         }
       }
@@ -647,17 +646,13 @@ async function readAhead(ctx: Ctx, { mode, sendable, bump }: Run): Promise<void>
   }
 }
 
-/** Looks the employer of a remote job up before it gets anything about the person. Fake employers only offer remote work. "later" when an easy remote job's employer couldn't be looked up. */
-async function employerDoubt(ctx: Ctx, job: Job): Promise<{ report?: string; later?: true }> {
-  const { cfg, ledger, log } = ctx;
-  const lookup = cfg.sources.lookup;
-  const checker = ctx.checker ?? (lookup?.type === "command" ? webChecker(lookup, ctx.meter) : undefined);
-  if (!checker || !job.remote) return {};
+/** Why an application waits because of its employer. "later" when an easy remote job's employer couldn't be looked up. */
+async function employerDoubt(ctx: Ctx, job: Job): Promise<{ held?: string; later?: true }> {
   try {
-    return { report: (await checkEmployer(ledger, checker, job)).report };
+    return { held: heldFor(job, (await checkEmployer(ctx, job))?.doubt) };
   } catch (e) {
     if (e instanceof BudgetExceededError) throw e;
-    log(`  the employer couldn't be looked up: ${errorMessage(e)}`);
+    ctx.log(`  the employer couldn't be looked up: ${errorMessage(e)}`);
     return isClerkWork(job) ? { later: true } : {};
   }
 }

@@ -25,6 +25,7 @@ import { answerQuestion, askAhead, changedSince, openQuestions, releaseAnswered 
 import { allocate, latestMemo, maybeReview, trackStats } from "./strategy.ts";
 import { WORKER, supervise } from "./supervise.ts";
 import { acquireRunLock, dirSize, formatBytes, prune } from "./retention.ts";
+import { checkEmployer, checkedEmployer, heldFor, trustEmployer } from "./employer.ts";
 import { createLlm, meter } from "./llm/index.ts";
 import { importPool, interview, readSource } from "./onboard.ts";
 import { FIRST_STEP, applicant, processForm } from "./apply.ts";
@@ -686,6 +687,7 @@ async function applyTo(ctx: Ctx, id: string, o: ApplyFlags): Promise<void> {
     throw new Error(`${row.company} | ${row.title} is ${row.status} (${row.reason ?? ""}); check ${join(row.packet_dir ?? "", "after-submit.png")} before using --force`);
   }
   const job = ctx.ledger.job(row);
+  const posted = { ...job };
   const employers = screenOf(row).employerUrl;
   if (o.handoff && employers && !employerForm(job)) job.applyUrl = employers;
   if (!job.description) job.description = (await readPosting(job.url)).description; // dropped when it was skipped
@@ -699,11 +701,13 @@ async function applyTo(ctx: Ctx, id: string, o: ApplyFlags): Promise<void> {
   const packet = (row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name)) || (await preparePacket(ctx, job, ctx.cfg.mode));
   if (o.handoff) {
     const result = await handOff(ctx, row, job, packet, o.createAccount);
+    if (result === "submitted") trustEmployer(ctx.ledger, posted);
     return log(result === "submitted" ? "Sent, and recorded." : result === "unconfirmed" ? "It may have gone out, so it is recorded as sent but unconfirmed." : `Left in your queue. If you did send it, run: resumetron outcome ${row.id.slice(0, 8)} submitted`);
   }
   const result = await processForm(ctx, job, packet, { submit: true, mode: ctx.cfg.mode, createAccount: o.createAccount, insist: true });
   workdayAnswered(ctx.ledger, job.applyUrl, result, leastFit(ctx.cfg, ctx.goal.breadth));
   ctx.ledger.setStatus(row.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
+  if (result.status === "submitted" && !o.ready) trustEmployer(ctx.ledger, posted);
   log(`${result.status}: ${result.detail}`);
 }
 
@@ -748,6 +752,7 @@ program
           ctx.ledger.setStatus(row.id, "rejected", { reason: `closed: ${live.detail}` });
           return { closed: live.detail };
         }
+        await checkEmployer(ctx, job).catch(() => {}); // shown when it opens
         const written = row.packet_dir && packetIn(row.packet_dir, ctx.pool.contact.name);
         if (written) return { job, packet: written };
         const packet = await preparePacket(ctx, job, ctx.cfg.mode);
@@ -770,8 +775,14 @@ program
             log("closed" in ready ? `  closed: ${ready.closed}` : `  It is ${now.status} now.`);
             continue;
           }
+          const checked = checkedEmployer(ctx.ledger, ready.job);
+          if (checked?.doubt) log(`  Check this employer before you send it. ${checked.doubt.report}`);
+          else if (!checked && ready.job.remote) log("  This employer wasn't looked up, so make sure it's real before you send it.");
           const result = await handOff(ctx, now, ready.job, ready.packet);
-          if (result === "submitted") sent++;
+          if (result === "submitted") {
+            sent++;
+            trustEmployer(ctx.ledger, ready.job);
+          }
           log(result === "submitted" ? "  Sent, and recorded." : result === "unconfirmed" ? "  It may have gone out, so it is recorded as sent but unconfirmed." : `  Skipped. If you did send it: resumetron outcome ${row.id.slice(0, 8)} submitted`);
         } catch (e) {
           log(`  ${errorMessage(e)}`);
@@ -850,8 +861,10 @@ program
           const packet = await preparePacket(ctx, job, ctx.cfg.mode);
           const result = await processForm(ctx, job, packet, { submit: false, mode: ctx.cfg.mode });
           workdayAnswered(ctx.ledger, job.applyUrl, result, leastFit(ctx.cfg, ctx.goal.breadth));
-          ctx.ledger.setStatus(job.id, result.status, { reason: result.detail, stop: result.stop, packet_dir: packet.dir });
-          log(`  ${result.status}: ${result.detail}`);
+          const held = result.status === "ready" ? heldFor(job, checkedEmployer(ctx.ledger, job)?.doubt) : undefined;
+          const { status, detail } = held ? { status: "needs_human" as const, detail: held } : result;
+          ctx.ledger.setStatus(job.id, status, { reason: detail, stop: result.stop, packet_dir: packet.dir });
+          log(`  ${status}: ${detail}`);
         } catch (e) {
           log(`  failed to rebuild: ${errorMessage(e)}`);
         }
