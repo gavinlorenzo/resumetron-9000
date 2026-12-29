@@ -49,7 +49,7 @@ export async function sendDigest(ctx: DigestCtx, waiting: JobRow[]): Promise<voi
     if (fitOf(row, cfg) < cfg.outreach.minFit || screenOf(row).emailed || employers.has(companyKey(row.company)) || DOUBTFUL.test(row.reason ?? "") || unproven(ledger, row)) continue;
     const job = ledger.job(row);
     if (await ctx.rejectIfClosed(job)) continue;
-    const { held, later } = await employerDoubt(ctx, job).catch((): Awaited<ReturnType<typeof employerDoubt>> => ({ later: true })); // out of tokens for this run
+    const { held, later } = await employerDoubt(ctx, job); // out of tokens, the email waits for the next run
     if (held || later) continue;
     const packet = (row.packet_dir ? packetIn(row.packet_dir, ctx.name) : undefined) ?? (await ctx.prepare(job).catch((e) => void log(`  no resume for ${row.company} in the daily email: ${errorMessage(e)}`)));
     if (packet && !row.packet_dir) ledger.setStatus(row.id, row.status, { stop: row.stop ?? undefined, packet_dir: packet.dir });

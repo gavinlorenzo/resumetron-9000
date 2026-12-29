@@ -40,7 +40,11 @@ export function queueData(ledger: Ledger, cfg: Config, breadth: Goal["breadth"])
 
 
 /** What the judge was unsure about, where the person would act on the job. */
-const doubt = (r: JobRow) => (/\b(verify|legitimate|legitimacy|is real|reads like|scam|different (company|employer))\b/i.test(r.reason ?? "") ? `\n            Check first: ${r.reason!.replace(/^screened: /, "").slice(0, 260)}` : "");
+const doubt = (ledger: Ledger, r: JobRow) => {
+  const judged = /\b(verify|legitimate|legitimacy|is real|reads like|scam|different (company|employer))\b/i.test(r.reason ?? "") ? r.reason!.replace(/^screened: /, "") : undefined;
+  const said = checkedEmployer(ledger, ledger.job(r))?.doubt?.report ?? judged;
+  return said ? `\n            Check first: ${said.slice(0, 260)}` : "";
+};
 
 /** A site's front page is no use for finding one job. */
 export const posting = (url?: string) => (url && new URL(url).pathname.length > 1 ? url : undefined);
@@ -93,9 +97,9 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
     5,
   );
   section("Sent, latest first", ledger.sentApplications().map((a) => `  ${a.id.slice(0, 8)}  ${a.submitted_at.slice(0, 10)}  ${a.company} | ${a.title}${a.status === "unconfirmed" ? "  (may not have arrived: the site never confirmed it)" : ""}${a.outcome && a.outcome !== "none" ? `  (${a.outcome})` : ""}`));
-  section(`${cfg.submit === "auto" ? "Next to go out" : "Next to be prepared for you"} (${queued.length})`, queued.map((r) => `${line(r)}${doubt(r)}`), 5);
+  section(`${cfg.submit === "auto" ? "Next to go out" : "Next to be prepared for you"} (${queued.length})`, queued.map((r) => `${line(r)}${doubt(ledger, r)}`), 5);
   if (held) log(`  ${held} more wait: the limit is ${cfg.quota.maxPerCompanyPer30Days} applications per employer in 30 days`);
-  section("Good matches to finish yourself (open the link, or resumetron apply <id> --handoff)", yours.map((r) => `${line(r)}${doubt(r)}\n            ${posting(screenOf(r).employerUrl) ?? r.url}${/myworkdayjobs\.com/.test(`${r.url} ${r.apply_url ?? ""}`) && !cfg.workday.createAccounts ? "  (Workday: Resumetron can send these once you allow accounts, see the README)" : ""}`));
+  section("Good matches to finish yourself (open the link, or resumetron apply <id> --handoff)", yours.map((r) => `${line(r)}${doubt(ledger, r)}\n            ${posting(screenOf(r).employerUrl) ?? r.url}${/myworkdayjobs\.com/.test(`${r.url} ${r.apply_url ?? ""}`) && !cfg.workday.createAccounts ? "  (Workday: Resumetron can send these once you allow accounts, see the README)" : ""}`));
   if (empty) log("Nothing is waiting for you, and nothing has been sent yet. `resumetron run` looks for jobs.");
 }
 
