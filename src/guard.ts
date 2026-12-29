@@ -42,6 +42,13 @@ const WORDS = new RegExp(
   "gi",
 );
 
+/** Changes in size told without a number: "cut wait times by half", "doubled sales". */
+const CHANGES: [RegExp, Quantity["kind"], number][] = [
+  [/\b(?:(?:by|in) half|halv(?:ed|ing))\b/gi, "pct", 50],
+  [/\bdoubl(?:ed|ing)\b(?! as\b)/gi, "mult", 2],
+  [/\btripl(?:ed|ing)\b/gi, "mult", 3],
+];
+
 /** Every number in the text, with its kind and full value. */
 export function quantities(text: string): Quantity[] {
   const out: Quantity[] = [];
@@ -64,6 +71,7 @@ export function quantities(text: string): Quantity[] {
     const kind = g.tail ? "pct" : g.cur ? "money" : "num";
     out.push({ kind, value: round(base * scale), raw: m[0].trim() });
   }
+  for (const [re, kind, value] of CHANGES) for (const m of t.matchAll(re)) out.push({ kind, value, raw: m[0] });
   return out;
 }
 

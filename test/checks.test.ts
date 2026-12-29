@@ -548,6 +548,13 @@ test("a scheduled run that can't read a file says so to the next command", async
   rmSync(root, { recursive: true, force: true });
 });
 
+test("a change in size told in words needs a source like any number", async () => {
+  const { unbackedNumbers } = await import("../src/guard.ts");
+  assert.deepEqual(unbackedNumbers("Cut call wait times by half and doubled sign-ups", "Answered calls and signed people up"), ["by half", "doubled"]);
+  assert.deepEqual(unbackedNumbers("Cut wait times by half and doubled sales", "Cut wait times 50%; sales grew 2x"), []);
+  assert.deepEqual(unbackedNumbers("Doubled as cashier during half-day shifts", "Also worked the register"), []);
+});
+
 test("a scanned resume and a schedule that makes no sense are refused", async () => {
   const { readSource } = await import("../src/onboard.ts");
   const { describeSchedule } = await import("../src/schedule.ts");
