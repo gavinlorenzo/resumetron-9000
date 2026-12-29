@@ -620,14 +620,19 @@ for (const waiting of [0, 1]) test(`with ${waiting} application(s) waiting on Wo
 
 test("a promising job dropped from a full backlog comes back when the line is short", async () => {
   const { ctx, ledger } = makeCtx({ submit: "review" });
-  const jobs = [job(41, "Policy Analyst", { description: "" }), job(42, "Policy Analyst, Housing", { description: "" }), job(43, "Welder", { description: "" })];
+  const jobs = [job(41, "Policy Analyst", { description: "" }), job(42, "Policy Analyst, Housing", { description: "" }), job(43, "Welder", { description: "" }), job(44, "Policy Analyst, Transit", { description: "" })];
   ledger.addJobs(jobs, "q:1");
   for (const j of jobs) ledger.setStatus(j.id, "rejected", { reason: NO_ROOM });
-  ctx.sources = { ...ctx.sources!, sweep: async () => [], opening: async (url: string) => (url.endsWith("/42") ? null : job(41, "Policy Analyst")) } as any;
+  ctx.sources = { ...ctx.sources!, sweep: async () => [], opening: async (url: string) => {
+    if (url.endsWith("/44")) throw new Error("timed out");
+    return url.endsWith("/42") ? null : job(41, "Policy Analyst");
+  } } as any;
   await run(ctx);
   assert.ok(ledger.get("job41")!.screened_at, "judged at last");
   assert.match(ledger.get("job42")!.reason!, /can't be read/);
   assert.equal(ledger.get("job43")!.reason, NO_ROOM, "nothing like what they want");
+  assert.equal(ledger.get("job44")!.reason, NO_ROOM, "one that didn't load may still be open");
+  assert.equal(screenOf(ledger.get("job44")!).unreadable, 1);
   ledger.close();
 });
 

@@ -75,7 +75,7 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
   const refused = (url: string, e: unknown) => restIfRefused(ledger, url, e);
   const searchesWorkday = takesWorkdayTurn(ledger);
   const spared = () => sparesWorkday({ ledger, cfg, goal, searchesWorkday });
-  const unlessSpared = (read: typeof live.posting): typeof live.posting => read && (async (url, company, title) => {
+  const unlessSpared = <T>(read: ((url: string, company: string, title: string) => Promise<T>) | undefined): typeof read => read && (async (url, company, title) => {
     if (resting(ledger, url)) throw new Error("its form is on Workday, which is paused for now; trying again once it lets us back in");
     if (isWorkdayUrl(url) && spared()) throw new Error("its form is on Workday, where the applications already waiting go first");
     return read(url, company, title).catch((e) => {
@@ -232,29 +232,29 @@ async function search({ ledger, log, llm, goal, pool }: Ctx, { camp, mode, tally
 
 /** Postings read again in one run. */
 const SECOND_LOOKS = 20;
+/** Tries at a posting that won't load, so the same few can't take every place. */
+const READ_TRIES = 3;
 
 /** When the line is short, brings back the most promising jobs that were once dropped unread for want of room. */
 async function lookAgain({ cfg, goal, ledger, log }: Ctx, { camp, home, rank, enough, sendable }: Run): Promise<void> {
   if (!camp.sources.opening || sendable().length >= enough || ledger.unscreened() >= cfg.matching.maxScreenPerRun) return;
   const best = ledger.droppedUnread()
     .map((row) => ({ row, job: ledger.job(row) }))
-    .filter(({ job }) => canSend(job, cfg) && !wantsPerson(job.applyUrl) && !isWorkdayUrl(job.applyUrl) && !hardFilter(job, goal, cfg, home))
+    .filter(({ row, job }) => (screenOf(row).unreadable ?? 0) < READ_TRIES && canSend(job, cfg) && !wantsPerson(job.applyUrl) && !isWorkdayUrl(job.applyUrl) && !hardFilter(job, goal, cfg, home))
     .map((x) => ({ ...x, promise: rank(x.job.title, relevance({ title: x.job.title, description: "" }, goalTargets(goal), [])) }))
     .filter((x) => x.promise > 0)
     .sort((a, b) => b.promise - a.promise)
     .slice(0, SECOND_LOOKS);
   let back = 0;
   for (const { row, job } of best) {
-    let posting: Job | null;
-    try {
-      posting = await camp.sources.opening(job.applyUrl, job.company, job.title);
-    } catch (e) {
-      if (!(e instanceof HttpError) || ![404, 410].includes(e.status)) continue; // the next run asks again
-      posting = null;
-    }
+    const posting = await camp.sources.opening(job.applyUrl, job.company, job.title).catch((e: unknown) => (e instanceof HttpError && [404, 410].includes(e.status) ? null : undefined));
     if (posting?.description) {
       ledger.judgeAgain(row, posting.description);
       back++;
+    } else if (posting !== null) {
+      // It didn't load, which says nothing about whether the job is still open.
+      const known = screenOf(row);
+      ledger.setScreen(row.id, { ...known, unreadable: (known.unreadable ?? 0) + 1 });
     } else ledger.setStatus(row.id, "rejected", { reason: "its posting can't be read any more" });
   }
   if (back) log(`Brought back ${back} job(s) that an earlier, fuller backlog had no room for.`);

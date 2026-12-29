@@ -65,6 +65,8 @@ export interface ScreenDetail {
   warnings?: string[];
   /** The form never went out once already, so it was tried again. */
   retried?: boolean;
+  /** Times its posting didn't load when it was to be brought back from a full backlog. */
+  unreadable?: number;
   /** Runs in which the site didn't open. */
   turnedAway?: number;
   /** The employer's own page for this job, on a site Resumetron can't fill in. */

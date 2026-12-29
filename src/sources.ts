@@ -33,8 +33,8 @@ export interface SourceSet {
   lookup?(company: string, title: string): Promise<string[]>;
   /** Where Himalayas sends applicants for one of its jobs. Only there once Himalayas is connected. */
   applyLink?(jobUrl: string): Promise<ApplyLink>;
-  /** One opening read from its link on a hiring system. Null when it's gone, or on a system that can't be read. */
-  opening?(url: string, company: string, title: string): Promise<Job | null>;
+  /** One opening read from its link on a hiring system. Null when it's gone, undefined on a system that can't be read. */
+  opening?(url: string, company: string, title: string): Promise<Job | null | undefined>;
   /** One page of keyword results. `more` is false once the result list has been read to its end. */
   search(source: SearchSource, query: string, location: string, page: number): Promise<{ jobs: Job[]; more: boolean }>;
   /** The employer's own posting for a job an aggregator listed, from the job index. Throws when its site has to be left alone for now. */
@@ -139,7 +139,7 @@ async function employerName(url: string, title: string, code: string): Promise<s
 }
 
 /** One opening from the job index, read from the employer's hiring system. Null once it's gone. */
-async function readOpening(url: string, code: string, title: string, location = ""): Promise<Job | null> {
+async function readOpening(url: string, code: string, title: string, location = ""): Promise<Job | null | undefined> {
   const u = new URL(url);
   const board = boardFromUrl(url);
   const id = u.searchParams.get("gh_jid") ?? (u.pathname.startsWith("/embed/job_app") ? u.searchParams.get("token") : null) ?? u.pathname.match(/\/jobs\/(\d+)/)?.[1];
@@ -157,7 +157,8 @@ async function readOpening(url: string, code: string, title: string, location = 
   if (isPinpointUrl(url)) return pinpointPosting(url, code);
   if (u.hostname === "apply.workable.com") return board ? workablePosting(url, code) : workableListing(url, code, title, location);
   if (board?.ats === "workday") return workdayPosting(url, code, "");
-  return null;
+  if (isManatalUrl(url) || isBreezyUrl(url)) return singlePosting(url, code, title);
+  return undefined;
 }
 
 /** A posting read from any link: through the employer's hiring system when it's one we know, otherwise from the page. */
@@ -680,7 +681,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: s
       const hit = await directory?.find(company, title);
       if (!hit) return null;
       if (skip?.(hit[3])) throw new Error("its site is left alone for now");
-      return readOpening(hit[3], hit[0], hit[1], hit[2]).catch((e) => {
+      return readOpening(hit[3], hit[0], hit[1], hit[2]).then((job) => job ?? null).catch((e) => {
         refused?.(hit[3], e);
         if (tooMany(e)) throw e;
         return null;
@@ -717,7 +718,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: s
     posting: singlePosting,
     applyLink: himalayasLinks(himalayasToken(camp.root)),
     // Any other site could have an address that looks like one of these systems' own.
-    opening: async (url, company, title) => (boardFromUrl(url) || isSinglePostingUrl(url) || /^https:\/\/apply\.workable\.com\//i.test(url) ? readOpening(url, company, title) : null),
+    opening: async (url, company, title) => (boardFromUrl(url) || isSinglePostingUrl(url) || /^https:\/\/apply\.workable\.com\//i.test(url) ? readOpening(url, company, title) : undefined),
     async page(url) {
       const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000", Accept: "text/html" }, signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
