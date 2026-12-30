@@ -507,7 +507,7 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   const { pool, bank } = inp.applicant;
   const { label } = f;
   const catches = isAiCheck(f) ? "this looks like a check for AI-written applications; answer it yourself" : f.note && f.kind === "textarea" && asksAboutAiUse(f.note) ? "the form asks for something you write without AI" : undefined;
-  if (catches && !inp.known?.some((k) => sameField(k, f) && k.status === "fill" && k.source === "saved")) return missing(f, catches);
+  if (catches && !inp.known?.some((k) => sameField(k, f) && k.status === "fill" && k.source === "saved")) return { field: f, status: "needs_human", reason: catches };
   if (isCoverField(f)) {
     if (!f.required && !inp.coverPath) return { field: f, status: "skip", reason: "cover letter not requested" };
     const value = f.kind === "file" ? inp.coverPath : inp.coverText;
