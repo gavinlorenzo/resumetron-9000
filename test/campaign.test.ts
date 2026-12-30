@@ -413,12 +413,18 @@ test("a board that asks for fewer requests is kept, and Workday's other boards a
 });
 
 test("an employer in a job alert that the index doesn't list has its own board looked for", async () => {
-  const { addAlerts } = await import("../src/campaign.ts");
+  const { addAlerts, probeLater } = await import("../src/campaign.ts");
   const { ledger, sources, ctx } = setup();
   sources.employerPosting = async (company) => { if (company === "Later Co") throw new Error("its site is left alone for now"); return null; };
   assert.equal(await addAlerts(ctx, [{ title: "Clerk", company: "Civic Trust" }, { title: "Clerk", company: "Later Co" }]), 0);
   assert.deepEqual(JSON.parse(ledger.meta("pendingCompanies")!), ["Civic Trust"]);
   assert.deepEqual(JSON.parse(ledger.meta("waitingAlerts")!), [{ title: "Clerk", company: "Later Co" }]);
+  // Many alerts never push out what the planner asked for, and a company looked up before isn't put in line again.
+  probeLater(ledger, ["Planned Co"], true);
+  ledger.setProbe("Done Co", null);
+  probeLater(ledger, ["Done Co", ...Array.from({ length: 60 }, (_, i) => `Alert ${i}`)]);
+  const line = JSON.parse(ledger.meta("pendingCompanies")!);
+  assert.deepEqual([line.length, line[0], line.includes("Done Co")], [50, "Planned Co", false]);
 });
 
 test("an employer's posting that has to wait isn't searched for on the web meanwhile", async () => {

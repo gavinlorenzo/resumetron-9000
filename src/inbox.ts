@@ -146,10 +146,16 @@ export interface Alert {
   company: string;
 }
 
-const LINKEDIN = /@([\w-]+\.)*linkedin\.com$/i;
-const ALERT_SITES = /@([\w-]+\.)*(linkedin|indeed|ziprecruiter|glassdoor|monster|simplyhired|careerbuilder)\.com$/i;
-/** From headers alone. Mail from these sites about the person's own applications or messages isn't an alert. */
-const isAlert = (m: InboundMessage) => ALERT_SITES.test(m.from) && /\b(jobs?|hiring)\b/i.test(m.subject) && !/\b(you applied|your (application|interview|account|password|profile)|application (sent|submitted|received)|interview|messaged?|verif\w+|sign.?in|code)\b/i.test(m.subject);
+const LINKEDIN = "jobalerts-noreply@linkedin.com";
+/** The addresses job sites send alerts from. Their mail about the person's own applications, messages and account comes from others, and stays closed. */
+const ALERT_SENDERS = new Set([LINKEDIN, "alert@indeed.com", "donotreply@jobalert.indeed.com", "donotreply@match.indeed.com", "alerts@ziprecruiter.com", "phil@ziprecruiter.com", "monster@notifications.monster.com"]);
+/** Sent from an alert's address, but about the person. */
+const ABOUT_THEM = /\b(you applied|your (application|resume|interview|offer|account|password|subscription)|(job|an) offer|interview|messages?|messaged|viewed|receipt|invoice|verify|verification|sign.?in)\b/i;
+/** From headers alone. Glassdoor sends everything from one address, so its subject has to say it's about openings. */
+const isAlert = (m: InboundMessage) => {
+  const from = m.from.toLowerCase();
+  return !ABOUT_THEM.test(m.subject) && (ALERT_SENDERS.has(from) || (from === "noreply@glassdoor.com" && /\b(new|more|\d+\+?) [^.!?]{0,60}\bjobs\b|\bjobs? (for you|alert)\b|\b(is|are) hiring\b/i.test(m.subject)));
+};
 const JOB_LINK = /linkedin\.com\/(comm\/)?jobs\/view\//i;
 
 /** The jobs in a LinkedIn alert: each is a title, a company and a place on lines of their own, then a link. */
@@ -171,12 +177,15 @@ export function alertJobs(text: string): Alert[] {
 
 const Alerts = z.object({ jobs: z.array(z.object({ title: z.string(), company: z.string() })) });
 const ALERTS_AT_ONCE = 5;
+/** The newest ones a sync reads. A backlog of old alerts names jobs that are mostly gone. */
+const ALERTS_PER_SYNC = 20;
 
 /** The jobs in other sites' alerts, which are laid out differently from site to site and change often. One that the email doesn't name word for word is left out. */
-export async function readAlerts(llm: Llm, texts: string[]): Promise<Alert[]> {
+export async function readAlerts(llm: Llm, texts: string[], log: (s: string) => void = () => {}): Promise<Alert[]> {
   const out: Alert[] = [];
   for (let i = 0; i < texts.length; i += ALERTS_AT_ONCE) {
     const some = texts.slice(i, i + ALERTS_AT_ONCE);
+    // An alert is only a lead: one that can't be read now isn't worth holding back the rest of the mail.
     const { jobs } = await completeJson(
       llm,
       {
@@ -188,7 +197,7 @@ export async function readAlerts(llm: Llm, texts: string[]): Promise<Alert[]> {
       },
       Alerts,
       `{"jobs": [{"title": "", "company": ""}]}`,
-    );
+    ).catch((e) => (log(`  some job alerts weren't read: ${errorMessage(e)}`), { jobs: [] }));
     const said = ` ${normalize(some.join("\n"))} `;
     const named = (s: string) => normalize(s) !== "" && said.includes(` ${normalize(s)} `);
     out.push(...jobs.filter((j) => named(j.title) && named(j.company)));
@@ -242,7 +251,7 @@ export async function syncInbox(
     opts.log(`  check your inbox: ${what}`);
     ledger.note("outcome", `check the inbox: ${what}`);
   };
-  const alertMail = headers.filter(isAlert);
+  const alertMail = headers.filter(isAlert).slice(-ALERTS_PER_SYNC);
   // The tool's own notices land in this inbox too, and a one-time code is of no use by the time a run reads it.
   const ours = (m: InboundMessage) => m.from.toLowerCase() === opts.self?.toLowerCase();
   const candidates = headers.filter((m) => !ours(m) && !ONE_TIME_CODE.test(m.subject) && !ledger.hasEmail(m.messageId) && (MAIL_SYSTEM.test(m.from) || worthReading(m, apps)));
@@ -313,9 +322,8 @@ export async function syncInbox(
     if (ledger.setOutcome(hit.app.id, kind === "action" || kind === "unclear" ? "acknowledged" : kind)) outcomes.push(`${hit.app.company} | ${hit.app.title}: ${kind}`);
   }
   if (headers.length) ledger.setMeta("imapUid", String(Math.max(after, ...headers.map((m) => m.uid))));
-  const alerts = (from: boolean) => alertMail.filter((m) => LINKEDIN.test(m.from) === from).map((m) => texts.get(m.uid) ?? "");
+  const alerts = (from: boolean) => alertMail.filter((m) => (m.from.toLowerCase() === LINKEDIN) === from).map((m) => texts.get(m.uid) ?? "");
   const others = alerts(false);
-  // An alert is only a lead: one that can't be read now isn't worth holding back the rest of the mail.
-  const read = opts.llm && others.length ? await readAlerts(opts.llm, others).catch((e) => (opts.log(`  job alerts not read: ${errorMessage(e)}`), [])) : [];
+  const read = opts.llm ? await readAlerts(opts.llm, others, opts.log) : [];
   return { read: headers.length, matched, outcomes, replies, alerts: [...alerts(true).flatMap(alertJobs), ...read] };
 }

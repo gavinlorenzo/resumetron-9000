@@ -303,7 +303,7 @@ export function applyPlan(ctx: CampaignCtx, plan: Plan): string[] {
     }
     if (ledger.retireQuery(id)) done.push(`-search "${q.query}"`);
   }
-  probeLater(ledger, plan.addCompanies.map((c) => c.name.trim()).filter(Boolean));
+  probeLater(ledger, plan.addCompanies.map((c) => c.name.trim()).filter(Boolean), true);
   if (plan.addCompanies.length) done.push(`companies to look up: ${plan.addCompanies.map((c) => c.name).join(", ")}`);
 
   const protectedTitles = [...goal.targetRoles, ...goal.titleInclude];
@@ -354,7 +354,7 @@ export async function discoverBoards(ctx: CampaignCtx, fromMatches: string[], fr
       }
     } catch {}
   }
-  ledger.setMeta("pendingCompanies", JSON.stringify(pending.filter((p) => !tried.includes(p))));
+  ledger.setMeta("pendingCompanies", JSON.stringify(pending.filter((p) => candidates.includes(p) && !tried.includes(p))));
   found.push(...(await lookUpForms(ctx, fromJobs, need, searchFrom)));
   if (found.length) ledger.note("boards", `found job boards for ${found.join(", ")}; they'll be read in full`);
   return found;
@@ -558,11 +558,12 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
   return `miss:${hiringSystem(urls[0])}`;
 }
 
-/** Puts companies in line to have their job board looked for. */
-export function probeLater(ledger: Ledger, companies: string[]): void {
-  if (!companies.length) return;
+/** Puts companies in line to have their job board looked for, unless that was done before. The planner's own picks go `first`; the rest fill the places left. */
+export function probeLater(ledger: Ledger, companies: string[], first = false): void {
+  const fresh = companies.filter((c) => ledger.probe(c) === undefined);
+  if (!fresh.length) return;
   const pending: string[] = JSON.parse(ledger.meta("pendingCompanies") ?? "[]");
-  ledger.setMeta("pendingCompanies", JSON.stringify([...new Set([...pending, ...companies])].slice(-50)));
+  ledger.setMeta("pendingCompanies", JSON.stringify([...new Set(first ? [...fresh, ...pending] : [...pending, ...fresh])].slice(0, 50)));
 }
 
 /** Keeps alerts for the next run, when this isn't one or their sites have to be left alone for now. */

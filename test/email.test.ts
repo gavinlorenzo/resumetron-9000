@@ -252,6 +252,29 @@ test("an invitation is found however the employer signs it", async () => {
   assert.deepEqual(box.bodiesFetched, [1, 2, 3], "nothing private is opened");
 });
 
+test("job alerts are opened by who sent them, and a job site's private mail stays closed", async () => {
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  const mail = (uid: number, from: string, subject: string): InboundMessage => ({ uid, messageId: `<${uid}>`, inReplyTo: [], from, subject, date: "", text: "Office Clerk\nAcme" });
+  const box = fakeMailbox([
+    mail(1, "alert@indeed.com", "Office Clerk @ Acme"),
+    mail(2, "phil@ziprecruiter.com", "Acme may want to hire you"),
+    mail(3, "alerts@ziprecruiter.com", "Code Enforcement Officer opening at Acme"),
+    mail(4, "noreply@glassdoor.com", "12 new office clerk jobs in Springfield"),
+    mail(5, "noreply@glassdoor.com", "Your job posting receipt"),
+    mail(6, "indeedapply@indeed.com", "Indeed Application: Office Clerk job"),
+    mail(7, "no-reply@indeed.com", "You have 2 new messages about the Office Clerk job"),
+    mail(8, "alert@indeed.com", "Job offer from Acme"),
+    mail(9, "phil@ziprecruiter.com", "Acme viewed your resume for the Office Clerk job"),
+    mail(10, "messages-noreply@linkedin.com", "Sam messaged you about a job"),
+    mail(11, "alert@indeed.com.example.net", "30 new jobs"),
+  ]);
+  const llm = { complete: async () => ({ text: `{"jobs":[{"title":"Office Clerk","company":"Acme"}]}`, usage: { input: 1, output: 1, cached: 0 } }) };
+  const r = await syncInbox(box, ledger, { llm, limit: 50, log: () => {}, self: "me@gmail.com" });
+  assert.deepEqual(box.bodiesFetched, [1, 2, 3, 4]);
+  assert.deepEqual(r.alerts, [{ title: "Office Clerk", company: "Acme" }]);
+});
+
 test("an application never goes to an address given for another reason", () => {
   const to = (description: string) => applyByEmailAddress({ description });
   for (const no of [

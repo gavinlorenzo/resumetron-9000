@@ -7,7 +7,7 @@ import { type JobRow, type Ledger, type TrackRow, screenOf } from "./ledger.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import { type Goal, type Pool, TrackSeed } from "./schema.ts";
-import { addSearch } from "./campaign.ts";
+import { addSearch, probeLater } from "./campaign.ts";
 import { type Posterior, probBelow } from "./stats.ts";
 
 // The strategy layer. A track is a hypothesis: "this kind of role, at these kinds of
@@ -313,9 +313,8 @@ function createTrack(ctx: StrategyCtx, t: z.infer<typeof NewTrack>, status: Trac
 function addSearches(ctx: StrategyCtx, trackId: number, queries: string[], employers: string[]): string {
   let q = 0;
   for (const query of queries.slice(0, 8)) if (addSearch(ctx, query, undefined, "agent", `track ${trackId}`, trackId)) q++;
-  const pending: string[] = JSON.parse(ctx.ledger.meta("pendingCompanies") ?? "[]");
-  const fresh = employers.map((e) => e.trim()).filter((e) => e && !pending.includes(e));
-  ctx.ledger.setMeta("pendingCompanies", JSON.stringify([...pending, ...fresh].slice(-50)));
+  const fresh = employers.map((e) => e.trim()).filter(Boolean);
+  probeLater(ctx.ledger, fresh, true);
   return [q ? `${q} searches` : "", fresh.length ? `${fresh.length} employers to look up` : ""].filter(Boolean).join(", ");
 }
 
