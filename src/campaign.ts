@@ -9,6 +9,7 @@ import { isWorkdayUrl } from "./forms/workday.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import { docToText } from "./resume/compose.ts";
 import type { Goal, Job, Pool } from "./schema.ts";
+import { checkedEmployer } from "./employer.ts";
 import { isHimalayasUrl } from "./himalayas.ts";
 import { CANT_FILL, fillableUrls, hiringSystem, pageLinks } from "./lookup.ts";
 import { FILLABLE, type SearchSource, type SourceSet, boardFromUrl, isSinglePostingUrl, selfServicePage, searchSources, searchesByPlace } from "./sources.ts";
@@ -384,12 +385,14 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
   const worthSearch = (j: Pick<Job, "id">) => (ledger.get(j.id)?.fit ?? 0) >= searchFrom;
   const waiting = fromJobs.filter((j) => worthSearch(j) && !employerForm(j) && ledger.probe(lookupKey(j)) === undefined && !onPause(j)).length;
   if (sources.lookup && waiting) log(`Looking for employers' own forms for ${Math.min(waiting, left)} good match(es)...`);
-  /** Looking an employer up is a web search too, so it counts as one. */
+  /** For links Himalayas gives, which cost no search of their own: looking the employer up is one, and waits its turn. */
   const linking: CampaignCtx = {
     ...ctx,
     isReal: ctx.isReal && (async (posting) => {
-      if (left <= 0 || (tally.linked ?? 0) >= need) throw new Error("not looked up in this run");
-      left--;
+      if (!checkedEmployer(ledger, posting)) {
+        if (left <= 0 || (tally.linked ?? 0) >= need) throw new Error("not looked up in this run");
+        left--;
+      }
       return ctx.isReal!(posting);
     }),
   };
@@ -476,7 +479,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
     let outcome: string;
     try {
       const urls = await sources.lookup(j.company, j.title);
-      outcome = urls.length ? await linkForm(linking, j, urls, found) : "none";
+      outcome = urls.length ? await linkForm(ctx, j, urls, found) : "none"; // the employer check belongs to the search this job has used
       const row = outcome.startsWith("miss:") ? ledger.get(j.id) : undefined;
       if (row) ledger.setScreen(row.id, { ...screenOf(row), employerUrl: urls.find((u) => ownSite(u, j.company)) ?? urls[0] });
     } catch (e) {

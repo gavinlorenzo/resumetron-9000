@@ -303,6 +303,13 @@ test("each page anyone can open is looked up on its own, within the run's search
   assert.equal(checkedEmployer(ledger, ledger.job(ledger.must("j2")))?.doubt?.report, "Nothing shows what it does.");
   await discoverBoards(ctx, [], formless(ledger));
   assert.deepEqual([looked.length, given], [3, 3], "the third is looked up next time, with the link it was given before");
+  // A posting found with the run's last search gets its employer looked up in the same run, or it would start over every time.
+  sources.applyLink = undefined;
+  ctx.cfg.campaign.maxLookupsPerRun = 1;
+  ledger.addJobs([mk(4, { company: "Org Number 4", title: "Clerk" })], "q:1");
+  ledger.setStatus("j4", "matched", { screened: true, fit: 80 });
+  sources.lookup = async () => [form(4)];
+  assert.deepEqual(await discoverBoards(ctx, [], [ledger.job(ledger.must("j4"))]), ["Org Number 4 (breezy posting)"]);
   // The same name on another page is another employer until it's looked up.
   assert.equal(checkedEmployer(ledger, mk(70, { company: "Org Number 1", applyUrl: "https://org1-jobs.breezy.hr/p/1-clerk", autoApplicable: true })), undefined);
 });
