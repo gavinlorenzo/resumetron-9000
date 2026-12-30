@@ -310,7 +310,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
     all.push(...resolutions);
     writeFields(ctx, job, packet, all);
     const out = ruledOut(resolutions);
-    if (out && step > 1 && !opts.insist && !opts.handoff) return out; // the first page was checked before the resume was written
+    if (out && !opts.insist && !opts.handoff) return out;
     const unresolved = resolutions.filter(needsHuman);
     // Sending the resume can bring up a notice to agree to. It is a question like any other: only their own words settle it.
     const files = upload ? resolutions.filter((r) => r.field.kind === "file") : [];
