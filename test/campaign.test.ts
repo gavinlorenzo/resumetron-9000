@@ -314,6 +314,17 @@ test("each page anyone can open is looked up on its own, within the run's search
   assert.equal(checkedEmployer(ledger, mk(70, { company: "Org Number 1", applyUrl: "https://org1-jobs.breezy.hr/p/1-clerk", autoApplicable: true })), undefined);
 });
 
+test("a job already listed on the employer's own board is settled once, whatever the listing calls the employer", async () => {
+  const { ledger, sources, ctx } = setup();
+  const own = mk(60, { source: "ashby", company: "Harbor.ai", title: "Support Agent", url: "https://jobs.ashbyhq.com/Harbor.ai/60", applyUrl: "https://jobs.ashbyhq.com/Harbor.ai/60/application", autoApplicable: true });
+  const listing = "https://himalayas.app/companies/harbor/jobs/support-agent-61";
+  ledger.addJobs([own, mk(61, { company: "Harbor", title: "Support Agent", url: listing, applyUrl: listing })], "q:1");
+  for (const id of ["j60", "j61"]) ledger.setStatus(id, "matched", { screened: true, fit: 80 });
+  sources.employerPosting = async () => own;
+  assert.deepEqual(await discoverBoards(ctx, [], [ledger.job(ledger.must("j61"))]), ["Harbor (ashby posting)"]);
+  assert.deepEqual([ledger.must("j60").status, ledger.must("j61").status], ["matched", "skipped"]);
+});
+
 test("retention keeps the workspace bounded", () => {
   const { root, ledger } = setup();
   const ws = workspaceAt(root);

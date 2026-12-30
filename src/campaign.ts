@@ -396,6 +396,20 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       return ctx.isReal!(posting);
     }),
   };
+  const dropMatch = (id: string, reason: string) => {
+    if (ledger.get(id)?.status === "matched") ledger.setStatus(id, "skipped", { reason });
+  };
+  /** The employer's own posting of a job takes the place of the listing that led to it. */
+  const useOwn = (j: (typeof fromJobs)[number], posting: Job) => {
+    ledger.addJobs([posting], `b:${posting.source}`);
+    found.push(`${j.company} (${posting.source} posting)`);
+    const row = ledger.get(j.id);
+    if (!row || employerForm(ledger.job(row))) return;
+    // It was seen before under the employer's own listing. That one counts, unless it was only cleared out unread.
+    const seen = ledger.atForm(posting);
+    if (seen && seen.reason !== NO_ROOM) dropMatch(j.id, `the employer's own posting is on the list already (${seen.status}: ${seen.reason ?? ""})`);
+    else ledger.linkForm(j.id, posting.applyUrl);
+  };
   let himalayas = sources.applyLink;
   /** Himalayas knows the employer's own link, so it's asked before any web search. True when that settles the job for now. */
   const askHimalayas = async (j: (typeof fromJobs)[number]): Promise<boolean> => {
@@ -411,7 +425,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
     if (!answer) return false;
     const drop = (reason: string) => {
       ledger.setProbe(asked, answer.kind);
-      if (ledger.get(j.id)?.status === "matched") ledger.setStatus(j.id, "skipped", { reason });
+      dropMatch(j.id, reason);
       return true;
     };
     if (answer.kind === "closed") return drop("no longer open on Himalayas");
@@ -431,15 +445,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       return true; // busy: the next run asks again
     }
     if (posting && employerForm(posting)) {
-      ledger.addJobs([{ ...posting, company: j.company }], `b:${posting.source}`);
-      found.push(`${j.company} (${posting.source} posting)`);
-      const row = ledger.get(j.id);
-      if (row && !employerForm(ledger.job(row))) {
-        // It was seen before under the employer's own listing. That one counts, unless it was only cleared out unread.
-        const seen = ledger.atForm(posting);
-        if (seen && seen.reason !== NO_ROOM) return drop(`the employer's own posting is on the list already (${seen.status}: ${seen.reason ?? ""})`);
-        ledger.linkForm(j.id, posting.applyUrl);
-      }
+      useOwn(j, { ...posting, company: j.company });
       ledger.setProbe(asked, `form:${url}`);
       return true;
     }
@@ -457,8 +463,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
     const listed = await sources.employerPosting?.(j.company, j.title).catch(() => "later" as const);
     if (listed === "later") return;
     if (listed) {
-      ledger.addJobs([listed], `b:${listed.source}`);
-      found.push(`${j.company} (${listed.source} posting)`);
+      useOwn(j, listed);
       return;
     }
     if (onPause(j) || (await askHimalayas(j)) || ledger.probe(key) !== undefined) return;
