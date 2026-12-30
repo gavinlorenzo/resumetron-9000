@@ -147,10 +147,10 @@ export interface Alert {
 }
 
 const LINKEDIN = "jobalerts-noreply@linkedin.com";
-/** The addresses job sites send alerts from. Their mail about the person's own applications, messages and account comes from others, and stays closed. */
+/** The addresses job sites send alerts from. Their other mail is opened only when it points at one of the applications. */
 const ALERT_SENDERS = new Set([LINKEDIN, "alert@indeed.com", "donotreply@jobalert.indeed.com", "donotreply@match.indeed.com", "alerts@ziprecruiter.com", "phil@ziprecruiter.com", "monster@notifications.monster.com"]);
 /** Sent from an alert's address, but about the person. */
-const ABOUT_THEM = /\b(you applied|your (application|resume|interview|offer|account|password|subscription)|(job|an) offer|interview|messages?|messaged|viewed|receipt|invoice|verify|verification|sign.?in)\b/i;
+const ABOUT_THEM = /\b(you applied|your (application|resume|interview|offer|account|password|subscription)|(job|an) offer|(new|unread) messages?|messaged|viewed|your receipt|verify|sign.?in)\b/i;
 /** From headers alone. Glassdoor sends everything from one address, so its subject has to say it's about openings. */
 const isAlert = (m: InboundMessage) => {
   const from = m.from.toLowerCase();

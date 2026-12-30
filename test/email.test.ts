@@ -259,7 +259,7 @@ test("job alerts are opened by who sent them, and a job site's private mail stay
   const box = fakeMailbox([
     mail(1, "alert@indeed.com", "Office Clerk @ Acme"),
     mail(2, "phil@ziprecruiter.com", "Acme may want to hire you"),
-    mail(3, "alerts@ziprecruiter.com", "Code Enforcement Officer opening at Acme"),
+    mail(3, "alerts@ziprecruiter.com", "Interview Scheduler and Invoice Clerk openings at Acme"),
     mail(4, "noreply@glassdoor.com", "12 new office clerk jobs in Springfield"),
     mail(5, "noreply@glassdoor.com", "Your job posting receipt"),
     mail(6, "indeedapply@indeed.com", "Indeed Application: Office Clerk job"),
