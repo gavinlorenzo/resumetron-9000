@@ -6,7 +6,7 @@ import type { Config } from "./config.ts";
 import type { Ctx } from "./context.ts";
 import { applicationEmail, applyByEmailAddress, hasSendInstructions, neverLeft, ownAddress, sendToEmployer } from "./email.ts";
 import { type Mailbox, awaitEmail, codeIn, isCodeEmail } from "./mailbox.ts";
-import { clearBreezyParse } from "./forms/breezy.ts";
+import { clearBreezyParse, typeBreezyHistory } from "./forms/breezy.ts";
 import { extractFields } from "./forms/extract.ts";
 import { type Sent, asksForCode, declineCookies, enterCode, fillForm, noticeOver, overwritten, pageState, readOutcome, sentByPerson, submitForm } from "./forms/fill.ts";
 import { type Applicant, applicantKey, sentStatement } from "./forms/judge.ts";
@@ -338,7 +338,6 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
         return { status: "needs_human", detail: `the resume upload didn't finish on Breezy; documents in ${packet.dir}` };
       }
       failed.push(...(await fillForm(page, resolutions.filter((r) => r.field.kind !== "file"))));
-      if (parse.wantsHistory) failed.push("Work History and Education, which this employer wants typed in one entry at a time");
     }
     // Some answers bring up further questions ("Which job board?"), so the form is read again until it asks nothing new.
     const read = new Set(fields.map((f) => f.rtId));
@@ -354,6 +353,7 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
       unresolved.push(...answers.filter(needsHuman));
       failed.push(...(await fillForm(page, upload ? answers : answers.filter((r) => r.field.kind !== "file"))));
     }
+    if (upload && isBreezyUrl(job.applyUrl)) failed.push(...(await typeBreezyHistory(page, ctx.pool)));
     // The last look: what the page shows now has to be what was answered.
     if (!unresolved.length && !failed.length) {
       const changed = await overwritten(page, all.slice(stepStart));

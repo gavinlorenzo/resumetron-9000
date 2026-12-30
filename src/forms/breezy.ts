@@ -1,4 +1,7 @@
 import type { Page } from "playwright";
+import { jobsIn } from "../latest.ts";
+import type { Pool } from "../schema.ts";
+import { school, studied } from "./background.ts";
 
 /**
  * Breezy reads an uploaded resume into Work History and Education entries on its own, guessing
@@ -7,7 +10,7 @@ import type { Page } from "playwright";
  * finished, every parsed entry is deleted, leaving the attached resume to speak for itself.
  * Returns false when the upload never finished, so the application isn't sent without it.
  */
-export async function clearBreezyParse(page: Page, timeoutMs = 60_000): Promise<{ uploaded: boolean; removed: number; wantsHistory?: true }> {
+export async function clearBreezyParse(page: Page, timeoutMs = 60_000): Promise<{ uploaded: boolean; removed: number }> {
   const uploading = () => page.evaluate(() => /uploading resume/i.test(document.body.innerText));
   await page.waitForFunction(() => !/uploading resume/i.test(document.body.innerText), null, { timeout: timeoutMs }).catch(() => {});
   if (await uploading()) return { uploaded: false, removed: 0 };
@@ -21,7 +24,40 @@ export async function clearBreezyParse(page: Page, timeoutMs = 60_000): Promise<
     await page.waitForTimeout(250);
   }
   const attached = await page.evaluate(() => /\battached\b/i.test(document.body.innerText));
-  // Some employers insist on typed entries, with dates a resume often doesn't give.
-  const wantsHistory = await page.evaluate(() => /^(work history|education)\s*\*\s*$/im.test(document.body.innerText));
-  return { uploaded: attached, removed, ...(wantsHistory ? { wantsHistory } : {}) };
+  return { uploaded: attached, removed };
+}
+
+const LISTS = [
+  { heading: "Work History", add: "addPosition", list: "work_history" },
+  { heading: "Education", add: "addEducation", list: "education" },
+] as const;
+
+/**
+ * Some employers insist on entries typed in one at a time. Breezy wants two names in each and takes it
+ * without dates. Its date boxes ask for a day, which a resume doesn't give, so the dates go in the summary
+ * as they are written there. Returns the lists that couldn't be filled in.
+ */
+export async function typeBreezyHistory(page: Page, pool: Pool): Promise<string[]> {
+  const study = school(pool);
+  const field = studied(pool);
+  const entries = {
+    work_history: jobsIn(pool).sort((a, b) => (a.ended === b.ended ? 0 : b.ended - a.ended)).map((j) => [j.org, j.title, [j.dates, ...j.bullets].join("\n")]),
+    education: study && field ? [[study.school, field, `${study.degree}, ${study.date}`]] : [],
+  };
+  const failed: string[] = [];
+  for (const { heading, add, list } of LISTS) {
+    if (!(await page.evaluate((h) => new RegExp(`^${h}\\s*\\*\\s*$`, "im").test(document.body.innerText), heading))) continue;
+    const items = page.locator(`li[ng-repeat*="candidate.${list}"]`);
+    try {
+      for (const [i, values] of entries[list].entries()) {
+        await page.locator(`a[ng-click*="${add}"]`).click({ timeout: 5000 });
+        const boxes = items.nth(i).locator("input[type=text], textarea");
+        for (const [n, value] of values.entries()) await boxes.nth(n).fill(value, { timeout: 5000 });
+      }
+      if (!entries[list].length || (await items.count()) !== entries[list].length) failed.push(heading);
+    } catch {
+      failed.push(heading);
+    }
+  }
+  return failed;
 }

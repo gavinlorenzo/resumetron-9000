@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { BrowserHost } from "../src/browser.ts";
-import { clearBreezyParse } from "../src/forms/breezy.ts";
+import { clearBreezyParse, typeBreezyHistory } from "../src/forms/breezy.ts";
+import type { Pool } from "../src/schema.ts";
 
 const browser = new BrowserHost({ headless: true });
 after(() => browser.close());
@@ -30,10 +31,29 @@ test("Breezy's parsed history entries are deleted once the upload finishes", asy
   await p.close();
 });
 
-test("a Breezy form that insists on typed entries goes to the person", async () => {
+test("jobs are typed in where the employer insists, with the dates as the resume gives them", async () => {
   const p = await browser.newPage();
-  await p.setContent(`${page(100)}<h3>Work History<span>*</span></h3><a href="">Add Position</a>`);
-  assert.deepEqual(await clearBreezyParse(p), { uploaded: true, removed: 2, wantsHistory: true });
+  const list = (heading: string, star: string, add: string, key: string) => `<h3><span>${heading}</span>${star}</h3><ul></ul>
+    <a href="" ng-click="${add}()" onclick="event.preventDefault(); this.previousElementSibling.insertAdjacentHTML('beforeend', '<li ng-repeat=&quot;x in candidate.${key}&quot;><input type=text><input type=text><textarea></textarea><input type=date></li>')">Add</a>`;
+  const role = (id: string, title: string, dates: string) => ({ id, title, dates, bullets: [{ id: `${id}-1`, text: "Served customers." }] });
+  const pool = {
+    contact: { name: "Sam Park", links: [] },
+    sections: [
+      { key: "work", heading: "Work Experience", type: "experience", layout: "org-first", entries: [{ id: "a", org: "Corner Shop", roles: [role("a1", "Clerk", "2021 - 2022")] }, { id: "b", org: "Book Barn", roles: [role("b1", "Lead", "2023 - Present")] }] },
+      { key: "vol", heading: "Volunteer Experience", type: "experience", layout: "org-first", entries: [{ id: "c", org: "Food Bank", roles: [role("c1", "Volunteer", "2020")] }] },
+    ],
+  } as unknown as Pool;
+  const typed = () => p.locator("li").evaluateAll((ls) => ls.map((l) => [...l.querySelectorAll<HTMLInputElement>("input,textarea")].map((e) => e.value)));
+
+  await p.setContent(list("Work History", " <span>*</span>", "addPosition", "work_history") + list("Education", ' <span style="display:none">*</span>', "addEducation", "education"));
+  assert.deepEqual(await typeBreezyHistory(p, pool), []);
+  assert.deepEqual(await typed(), [["Book Barn", "Lead", "2023 - Present\nServed customers.", ""], ["Corner Shop", "Clerk", "2021 - 2022\nServed customers.", ""]]);
+
+  await p.setContent(list("Education", " <span>*</span>", "addEducation", "education"));
+  assert.deepEqual(await typeBreezyHistory(p, pool), ["Education"], "nothing they've said fills it in");
+  const degree = { ...pool, sections: [{ key: "edu", heading: "Education", type: "education", entries: [{ id: "e", school: "State College", degree: "Bachelor of Science in Biology", date: "May 2027 (expected)", left: [], right: [] }] }] } as unknown as Pool;
+  assert.deepEqual(await typeBreezyHistory(p, degree), []);
+  assert.deepEqual(await typed(), [["State College", "Biology", "Bachelor of Science in Biology, May 2027 (expected)", ""]]);
   await p.close();
 });
 

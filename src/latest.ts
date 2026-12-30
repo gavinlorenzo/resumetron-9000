@@ -25,16 +25,20 @@ export const listsJobs = (s: Section): boolean => s.type === "experience" && (s.
 /** One line of a section that mixes the two. */
 const unpaid = (title: string) => /\bvolunteer\b(?! (coordinator|manager|director|services|program|recruiter|engagement))/i.test(title);
 
+/** Every job in the pool, and no clubs or volunteering. */
+export const jobsIn = (p: Pool) =>
+  p.sections.flatMap((s) =>
+    s.type === "experience" && listsJobs(s)
+      ? s.entries.flatMap((e) => e.roles.filter((r) => !unpaid(r.title)).map((r) => ({ org: e.org, title: r.title, dates: r.dates, bullets: r.bullets.map((b) => b.text), ended: ended(r.dates) })))
+      : [],
+  );
+
 /**
  * The most recent job and its employer, by the dates in the pool. "current" counts only a role that
  * hasn't ended, and "left" only one that has, so neither box is ever given the other's job.
  */
 export function latestJob(p: Pool, which: "any" | "current" | "left" = "any"): { org: string; title: string } | undefined {
-  const jobs = p.sections.flatMap((s) =>
-    s.type === "experience" && listsJobs(s)
-      ? s.entries.flatMap((e) => e.roles.filter((r) => !unpaid(r.title)).map((r) => ({ org: e.org, title: r.title, ended: ended(r.dates) })))
-      : [],
-  );
+  const jobs = jobsIn(p);
   // An earlier title at the employer they are still with is no previous job.
   const still = new Set(jobs.filter((r) => r.ended === Infinity).map((r) => r.org));
   const roles = which === "any" ? jobs : jobs.filter((r) => (which === "current" ? r.ended === Infinity : !still.has(r.org)));
