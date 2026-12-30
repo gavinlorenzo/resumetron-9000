@@ -31,10 +31,9 @@ const linkTo = (re: RegExp) => (p: Pool) => p.contact.links.find((l) => re.test(
 export const EMAIL = (p: Pool) => p.contact.email;
 export const PHONE = (p: Pool) => p.contact.phone;
 /** From the degree, or from a line such as "Major: Public Policy". */
-export const studied = (p: Pool) => {
-  const s = school(p);
-  return fieldOfStudy(s?.degree) ?? s?.left?.map((l) => l.match(/^\s*(?:major(?:ed)? in\s|(?:major|field of study)\s*:)\s*([^,;()]+)/i)?.[1].trim()).find(Boolean);
-};
+export const fieldAt = (s?: Studies) =>
+  fieldOfStudy(s?.degree) ?? s?.left?.map((l) => l.match(/^\s*(?:major(?:ed)? in\s|(?:major|field of study)\s*:)\s*([^,;()]+)/i)?.[1].trim()).find(Boolean);
+export const studied = (p: Pool) => fieldAt(school(p));
 type Detail = [string, (p: Pool) => string | undefined];
 export const BACKGROUND: Detail[] = [
   // The most recent role (pools list newest first) and school.

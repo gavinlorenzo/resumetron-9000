@@ -353,7 +353,11 @@ async function hostedForm(ctx: Ctx, page: Page, job: Job, packet: Packet, opts: 
       unresolved.push(...answers.filter(needsHuman));
       failed.push(...(await fillForm(page, upload ? answers : answers.filter((r) => r.field.kind !== "file"))));
     }
-    if (upload && isBreezyUrl(job.applyUrl)) failed.push(...(await typeBreezyHistory(page, ctx.pool)));
+    if (upload && isBreezyUrl(job.applyUrl)) {
+      const history = await typeBreezyHistory(page, ctx.pool);
+      if (history.typed.length) ctx.log(`  typed in from your background, as this form insists: ${history.typed.join(", ")}`);
+      failed.push(...history.failed);
+    }
     // The last look: what the page shows now has to be what was answered.
     if (!unresolved.length && !failed.length) {
       const changed = await overwritten(page, all.slice(stepStart));

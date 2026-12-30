@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
-import { jobsIn } from "../latest.ts";
+import { ended, jobsIn } from "../latest.ts";
 import type { Pool } from "../schema.ts";
-import { school, studied } from "./background.ts";
+import { fieldAt } from "./background.ts";
 
 /**
  * Breezy reads an uploaded resume into Work History and Education entries on its own, guessing
@@ -35,15 +35,15 @@ const LISTS = [
 /**
  * Some employers insist on entries typed in one at a time. Breezy wants two names in each and takes it
  * without dates. Its date boxes ask for a day, which a resume doesn't give, so the dates go in the summary
- * as they are written there. Returns the lists that couldn't be filled in.
+ * as they are written there. `failed` names the lists that couldn't be filled in.
  */
-export async function typeBreezyHistory(page: Page, pool: Pool): Promise<string[]> {
-  const study = school(pool);
-  const field = studied(pool);
+export async function typeBreezyHistory(page: Page, pool: Pool): Promise<{ typed: string[]; failed: string[] }> {
+  const schools = pool.sections.flatMap((s) => (s.type === "education" ? s.entries : [])).sort((a, b) => ended(b.date) - ended(a.date) || 0);
   const entries = {
-    work_history: jobsIn(pool).sort((a, b) => (a.ended === b.ended ? 0 : b.ended - a.ended)).map((j) => [j.org, j.title, [j.dates, ...j.bullets].join("\n")]),
-    education: study && field ? [[study.school, field, `${study.degree}, ${study.date}`]] : [],
+    work_history: jobsIn(pool).sort((a, b) => b.ended - a.ended || 0).map((j) => [j.org, j.title, [j.dates, ...j.bullets].join("\n")]),
+    education: schools.flatMap((s) => (fieldAt(s) ? [[s.school, fieldAt(s)!, `${s.degree}, ${s.date}`]] : [])),
   };
+  const typed: string[] = [];
   const failed: string[] = [];
   for (const { heading, add, list } of LISTS) {
     if (!(await page.evaluate((h) => new RegExp(`^${h}\\s*\\*\\s*$`, "im").test(document.body.innerText), heading))) continue;
@@ -54,10 +54,11 @@ export async function typeBreezyHistory(page: Page, pool: Pool): Promise<string[
         const boxes = items.nth(i).locator("input[type=text], textarea");
         for (const [n, value] of values.entries()) await boxes.nth(n).fill(value, { timeout: 5000 });
       }
-      if (!entries[list].length || (await items.count()) !== entries[list].length) failed.push(heading);
+      const all = entries[list].length > 0 && (await items.count()) === entries[list].length;
+      (all ? typed : failed).push(all ? `${heading} (${entries[list].length})` : heading);
     } catch {
       failed.push(heading);
     }
   }
-  return failed;
+  return { typed, failed };
 }

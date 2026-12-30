@@ -46,14 +46,14 @@ test("jobs are typed in where the employer insists, with the dates as the resume
   const typed = () => p.locator("li").evaluateAll((ls) => ls.map((l) => [...l.querySelectorAll<HTMLInputElement>("input,textarea")].map((e) => e.value)));
 
   await p.setContent(list("Work History", " <span>*</span>", "addPosition", "work_history") + list("Education", ' <span style="display:none">*</span>', "addEducation", "education"));
-  assert.deepEqual(await typeBreezyHistory(p, pool), []);
+  assert.deepEqual(await typeBreezyHistory(p, pool), { typed: ["Work History (2)"], failed: [] });
   assert.deepEqual(await typed(), [["Book Barn", "Lead", "2023 - Present\nServed customers.", ""], ["Corner Shop", "Clerk", "2021 - 2022\nServed customers.", ""]]);
 
   await p.setContent(list("Education", " <span>*</span>", "addEducation", "education"));
-  assert.deepEqual(await typeBreezyHistory(p, pool), ["Education"], "nothing they've said fills it in");
-  const degree = { ...pool, sections: [{ key: "edu", heading: "Education", type: "education", entries: [{ id: "e", school: "State College", degree: "Bachelor of Science in Biology", date: "May 2027 (expected)", left: [], right: [] }] }] } as unknown as Pool;
-  assert.deepEqual(await typeBreezyHistory(p, degree), []);
-  assert.deepEqual(await typed(), [["State College", "Biology", "Bachelor of Science in Biology, May 2027 (expected)", ""]]);
+  assert.deepEqual(await typeBreezyHistory(p, pool), { typed: [], failed: ["Education"] }, "nothing they've said fills it in");
+  const degree = { ...pool, sections: [{ key: "edu", heading: "Education", type: "education", entries: [{ id: "f", school: "Trade Institute", degree: "Billing Certificate", date: "2028", left: [], right: [] }, { id: "g", school: "City College", degree: "Associate of Science in Chemistry", date: "2023", left: [], right: [] }, { id: "e", school: "State College", degree: "Bachelor of Science in Biology", date: "May 2027 (expected)", left: [], right: [] }] }] } as unknown as Pool;
+  assert.deepEqual(await typeBreezyHistory(p, degree), { typed: ["Education (2)"], failed: [] });
+  assert.deepEqual(await typed(), [["State College", "Biology", "Bachelor of Science in Biology, May 2027 (expected)", ""], ["City College", "Chemistry", "Associate of Science in Chemistry, 2023", ""]]);
   await p.close();
 });
 

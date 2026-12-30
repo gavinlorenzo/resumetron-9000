@@ -323,6 +323,14 @@ test("a job already listed on the employer's own board is settled once, whatever
   sources.employerPosting = async () => own;
   assert.deepEqual(await discoverBoards(ctx, [], [ledger.job(ledger.must("j61"))]), ["Harbor (ashby posting)"]);
   assert.deepEqual([ledger.must("j60").status, ledger.must("j61").status], ["matched", "skipped"]);
+  // Not on the list yet: the listing takes the employer's form and keeps its fit.
+  const page = "https://himalayas.app/companies/harbor/jobs/billing-clerk-62";
+  ledger.addJobs([mk(62, { company: "Harbor", title: "Billing Clerk", url: page, applyUrl: page })], "q:1");
+  ledger.setStatus("j62", "matched", { screened: true, fit: 85 });
+  const form = "https://jobs.ashbyhq.com/Harbor.ai/63/application";
+  sources.employerPosting = async () => mk(63, { source: "ashby", company: "Harbor.ai", title: "Billing Clerk", url: "https://jobs.ashbyhq.com/Harbor.ai/63", applyUrl: form, autoApplicable: true });
+  await discoverBoards(ctx, [], [ledger.job(ledger.must("j62"))]);
+  assert.deepEqual([ledger.must("j62").status, ledger.must("j62").fit, ledger.job(ledger.must("j62")).applyUrl, ledger.get("j63")], ["matched", 85, form, undefined]);
 });
 
 test("retention keeps the workspace bounded", () => {
