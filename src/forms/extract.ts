@@ -39,6 +39,8 @@ export interface FormField {
   unclear?: boolean;
 }
 
+/** Ends the label of an upload box that wants a recording. */
+export const VIDEO = " (a video you record)";
 /** The label of a box the form gives no question for that can be read. */
 export const UNREAD = "Unlabeled question";
 
@@ -48,7 +50,7 @@ export const UNREAD = "Unlabeled question";
  */
 export async function extractFields(page: Page, known: ReadonlySet<string> = new Set()): Promise<FormField[]> {
   const ownSite = hiringSystem(page.url()) === "employer site";
-  const fields: (FormField & { many?: boolean })[] = await page.evaluate(([ownSite, unread]) => {
+  const fields: (FormField & { many?: boolean })[] = await page.evaluate(([ownSite, unread, video]) => {
     // Boxes above the window's top edge count as hidden, so a form that was scrolled down is read from its start.
     for (const e of [document.scrollingElement, ...document.querySelectorAll("*")]) if (e && e.scrollTop > 0) e.scrollTo({ top: 0, behavior: "instant" }); // some sites glide there otherwise, and the form is read halfway
     // Continue from an earlier reading of the page: questions can appear while a form is filled in.
@@ -409,7 +411,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const c = container(el);
         const own = [...(input.labels ?? [])].map((l) => textOf(l)).find((t) => /\b(resume|cv|curriculum|cover|letter|transcript|portfolio|samples?|certificat\w*|licen[sc]e|photo|references?|diploma)\b/i.test(t));
         const raw = textOf(entryTitle(el)) || own || textOf(c?.querySelector("label,legend,[class*='label'],[class*='Label']") ?? null) || questionLabel(el);
-        out.push({ rtId: tag(el), kind: "file", label: clean(raw) + (el.matches("[accept^=video]") ? " (a video you record)" : ""), required: requiredOf(el, raw), options: [] });
+        out.push({ rtId: tag(el), kind: "file", label: clean(raw) + (el.matches("[accept^=video]") ? video : ""), required: requiredOf(el, raw), options: [] });
         continue;
       }
       // Ashby's Yes/No questions are two buttons over a hidden checkbox.
@@ -583,7 +585,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       // "I accept" agrees to whatever stands beside it, which may include a background check.
       const own = f.kind === "checkbox" ? f.options[0] ?? "" : "";
       const typed = !f.optionIds && f.kind !== "select" && f.kind !== "combobox";
-      if (typed ? !/\b(signature|sign (here|below)|initials?)\b(?!.*\bdate\b)/i.test(f.label) : !AGREES.test(`${f.label} ${f.note ?? ""} ${f.options.length <= 5 ? f.options.join(" ") : own}`) && !(f.kind === "checkbox" && /^(yes|ok|i do)$/i.test(f.label))) continue;
+      if (typed ? !/\b(signature|sign (here|below)|initials?)\b(?!.*\bdate\b)/i.test(f.label) : !AGREES.test(`${f.label} ${f.label.includes("?") ? "" : f.note ?? ""} ${f.options.length <= 5 ? f.options.join(" ") : own}`) && !(f.kind === "checkbox" && /^(yes|ok|i do)$/i.test(f.label))) continue;
       const box = document.querySelector(`[data-rt-id="${f.rtId}"]`)!;
       if (AGREES.test(own) && !textOf(entryTitle(box))) {
         f.label = own; // a box's own words, before any label near it
@@ -598,7 +600,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       if (!found || text.length > 8000) f.unreadTerms = true;
     }
     return out;
-  }, [ownSite, UNREAD] as const);
+  }, [ownSite, UNREAD, VIDEO] as const);
 
   // Custom dropdowns only reveal their options when opened.
   for (const f of fields.filter((x) => x.kind === "combobox" && !known.has(x.rtId))) {

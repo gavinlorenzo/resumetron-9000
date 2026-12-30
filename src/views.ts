@@ -67,7 +67,7 @@ export function printQueue(ledger: Ledger, cfg: Config, breadth: Goal["breadth"]
   const { queued, person, held, yours } = matchesWaiting(ledger, cfg, breadth);
   section(
     `Questions only you can answer (resumetron answer)`,
-    questions.map((q) => `  ${q.id}  ${q.label.slice(0, 110)}${q.options.length ? `  [${q.options.slice(0, 6).map((o) => o.slice(0, 80)).join(" / ")}]` : q.format ? `  [${q.format}]` : q.max ? `  [at most ${q.max} characters]` : ""}  (${whose(q.jobs)}${q.finishes ? `, and the last question for ${q.finishes === q.jobs.length ? (q.finishes === 1 ? "it" : "all of them") : q.finishes}` : ""})`),
+    questions.map((q) => `  ${q.id}  ${q.label.slice(0, 300)}${q.note ? ` (${q.note.slice(0, 300)})` : ""}${q.options.length ? `  [${q.options.slice(0, 6).map((o) => o.slice(0, 80)).join(" / ")}]` : q.format ? `  [${q.format}]` : q.max ? `  [at most ${q.max} characters]` : ""}  (${whose(q.jobs)}${q.finishes ? `, and the last question for ${q.finishes === q.jobs.length ? (q.finishes === 1 ? "it" : "all of them") : q.finishes}` : ""})`),
   );
   const ready = ledger.byStatus("ready");
   const started = ready.filter((r) => r.reason?.includes(FIRST_STEP));

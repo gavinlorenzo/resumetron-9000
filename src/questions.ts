@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type Applicant, applicantKey, judge, aboutAsker, aboutThisJob, sentStatement } from "./forms/judge.ts";
-import { AI_CHECK, wontFit, APPLIED_BEFORE, HISTORY_DATE, bareDate, notOffered, malformed, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
+import { isAiCheck, wontFit, APPLIED_BEFORE, HISTORY_DATE, bareDate, notOffered, malformed, type Resolution, SENSITIVE, declines, ruledOutReason, exactMatch, questionKey, settle } from "./forms/resolve.ts";
 import type { Llm } from "./llm/index.ts";
 import { type JobRow, type Ledger, companyKey } from "./ledger.ts";
 import { type FieldRecord, asField, boxOf, readFields, writeFieldsFile } from "./packets.ts";
@@ -29,6 +29,8 @@ export function askAhead({ pool, bank }: Pick<Applicant, "pool" | "bank">): stri
 export interface OpenQuestion {
   id: string;
   label: string;
+  /** What the form prints under it. */
+  note?: string;
   kind: FieldRecord["kind"];
   /** Whether it is about a past job or a school. */
   history?: boolean;
@@ -49,9 +51,9 @@ export function openQuestions(ledger: Ledger): OpenQuestion[] {
     const fields = (row.packet_dir && readFields(row.packet_dir)?.fields) || [];
     const open = new Set(fields.filter(isOpen).map((f) => questionOf(f, row)));
     for (const f of fields) {
-      if (f.status !== "needs_human" || f.kind === "file" || AI_CHECK.test(f.label)) continue;
+      if (f.status !== "needs_human" || f.kind === "file" || isAiCheck(f)) continue;
       const key = questionOf(f, row);
-      const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, kind: f.kind, history: Boolean(f.history || f.section) || undefined, options: f.options ?? [], why: f.reason, jobs: [], finishes: 0 };
+      const q = out.get(key) ?? { id: shortHash(key).slice(0, 6), label: f.label, note: f.note, kind: f.kind, history: Boolean(f.history || f.section) || undefined, options: f.options ?? [], why: f.reason, jobs: [], finishes: 0 };
       // A full date also answers a form that wants only the month and year.
       if (f.format && f.format.length > (q.format?.length ?? 0)) q.format = f.format;
       if (f.max && f.max < (q.max ?? Infinity)) q.max = f.max;
@@ -85,7 +87,7 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
   }
   const problem = wontFit(box, answer);
   if (problem) throw new Error(`"${q.label}" can't take that answer: ${problem.replace("your answers say only", "you gave")}`);
-  if (!onlyJob && (theirsAlone(q.label) || aboutThisJob(q.label) || bareDate(q.label) || saysTooLittle(q.label))) {
+  if (!onlyJob && (theirsAlone(q.label) || aboutThisJob(q.label) || bareDate(q.label) || saysTooLittle(q.label) || q.note)) {
     for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
     return;
   }
@@ -125,9 +127,9 @@ export async function releaseAnswered(ledger: Ledger, applicant: Applicant, llm?
   });
   const decided = new Map<string, Resolved>(); // your own words, wherever this is asked
   const judged = new Map<string, Resolved>(); // read against one employer's form and posting
-  const at = (row: JobRow, f: Pick<FieldRecord, "label" | "options">) => `${row.id}|${keyOf(f)}`;
+  const at = (row: JobRow, f: Pick<FieldRecord, "label" | "note" | "options">) => `${row.id}|${keyOf(f)}`;
   for (const { file } of waiting) {
-    for (const f of file.fields.filter((f) => isOpen(f) && !theirsAlone(f.label) && !aboutThisJob(f.label) && !bareDate(f.label) && !saysTooLittle(f.label))) {
+    for (const f of file.fields.filter((f) => isOpen(f) && !f.note && !theirsAlone(f.label) && !aboutThisJob(f.label) && !bareDate(f.label) && !saysTooLittle(f.label))) {
       const own = applicant.bank.answers.find((a) => a.match === exactMatch(f.label));
       const field = asField(f);
       const r = own && settle(field, own.answer, "bank", "your answer to this question");
@@ -195,7 +197,7 @@ const ANSWERED = "its questions are answered now";
 
 type Resolved = Extract<Resolution, { status: "fill" }> extends infer R ? Omit<R, "field"> : never;
 const isOpen = (f: FieldRecord) => f.status === "needs_human";
-const keyOf = (f: Pick<FieldRecord, "label" | "options">) => `${questionKey(f.label)}|${(f.options ?? []).join("|")}`;
+const keyOf = (f: Pick<FieldRecord, "label" | "note" | "options">) => `${questionKey(f.label)}|${(f.options ?? []).join("|")}${f.note ? `|${f.note}` : ""}`;
 /** Questions whose honest answer depends on which employer is asking. */
 const ABOUT_EMPLOYER = /\b(work(ed|ing)?|employ(ed|ee|ment)|appl(y|ied)|interviewed|relatives?|related|family|friends?|know|referred|contractor|intern(ed)?)\b.*\b(us|here|(this|our|the) (company|employer|organi[sz]ation|firm|agency|team))\b|\b(our|this) (communit(y|ies)|products?|platform|app|customers?)\b/i;
 /** A history or a tie with an employer. Asked without saying whose, it means the one asking, so its answer is never used for another. */
