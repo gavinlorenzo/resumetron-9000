@@ -95,6 +95,7 @@ const ASSUMED = [
   FOUND,
   UNREFERRED,
   "They are applying because they want this job, and they are willing to do the everyday work its posting describes. While employed there they would give it what any employee owes: their full attention during working hours, and no job with a competitor. This says nothing about what they believe or which causes they support.",
+  "They would like this employer to write and speak to them in the language its posting is written in. This says nothing about which other languages they know.",
 ];
 /** "Have you ever worked for us?" People leave short and old jobs off a resume, so only they can say no. */
 const NAMED_EMPLOYER = /\b(worked|employed|employee|work) (by|for|at|of)\b|\bworked (here|with us)\b/i;
