@@ -76,7 +76,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 | USAJOBS | Free | US federal jobs | You finish it |
 | Adzuna | Free | Most job sites | Finds the employer's own form or address |
 
-The index is downloaded once a day, and the openings in places you could work are picked out on your computer. The AI then reads their titles. LinkedIn and Indeed aren't searched, because they ban accounts that apply automatically. City, county and state job sites such as GovernmentJobs.com aren't searched either. LinkedIn's job alert emails work, though: send them to the address you connect under [Email](#email), and each job that is also on the employer's own board joins the search.
+The index is downloaded once a day, and the openings in places you could work are picked out on your computer. The AI then reads their titles. LinkedIn, Indeed, ZipRecruiter and Glassdoor aren't searched, because they refuse automated visitors and ban accounts that apply automatically. City, county and state job sites such as GovernmentJobs.com aren't searched either. Their job alert emails work, though: send them to the address you connect under [Email](#email). Each job that is also in the index joins the search. For the others, the tool looks for the employer's own job board and reads that.
 
 Himalayas shows the employer's application link only to people who are signed in, and gives out up to 50 a day. It marks each of those jobs as applied in its own tracker, whether or not the application goes out.
 
@@ -102,7 +102,7 @@ Put an app password (Google Account → Security → App passwords) in that envi
 - **Contacts.** This part needs Claude Code, or another command with web search, as `sources.lookup`. After a strong application goes out, a web search looks for the hiring manager and recruiters. An address is used only when it appears on a public page about that employer. Addresses are never guessed, and nobody gets a second first email.
 - **Follow-ups.** One goes out after 7 quiet days and another 7 days later, in the same email thread. Any reply stops them.
 - **One email a day to forward.** It has the five best jobs that need you to apply yourself, each with the link, pay, why it fits, what to prepare for, people to contact, and a resume written for it. It ends with what was sent for you that day. On a day with no such job there is no email. It needs an email account set up, and it comes to you even if you have the tool send nothing to employers. Interview requests and offers are passed on the same way. Set `outreach.summaryTo` to send them to another address.
-- **Privacy.** Only messages about your applications, and LinkedIn job alerts, are opened. See [PRIVACY.md](PRIVACY.md).
+- **Privacy.** Only messages about your applications, and job alerts from job sites, are opened. See [PRIVACY.md](PRIVACY.md).
 
 With `submit: review`, nothing is emailed to an employer unless you send it.
 

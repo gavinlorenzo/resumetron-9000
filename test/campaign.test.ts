@@ -412,6 +412,15 @@ test("a board that asks for fewer requests is kept, and Workday's other boards a
   assert.equal(ledger.boards("active").length, 3);
 });
 
+test("an employer in a job alert that the index doesn't list has its own board looked for", async () => {
+  const { addAlerts } = await import("../src/campaign.ts");
+  const { ledger, sources, ctx } = setup();
+  sources.employerPosting = async (company) => { if (company === "Later Co") throw new Error("its site is left alone for now"); return null; };
+  assert.equal(await addAlerts(ctx, [{ title: "Clerk", company: "Civic Trust" }, { title: "Clerk", company: "Later Co" }]), 0);
+  assert.deepEqual(JSON.parse(ledger.meta("pendingCompanies")!), ["Civic Trust"]);
+  assert.deepEqual(JSON.parse(ledger.meta("waitingAlerts")!), [{ title: "Clerk", company: "Later Co" }]);
+});
+
 test("an employer's posting that has to wait isn't searched for on the web meanwhile", async () => {
   const { ledger, sources, ctx } = setup();
   const listing = { id: "w1", source: "himalayas", company: "Civic Trust", title: "Policy Analyst", location: "Remote", remote: true, url: "https://x.example/1", applyUrl: "https://x.example/1", description: "Policy.", autoApplicable: false };

@@ -237,6 +237,7 @@ test("an invitation is found however the employer signs it", async () => {
     mail(3, "hr@nlc.org", "Hello from the hiring team"),
     mail(4, "pat@staffing.example", "Interview invitation"),
     mail(5, "alerts@indeed.com", "Interview tips for you"),
+    mail(11, "alerts@indeed.com", "Your application was sent: Clerk job"),
     mail(6, "friend@gmail.com", "What's your availability this weekend?"),
     mail(9, "clinic@health.example", "Next steps after your blood test"),
     mail(10, "no-reply@gusto.com", "Your pay stub is ready"),

@@ -119,7 +119,7 @@ export function liveMailbox(cfg: NonNullable<Config["email"]>, root = "."): Mail
           for await (const msg of client.fetch(uids.join(","), { uid: true, source: true }, { uid: true })) {
             if (!msg.source) continue;
             const mail = await PostalMime.parse(msg.source);
-            out.set(msg.uid, textOf(mail).slice(0, 6000));
+            out.set(msg.uid, textOf(mail).slice(0, 60_000));
           }
           return out;
         } finally {

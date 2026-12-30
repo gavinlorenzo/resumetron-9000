@@ -303,9 +303,7 @@ export function applyPlan(ctx: CampaignCtx, plan: Plan): string[] {
     }
     if (ledger.retireQuery(id)) done.push(`-search "${q.query}"`);
   }
-  const pending: string[] = JSON.parse(ledger.meta("pendingCompanies") ?? "[]");
-  for (const c of plan.addCompanies) if (c.name.trim() && !pending.includes(c.name)) pending.push(c.name.trim());
-  ledger.setMeta("pendingCompanies", JSON.stringify(pending.slice(-50)));
+  probeLater(ledger, plan.addCompanies.map((c) => c.name.trim()).filter(Boolean));
   if (plan.addCompanies.length) done.push(`companies to look up: ${plan.addCompanies.map((c) => c.name).join(", ")}`);
 
   const protectedTitles = [...goal.targetRoles, ...goal.titleInclude];
@@ -560,6 +558,13 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
   return `miss:${hiringSystem(urls[0])}`;
 }
 
+/** Puts companies in line to have their job board looked for. */
+export function probeLater(ledger: Ledger, companies: string[]): void {
+  if (!companies.length) return;
+  const pending: string[] = JSON.parse(ledger.meta("pendingCompanies") ?? "[]");
+  ledger.setMeta("pendingCompanies", JSON.stringify([...new Set([...pending, ...companies])].slice(-50)));
+}
+
 /** Keeps alerts for the next run, when this isn't one or their sites have to be left alone for now. */
 export function keepAlerts(ledger: Ledger, alerts: Alert[]): void {
   if (alerts.length) ledger.setMeta("waitingAlerts", JSON.stringify([...waitingAlerts(ledger), ...alerts].slice(-100)));
@@ -567,18 +572,21 @@ export function keepAlerts(ledger: Ledger, alerts: Alert[]): void {
 const waitingAlerts = (ledger: Ledger): Alert[] => JSON.parse(ledger.meta("waitingAlerts") || "[]");
 
 /**
- * Jobs LinkedIn emailed about, added from the employer's own board when the job index has it. LinkedIn itself
- * is never opened. The email is read once, so jobs whose site has to be left alone for now are kept for later runs.
+ * Jobs that job sites emailed about, added from the employer's own board when the job index has it. Otherwise the
+ * employer's board is looked for, and read in full if there is one. The sites themselves are never opened. The email is read once, so jobs whose site has to be left alone for now are kept for later runs.
  */
 export async function addAlerts(ctx: CampaignCtx, alerts: Alert[]): Promise<number> {
   const { ledger, sources } = ctx;
   let added = 0;
   const later: Alert[] = [];
+  const unlisted: string[] = [];
   for (const a of [...waitingAlerts(ledger), ...alerts]) {
     const job = await sources.employerPosting?.(a.company, a.title).catch(() => void later.push(a));
+    if (job === null) unlisted.push(a.company);
     if (job) added += ledger.addJobs([job], "alert").fresh;
   }
   ledger.setMeta("waitingAlerts", "[]");
   keepAlerts(ledger, later);
+  probeLater(ledger, unlisted);
   return added;
 }

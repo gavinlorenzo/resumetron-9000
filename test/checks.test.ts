@@ -704,6 +704,14 @@ See all jobs https://www.linkedin.com/comm/jobs/search?x=1`;
   assert.deepEqual(alertJobs(mail), [{ title: "Data Entry Clerk", company: "Acme Robotics" }, { title: "Records Specialist", company: "Northwind" }]);
 });
 
+test("other job sites' alerts are read by the model, and only jobs the email names count", async () => {
+  const { readAlerts } = await import("../src/inbox.ts");
+  let asked = "";
+  const llm = { complete: async (r: any) => ((asked = JSON.stringify(r.messages)), { text: JSON.stringify({ jobs: [{ title: "Data Entry Clerk", company: "Acme Robotics" }, { title: "Data Entry Clerk", company: "Acme Robotics" }, { title: "Astronaut", company: "Acme Robotics" }, { title: "Clerk", company: "" }] }), usage: { input: 1, output: 1, cached: 0 } }) } as any;
+  assert.deepEqual(await readAlerts(llm, ["Data Entry Clerk\nAcme Robotics - Remote\nhttps://www.indeed.com/rc/clk?jk=1"]), [{ title: "Data Entry Clerk", company: "Acme Robotics" }]);
+  assert.doesNotMatch(asked, /https?:/, "links cost tokens and say nothing");
+});
+
 test("a box holds the answer only when it shows the same thing", async () => {
   const { firstNumber, holds } = await import("../src/forms/fill.ts");
   for (const [shown, want] of [["(312) 555-0142", "312-555-0142"], ["+1 312 555 0142", "(312) 555-0142"], ["Columbus, OH, USA", "Columbus, OH"], ["linkedin.com/in/x", "https://linkedin.com/in/x"], ["50,000.00", "50000"], ["I'm glad.\r\nYes.", "I'm glad.\nYes."]]) assert.ok(holds(shown, want), shown);
