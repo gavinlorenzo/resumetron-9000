@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Ctx } from "./context.ts";
-import { type Ledger, companyKey } from "./ledger.ts";
+import { type Ledger, companyKey, screenOf } from "./ledger.ts";
 import { isClerkTitle } from "./legitimacy.ts";
 import { BudgetExceededError, type Meter, completeJson, createLlm } from "./llm/index.ts";
 import type { Job } from "./schema.ts";
@@ -50,8 +50,8 @@ export function webChecker(lookup: { command: string; timeoutSeconds: number }, 
 
 /** How long a check counts. */
 const DAYS = 90;
-/** By where its applications go as well: impostors use real names on other sites. */
-const keyOf = (job: Job) => `employer:${companyKey(job.company)}|${system(job.applyUrl)}`;
+/** By where its applications go as well: impostors use real names on other sites, and on other pages of a site where anyone can open one. */
+const keyOf = (job: Pick<Job, "company" | "applyUrl">) => `employer:${companyKey(job.company)}|${selfServicePage(job.applyUrl) ?? system(job.applyUrl)}`;
 
 interface Checked {
   at: string;
@@ -60,10 +60,20 @@ interface Checked {
   trusted?: true;
 }
 
+const lately = (ledger: Ledger, key: string): Checked | undefined => {
+  const saved: Checked | undefined = JSON.parse(ledger.meta(key) ?? "null") ?? undefined;
+  return saved && Date.parse(saved.at) > Date.now() - DAYS * 86_400_000 ? saved : undefined;
+};
+
 /** What an earlier check of this employer found. Undefined when there was none lately. */
 export function checkedEmployer(ledger: Ledger, job: Job): Checked | undefined {
-  const saved: Checked | undefined = JSON.parse(ledger.meta(keyOf(job)) ?? "null") ?? undefined;
-  return saved && Date.parse(saved.at) > Date.now() - DAYS * 86_400_000 ? saved : undefined;
+  const own = lately(ledger, keyOf(job));
+  if (own || job.autoApplicable) return own;
+  // A listing without a form of its own carries the doubt about the page it led to. A clean result there says nothing about another page.
+  const row = ledger.get(job.id);
+  const applyUrl = row && screenOf(row).employerUrl;
+  const page = applyUrl ? lately(ledger, keyOf({ company: job.company, applyUrl })) : undefined;
+  return page?.doubt && page;
 }
 
 const save = (ledger: Ledger, job: Job, found: Omit<Checked, "at">): Checked => {

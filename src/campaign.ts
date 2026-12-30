@@ -384,12 +384,24 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
   const worthSearch = (j: Pick<Job, "id">) => (ledger.get(j.id)?.fit ?? 0) >= searchFrom;
   const waiting = fromJobs.filter((j) => worthSearch(j) && !employerForm(j) && ledger.probe(lookupKey(j)) === undefined && !onPause(j)).length;
   if (sources.lookup && waiting) log(`Looking for employers' own forms for ${Math.min(waiting, left)} good match(es)...`);
+  /** Looking an employer up is a web search too, so it counts as one. */
+  const linking: CampaignCtx = {
+    ...ctx,
+    isReal: ctx.isReal && (async (posting) => {
+      if (left <= 0 || (tally.linked ?? 0) >= need) throw new Error("not looked up in this run");
+      left--;
+      return ctx.isReal!(posting);
+    }),
+  };
   let himalayas = sources.applyLink;
   /** Himalayas knows the employer's own link, so it's asked before any web search. True when that settles the job for now. */
   const askHimalayas = async (j: (typeof fromJobs)[number]): Promise<boolean> => {
     const asked = `himalayas ${j.url}`;
     if (!himalayas || !isHimalayasUrl(j.url) || ledger.probe(asked) !== undefined) return false;
-    const answer = await himalayas(j.url).catch((e) => {
+    // It gives out so many links a day, so one that couldn't be followed up is kept for the next run.
+    const kept = `link ${j.url}`;
+    const before = ledger.probe(kept);
+    const answer = before ? { kind: "link" as const, url: before } : await himalayas(j.url).catch((e) => {
       if (himalayas) log(`  Himalayas gave no more application links: ${errorMessage(e)}`);
       himalayas = undefined; // the day's limit, or a sign-in that ran out: the next run asks again
     });
@@ -405,6 +417,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       return false;
     }
     const { url } = answer;
+    if (!before) ledger.setProbe(kept, url);
     if (isWorkdayUrl(url)) ledger.setProbe(workdayKey(j.company), url);
     if (spared(url)) return true;
     let posting: Job | null | undefined;
@@ -427,7 +440,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
       ledger.setProbe(asked, `form:${url}`);
       return true;
     }
-    const outcome = await linkForm(ctx, j, [url], found).catch(() => undefined);
+    const outcome = await linkForm(linking, j, [url], found).catch(() => undefined);
     if (!outcome) return true;
     const row = ledger.get(j.id);
     if (row && outcome.startsWith("miss:")) ledger.setScreen(row.id, { ...screenOf(row), employerUrl: url, siteSearched: undefined });
@@ -463,7 +476,7 @@ async function lookUpForms(ctx: CampaignCtx, fromJobs: Pick<Job, "id" | "company
     let outcome: string;
     try {
       const urls = await sources.lookup(j.company, j.title);
-      outcome = urls.length ? await linkForm(ctx, j, urls, found) : "none";
+      outcome = urls.length ? await linkForm(linking, j, urls, found) : "none";
       const row = outcome.startsWith("miss:") ? ledger.get(j.id) : undefined;
       if (row) ledger.setScreen(row.id, { ...screenOf(row), employerUrl: urls.find((u) => ownSite(u, j.company)) ?? urls[0] });
     } catch (e) {
@@ -516,7 +529,7 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
   const tryUrl = async (url: string, linkedByEmployer: boolean): Promise<string | null> => {
     // Anyone can open a Manatal, Breezy or Pinpoint page under any company's name, and fake employers do.
     // One counts only when the employer's own website links to it, or the employer is looked up and found to be real.
-    const vouched = !isSinglePostingUrl(url) || linkedByEmployer || (await vouchedFor(sources, url, j.company));
+    const vouched = !selfServicePage(url) || linkedByEmployer || (await vouchedFor(sources, url, j.company));
     if (!vouched && !ctx.isReal) return null;
     const board = boardFromUrl(url);
     const single = board?.ats === "workday" || isSinglePostingUrl(url);

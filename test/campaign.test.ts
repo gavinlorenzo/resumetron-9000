@@ -284,6 +284,29 @@ test("a self-service page an aggregator points to counts when the site under the
   ledger.close();
 });
 
+test("each page anyone can open is looked up on its own, within the run's searches, and a doubt stays with the job", async () => {
+  const { checkEmployer, checkedEmployer } = await import("../src/employer.ts");
+  const { ledger, sources, ctx } = setup({ maxLookupsPerRun: 2 });
+  const listing = (n: number) => `https://himalayas.app/companies/org-${n}/jobs/clerk-${n}`;
+  const form = (n: number) => `https://org${n}.breezy.hr/p/${n}-clerk`;
+  ledger.addJobs([1, 2, 3].map((n) => mk(n, { company: `Org Number ${n}`, title: "Clerk", url: listing(n), applyUrl: listing(n) })), "q:1");
+  for (const n of [1, 2, 3]) ledger.setStatus(`j${n}`, "matched", { screened: true, fit: 90 - n });
+  let given = 0;
+  sources.applyLink = async (url) => (given++, { kind: "link", url: form(Number(url.at(-1))) });
+  sources.page = async () => "";
+  sources.posting = async (url, company) => mk(80 + Number(url.match(/org(\d)/)![1]), { source: "breezy", company, title: "Clerk", url, applyUrl: `${url}/apply`, autoApplicable: true });
+  const looked: string[] = [];
+  const checking = { cfg: ctx.cfg, ledger, log: () => {}, meter: (l: any) => l, checker: async (j: Job) => (looked.push(j.applyUrl), j.applyUrl.includes("org2") ? { kind: "unknown" as const, report: "Nothing shows what it does." } : undefined) };
+  ctx.isReal = async (j) => { const c = await checkEmployer(checking, j); return Boolean(c && !c.doubt); };
+  await discoverBoards(ctx, [], formless(ledger));
+  assert.equal(looked.length, 2, "no more searches than the run allows");
+  assert.equal(checkedEmployer(ledger, ledger.job(ledger.must("j2")))?.doubt?.report, "Nothing shows what it does.");
+  await discoverBoards(ctx, [], formless(ledger));
+  assert.deepEqual([looked.length, given], [3, 3], "the third is looked up next time, with the link it was given before");
+  // The same name on another page is another employer until it's looked up.
+  assert.equal(checkedEmployer(ledger, mk(70, { company: "Org Number 1", applyUrl: "https://org1-jobs.breezy.hr/p/1-clerk", autoApplicable: true })), undefined);
+});
+
 test("retention keeps the workspace bounded", () => {
   const { root, ledger } = setup();
   const ws = workspaceAt(root);
