@@ -66,7 +66,7 @@ export const AI_CHECK =
   /\b(are you (a )?(human|robot|bot)|if you('re| are) (an? )?(ai|llm|language model|bot|automated)|(ai|llm|chatgpt|language model|automated tool)s? (should|must|will)|ignore (all |any )?(previous|prior|above)|type the word|include the (word|phrase)|(start|begin|end|finish)\b[^.?!]{0,60}\bwith the (word|phrase)|what is \d+\s*[+x*-]\s*\d+|prove you('re| are) (a )?human)\b/i;
 
 const AI = String.raw`\b(ai|a\.i\.|chat ?gpt|llms?|language models?|artificial intelligence)\b`;
-const APPLICATION = String.raw`\b(application|cover letter|resume|cv|answers?|responses?|essays?)\b`;
+const APPLICATION = String.raw`\b(application|letters?|resume|cv|answers?|responses?|essays?)\b`;
 const AI_USE = new RegExp(`${AI}.*${APPLICATION}|${APPLICATION}.*${AI}`, "i");
 /** "Did you use AI to write any part of this application?", and not "Do you have experience with AI tools?" or "May an AI notetaker record the interview?" */
 export const asksAboutAiUse = (label: string) =>
@@ -506,6 +506,8 @@ const ONE_OF_SEVERAL = /\b((under)?graduate|high school|secondary|previous|prior
 function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | undefined): Resolution | undefined {
   const { pool, bank } = inp.applicant;
   const { label } = f;
+  const catches = isAiCheck(f) ? "this looks like a check for AI-written applications; answer it yourself" : f.note && f.kind === "textarea" && asksAboutAiUse(f.note) ? "the form asks for something you write without AI" : undefined;
+  if (catches && !inp.known?.some((k) => sameField(k, f) && k.status === "fill" && k.source === "saved")) return missing(f, catches);
   if (isCoverField(f)) {
     if (!f.required && !inp.coverPath) return { field: f, status: "skip", reason: "cover letter not requested" };
     const value = f.kind === "file" ? inp.coverPath : inp.coverText;
@@ -527,11 +529,9 @@ function byCode(f: FormField, inp: ResolveInputs, education: { date: string } | 
   }
   if (label.includes(UNREAD)) return missing(f, "the form doesn't say in a readable way what it asks; open it to see");
   if (f.unreadTerms) return missing(f, "it agrees to terms the tool couldn't read in full; open the form to read them");
-  if (isAiCheck(f)) return { field: f, status: "needs_human", reason: "this looks like a check for AI-written applications; answer it yourself" };
   const own = bank.answers.find((a) => a.match === exactMatch(label));
   if (!own && /^(previous|prior|former|past|old)\b.{0,20}\baddress\b/i.test(label)) return missing(f, "only you know where you lived before");
   if (!own && asksAboutAiUse(label)) return { field: f, status: "needs_human", reason: "only you can say how AI was used in your application" };
-  if (f.note && !f.options.length && asksAboutAiUse(f.note)) return missing(f, "the form asks for an answer you write without AI");
   // Your contact details fill a box that names one, unless you answered that very question yourself.
   // "School" under "Undergraduate education" asks for that one, which the model works out from the title.
   const named = f.history ? undefined : fieldFor(label);

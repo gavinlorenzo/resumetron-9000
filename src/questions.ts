@@ -87,14 +87,16 @@ export function answerQuestion(ws: Workspace, ledger: Ledger, q: OpenQuestion, a
   }
   const problem = wontFit(box, answer);
   if (problem) throw new Error(`"${q.label}" can't take that answer: ${problem.replace("your answers say only", "you gave")}`);
-  if (!onlyJob && (theirsAlone(q.label) || aboutThisJob(q.label) || bareDate(q.label) || saysTooLittle(q.label) || q.note)) {
+  if (!onlyJob && (theirsAlone(q.label) || aboutThisJob(q.label) || bareDate(q.label) || saysTooLittle(q.label))) {
     for (const j of q.jobs) answerQuestion(ws, ledger, q, answer, j.id);
     return;
   }
   if (!row) {
     const bank = loadAnswers(ws);
-    const match = exactMatch(q.label);
-    bank.answers = [...bank.answers.filter((a) => a.match !== match), { match, answer, ...(ABOUT_A_JOB.test(q.label) ? { latestJob: jobName(loadPool(ws)) } : {}) }];
+    // What was printed under the question may have changed what it asked, so the next form's is weighed against this one's instead of matched.
+    const match = q.note ? `${exactMatch(q.label)}$` : exactMatch(q.label);
+    const note = q.note && `that form also said: ${q.note.slice(0, 500)}`;
+    bank.answers = [...bank.answers.filter((a) => a.match !== match || a.note !== note), { match, answer, ...(note ? { note } : {}), ...(ABOUT_A_JOB.test(q.label) ? { latestJob: jobName(loadPool(ws)) } : {}) }];
     writeYaml(ws.answers, bank);
     // The last reading doesn't question what they said to one employer. Said to several, it may suit only one of them.
     const several = new Set(q.jobs.map((j) => companyKey(j.company))).size > 1;
