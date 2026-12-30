@@ -274,6 +274,11 @@ test("a self-service page an aggregator points to counts when the site under the
   assert.deepEqual(asked, ["https://www.acmerobotics.com/careers"]);
   html = `<a href="https://acmerobotics2.breezy.hr/">Open jobs</a>`;
   assert.equal(await linkForm(ctx, { company: "Acme Robotics", title: "Data Entry Clerk" }, [url], []), "miss:breezy");
+  // Looked up instead: a real business counts, a doubtful one doesn't, and a search that fails is tried again later.
+  const looked = (isReal: () => Promise<boolean>) => linkForm({ ...ctx, isReal }, { company: "Acme Robotics", title: "Data Entry Clerk" }, [url], []);
+  assert.equal(await looked(async () => true), `form:${url}`);
+  assert.equal(await looked(async () => false), "miss:breezy");
+  await assert.rejects(looked(async () => { throw new Error("no answer"); }), /no answer/);
   const pinpoint = "https://acmerobotics.pinpointhq.com/en/postings/1ead82af-3d23-4b57-85f1-faa6ebbd8394";
   assert.equal(await linkForm(ctx, { company: "Acme Robotics", title: "Data Entry Clerk" }, [pinpoint], []), "miss:pinpoint");
   ledger.close();

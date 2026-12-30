@@ -27,6 +27,8 @@ export interface CampaignCtx {
   llm: Llm;
   sources: SourceSet;
   log: (s: string) => void;
+  /** Whether a search of the web shows that the employer is a real business. */
+  isReal?: (job: Job) => Promise<boolean>;
   /** This run searches Workday even while applications wait there. */
   searchesWorkday?: boolean;
 }
@@ -513,8 +515,9 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
   let unread: unknown;
   const tryUrl = async (url: string, linkedByEmployer: boolean): Promise<string | null> => {
     // Anyone can open a Manatal, Breezy or Pinpoint page under any company's name, and fake employers do.
-    // One counts only when the employer's own website links to it.
-    if (isSinglePostingUrl(url) && !linkedByEmployer && !(await vouchedFor(sources, url, j.company))) return null;
+    // One counts only when the employer's own website links to it, or the employer is looked up and found to be real.
+    const vouched = !isSinglePostingUrl(url) || linkedByEmployer || (await vouchedFor(sources, url, j.company));
+    if (!vouched && !ctx.isReal) return null;
     const board = boardFromUrl(url);
     const single = board?.ats === "workday" || isSinglePostingUrl(url);
     if (!single && !(board && FILLABLE.includes(board.ats))) return null;
@@ -526,6 +529,7 @@ export async function linkForm(ctx: CampaignCtx, j: Pick<Job, "company" | "title
         return null;
       }) : null;
       if (!posting || !sameJob(posting.title, j.title)) return null;
+      if (!vouched && !(await ctx.isReal!(posting).catch((e) => ((unread = e), false)))) return null;
       ledger.addJobs([posting], board ? `b:workday:${board.token}` : `b:${posting.source}`);
       if (board) ledger.setProbe(workdayKey(j.company), url);
       found.push(`${j.company} (${posting.source} posting)`);

@@ -7,7 +7,7 @@ import type { Ctx } from "./context.ts";
 import { syncInbox } from "./inbox.ts";
 import { canSend, formsRead, leastFit, needsPerson, restIfRefused, resting, sparesWorkday, takesWorkdayTurn, workdayAnswered } from "./sendable.ts";
 import { sendDigest } from "./digest.ts";
-import { employerDoubt } from "./employer.ts";
+import { checkEmployer, employerDoubt } from "./employer.ts";
 import { fullState } from "./places.ts";
 import { isWorkdayUrl } from "./forms/workday.ts";
 import { type GateHit, checkGates, withLevels } from "./gates.ts";
@@ -95,7 +95,11 @@ export async function run(ctx: Ctx, opts: RunOptions = {}): Promise<Record<strin
     }),
     employerPosting: live.employerPosting && ((company, title) => live.employerPosting!(company, title, (url) => isWorkdayUrl(url) && spared(), refused)),
   };
-  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources, log, searchesWorkday };
+  const isReal = async (job: Job) => {
+    const checked = await checkEmployer(ctx, job);
+    return Boolean(checked && !checked.doubt);
+  };
+  const camp: CampaignCtx = { cfg, goal, pool: ctx.pool, ledger, llm: ctx.llm, sources, log, isReal, searchesWorkday };
   const r: Run = {
     mode: opts.mode ?? cfg.mode, sending: cfg.submit === "auto" && !opts.dryRun, dryRun: Boolean(opts.dryRun), home, minFit, rank, camp, tally, bump,
     // A trial run is there to show a few finished applications soon. The runs after it fill the line.
