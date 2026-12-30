@@ -120,7 +120,7 @@ const MEANINGS: [string, RegExp][] = [
   // Language levels. Anchored, so "Native Hawaiian" in a race list is never read as a level.
   ["native speaker", /^(native|bilingual|mother tongue|first language)\b(?! (hawaiian|american|alaska))/],
   ["advanced", /^(advanced|professional( working)?( proficiency)?|proficient)$/],
-  ["decline", /\bprefer not\b|\bdecline\b|\b(don t|do not) (wish|want)\b|\bchoose not\b|\brather not\b|\bnot to (say|answer|disclose|self identify)\b/],
+  ["decline", /\bprefer not\b|\bdecline\b|\b(don t|do not) (wish|want)\b|\bchoose not\b|\brather not\b|\bnot to (say|answer|disclose|self identify)\b|\bnot interested in (providing|sharing|answering|disclosing)\b/],
 ];
 const meaningOf = (s: string) => {
   const n = normalize(s);

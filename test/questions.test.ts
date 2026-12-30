@@ -554,6 +554,7 @@ test("what the tool assumes about an applicant never settles a personal question
   assert.equal(await unlisted("Have you ever been employed by Acme?", "Answer No"), "ask", "a job may be missing from the resume");
   const { declines } = await import("../src/forms/resolve.ts");
   assert.equal(declines({ label: "Pronouns", kind: "text", required: true, options: [] }), "Prefer not to say");
+  assert.equal(declines({ label: "Please share your ethnicity?", kind: "radio", required: true, options: ["Asian", "Hispanic", "I'm not interested in providing this information"] }), "I'm not interested in providing this information");
   assert.equal(declines({ label: "Pronouns", kind: "select", required: true, options: ["She/her", "He/him", "I choose not to disclose"] }), "I choose not to disclose");
   assert.equal(declines({ label: "Have you ever been convicted of a felony?", kind: "text", required: true, options: [] }), undefined);
 });
