@@ -156,11 +156,13 @@ Agreeing to privacy notices, terms or text messages about the application is the
 
 For "answer", give the answer in the form's terms: one of the options word for word (a list of them when several may be chosen), "Yes" for a box to tick, or for a text box the short answer itself. When they have said they have none of what a text box asks for, such as a LinkedIn profile, the answer is "None". A question that only concerns some people ("If you need accommodations because of a disability, tell us which", "If you have worked at a competitor, choose it") gets "None", or the option that says it doesn't apply, when a statement shows they aren't one of them. In "basis", give the statement that settles it, such as "S4" or "S2, S7". If only their background settles it, such as a yes or no about experience they plainly have, copy the exact phrase from the background instead.
 
-Set "rulesOut" to true when the honest answer tells this employer they can't do the job as it is posted, because of its schedule, place, start date or pay: "No" to "Can you work Saturdays, as this role requires?". The software then drops the job instead of sending an application that turns itself down. It takes a plain conflict with something they said. When a question combines several things and they can do some of them, or their words leave room, the verdict is "ask". A missing skill or fewer years of experience is not a reason.
+Set "rulesOut" to true when the honest answer tells this employer they can't do the job as it is posted, because of its schedule, place, start date or pay: "No" to "Can you work Saturdays, as this role requires?". The software then drops the job instead of sending an application that turns itself down. The same goes for a question on where they live or can work whose options are all other places: answer "None of these". It takes a plain conflict with something they said. When a question combines several things and they can do some of them, or their words leave room, the verdict is "ask". A missing skill or fewer years of experience is not a reason.
 
 The posting is there so you know what a question refers to, such as "the hours listed" or "this role's requirements". When agreeing would commit them to a schedule, place or pay in the posting that goes past what they said, that is not settled: "ask", or "No" with "rulesOut" when it plainly conflicts. The posting says nothing about the applicant and is never a basis.
 
 Pay is the one place to work out a figure. When they said to ask for the usual or average pay for the job, give one amount with its period, such as "$19 an hour": the middle of the posting's own pay range when it has one, otherwise what that job typically pays in that place. Their statement is the basis. When a list of ranges is offered, take the one that holds that amount. When the form states the job's pay and asks whether they accept it, someone who asks for the usual pay does, unless it is plainly below what such a job pays.
+
+"note" is what the form prints under the question. It is part of the question: the answer has to hold for the whole of it.
 
 "under" is the text that stands on the page just before the question. It may be a title that says which job, school or person a bare "Employer", "Title" or "Name" is about: under "The job before your current one", the answer comes from the job before the one they have now. It may also belong to an earlier question or be a hint, and then it changes nothing.
 
@@ -186,7 +188,7 @@ export const withAnswers = (pool: Pool, bank: AnswerBank): Pool => ({
  * Decides each question in one call. `personal` marks questions that only the applicant's own
  * statements may settle, never something read out of their resume.
  */
-export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" | "options" | "format" | "under">[], applicant: Applicant, employer: string, personal: (f: Pick<FormField, "label" | "under">) => boolean, postings: Pick<Job, "company" | "title" | "location" | "description">[] = [], history: string[] = []): Promise<Verdict[]> {
+export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" | "options" | "format" | "under" | "note">[], applicant: Applicant, employer: string, personal: (f: Pick<FormField, "label" | "under" | "note">) => boolean, postings: Pick<Job, "company" | "title" | "location" | "description">[] = [], history: string[] = []): Promise<Verdict[]> {
   if (!fields.length) return [];
   const said = [...statements(applicant), ...history];
   const numbered = said.map((s, i) => `S${i + 1}. ${s}`);
@@ -202,7 +204,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
       messages: [
         {
           role: "user",
-          content: `Today: ${today()}\nEmployer: ${JSON.stringify(employer)}\n${history.length ? `More statements:\n${numbered.slice(-history.length).join("\n")}\n` : ""}${postings.map((p) => `<posting>\n${p.company} - ${p.title}\n${p.location}\n${p.description.slice(0, postings.length > 1 ? 3000 : 6000)}\n</posting>\n`).join("")}<questions>\n${JSON.stringify(fields.map((f, i) => ({ id: `Q${i + 1}`, question: f.label, under: f.under, type: f.kind, options: f.options.length ? f.options : undefined, dateFormat: f.format })))}\n</questions>`,
+          content: `Today: ${today()}\nEmployer: ${JSON.stringify(employer)}\n${history.length ? `More statements:\n${numbered.slice(-history.length).join("\n")}\n` : ""}${postings.map((p) => `<posting>\n${p.company} - ${p.title}\n${p.location}\n${p.description.slice(0, postings.length > 1 ? 3000 : 6000)}\n</posting>\n`).join("")}<questions>\n${JSON.stringify(fields.map((f, i) => ({ id: `Q${i + 1}`, question: f.label, note: f.note, under: f.under, type: f.kind, options: f.options.length ? f.options : undefined, dateFormat: f.format })))}\n</questions>`,
         },
       ],
     },
@@ -219,7 +221,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     const cited = [...(r.basis ?? "").matchAll(/\bS(\d+)\b/g)].map((m) => said[Number(m[1]) - 1]);
     const quote = normalize(collapse(r.basis ?? ""));
     const quoted = !cited.length && quote.length >= 6 && ` ${normalize(background)} `.includes(` ${quote} `);
-    if (cited.some((s) => !s) || (!cited.length && !quoted) || ((personal(f) || (THEIRS.test(f.label) && !quoted)) && (quoted || (cited.every((s) => ASSUMED.includes(s) || NOT_SENT.test(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
+    if (cited.some((s) => !s) || (!cited.length && !quoted) || ((personal(f) || (THEIRS.test(`${f.label} ${f.note ?? ""}`) && !quoted)) && (quoted || (cited.every((s) => ASSUMED.includes(s) || NOT_SENT.test(s)) && !toolMaySay(f.label, cited, values[0]))))) return { verdict: "ask", reason: "nothing you've said settles this one" };
     if (provesNothing(f.label, cited, values[0]) || (quoted && NO.test(values[0]) && !lineBacksNo(f.label, quote))) return { verdict: "ask", reason: "your resume doesn't mention it, so only you can say" };
     if (cited.length && cited.every((s) => s.startsWith(FLOOR)) && !f.options.length && /\d/.test(values[0])) return { verdict: "ask", reason: "the least you'd accept stays private; say what pay to ask for" };
     const from = cited.length ? "bank" : "llm";
@@ -232,6 +234,7 @@ export async function judge(llm: Llm, fields: Pick<FormField, "label" | "kind" |
     }
     if (!f.options.length) return { verdict: "answer", value: values.join(", "), because, from, ...rulesOut };
     const picked = values.map((v) => f.options.find((o) => normalize(o) === normalize(v)));
+    if (r.rulesOut && picked.some((p) => !p)) return { verdict: "answer", value: values.join(", "), because, from, rulesOut: true };
     if (picked.some((p) => !p)) return { verdict: "ask", reason: `none of the form's options is your answer (${values.join(", ")})` };
     // They'd rather not say, and "Other" says something.
     if (picked.some((p) => /^other\b/i.test(p!)) && cited.some((s) => /\b(decline|prefer not|rather not|not to (say|answer|disclose))\b/i.test(s))) return { verdict: "ask", reason: "you'd rather not say, and the form has no way to" };

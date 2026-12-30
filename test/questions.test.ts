@@ -20,7 +20,7 @@ test("questions on Ashby, Lever and Breezy forms are read by what they ask, and 
   const page = await browser.newPage();
   await page.setContent(readFileSync(new URL("./fixtures/questions.html", import.meta.url), "utf8"));
   const fields = await extractFields(page);
-  assert.deepEqual(fields.map((f) => f.label), ["Full name", "Email", "Do you live near Springfield?", "Which state do you live in?", "Privacy policy", "Tell us about yourself"]);
+  assert.deepEqual(fields.map((f) => f.label), ["Full name", "Email", "Do you live near Springfield?", "Which state do you live in?", "Privacy policy", "Tell us about yourself (a video you record)"]);
   assert.ok(fields.every((f) => f.required));
   const r = await resolveFields(fields, formInputs(pool, [{ match: "live near", answer: "Yes" }, { match: "privacy policy", answer: "I agree" }]));
   assert.deepEqual(r.map((x) => (x.status === "fill" ? x.value : x.status)), [pool.contact.name, pool.contact.email, "Yes", "needs_human", "I agree", "needs_human"]);
@@ -1336,6 +1336,24 @@ test("an answer written for a one-line box is shortened to fit it", async () => 
   assert.deepEqual(await write(sentence.trim(), [{ ...saved, status: "fill", source: "llm", value: sentence.repeat(10) }]), [2, "fill", sentence.trim()], "a saved draft that is too long");
   assert.deepEqual(await write(sentence.repeat(7).trim()), [2, "needs_human", "it takes at most 255 characters, and your answer has 293"]);
   await page.close();
+});
+
+test("what a form prints under a question stays with it, and a question it asks there is read as the question", async () => {
+  const page = await browser.newPage();
+  const ask = (title: string, body: string, options: string[]) => `<li class="question"><h3>${title}<span>*</span></h3><div class="question-body"><p>${body}</p></div><ul>${options.map((o) => `<li><label><input type="radio" required name="${title}" value="${o}"><span>${o}</span></label></li>`).join("")}</ul></li>`;
+  await page.setContent(`<form><ul>${ask("Salary and Benefits", "The starting salary is $48,000.</p><ul><li>Dental</li></ul><p>Is this acceptable to you?", ["Yes", "No"])}
+    ${ask("Which shifts can you work?", "Shifts include weekends.", ["First", "Second"])}
+    <li class="question"><h3>Tell us about yourself</h3><input type="file" accept="video/*"><input type="file" accept="video/*"></li></ul></form>`);
+  const fields = await extractFields(page);
+  assert.deepEqual(fields.map((f) => [f.label, f.note]), [["Salary and Benefits: The starting salary is $48,000. Dental Is this acceptable to you?", undefined], ["Which shifts can you work?", "Shifts include weekends."], ["Tell us about yourself (a video you record)", undefined]]);
+  await page.close();
+});
+
+test("a form that offers only places they don't live turns the job down", async () => {
+  const llm = { complete: async () => ({ text: JSON.stringify({ questions: [{ id: "Q1", verdict: "answer", answer: "None of these", basis: "S1", rulesOut: true }] }), usage: { input: 1, output: 1, cached: 0 } }) };
+  const field = { rtId: "a", kind: "combobox", label: "Are you located in one of these areas?", required: true, options: ["Austin, Texas", "Phoenix, Arizona"] } as any;
+  const [r] = await resolveFields([field], formInputs(examplePool(), [{ match: "weekends", answer: "No" }], { llm }));
+  assert.equal(r.status === "fill" && r.rulesOut, true);
 });
 
 test("Ashby's hints, school boxes and dates are read for what they are", async () => {

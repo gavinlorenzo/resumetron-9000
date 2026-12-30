@@ -23,8 +23,8 @@ export interface Packet {
 export const packetDir = (applications: string, job: Pick<Job, "company" | "id">) => join(applications, `${safeFileName(job.company)}-${job.id}`);
 
 /** What a saved form keeps about each box, so an answer given later is checked like one given on the page. */
-type Box = Pick<FormField, "label" | "kind" | "required" | "format" | "max" | "history" | "section"> & { options?: string[] };
-export const boxOf = ({ label, kind, required, options, format, max, history, section }: Box): Box => ({ label, kind, required, options: options?.length ? options : undefined, format, max, history, section });
+type Box = Pick<FormField, "label" | "kind" | "required" | "format" | "max" | "note" | "history" | "section"> & { options?: string[] };
+export const boxOf = ({ label, kind, required, options, format, max, note, history, section }: Box): Box => ({ label, kind, required, options: options?.length ? options : undefined, format, max, note, history, section });
 /** The same box as a form field, away from its page. */
 export const asField = (b: Box): FormField => ({ rtId: "", ...boxOf(b), options: b.options ?? [] });
 

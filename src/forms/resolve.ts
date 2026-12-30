@@ -407,7 +407,7 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else out.set(f, { field: f, status: "skip", reason: "optional" });
   }
 
-  const verdicts = await judge(inp.llm, open.map((f) => asked(f, pool)), inp.applicant, inp.job.company, (f) => SENSITIVE.test(f.label) && !pastJobDate(f), [inp.job], [sentStatement(inp.job.company, inp.sentBefore ?? [])]);
+  const verdicts = await judge(inp.llm, open.map((f) => asked(f, pool)), inp.applicant, inp.job.company, (f) => SENSITIVE.test(`${f.label} ${f.note ?? ""}`) && !pastJobDate(f), [inp.job], [sentStatement(inp.job.company, inp.sentBefore ?? [])]);
   for (const [i, v] of verdicts.entries()) {
     const f = open[i];
     if (v.verdict === "write" && !f.format && (f.required || PAST_JOB_DETAIL.test(f.label))) toWrite.push(f);
@@ -417,7 +417,9 @@ export async function resolveFields(fields: FormField[], inp: ResolveInputs): Pr
     else if (v.verdict === "answer" && f.unclear && f.required && /^(none|n\/?a)\.?$/i.test(String(v.value))) out.set(f, missing(f, "this may be asking about someone else"));
     // The model is told whose box it may be, and is not trusted with the three that would name them as someone else.
     else if (v.verdict === "answer" && f.unclear && !theySign(f.label) && isTheirs(pool, String(v.value))) out.set(f, missing(f, "this may be asking about someone else"));
-    else if (v.verdict === "answer") out.set(f, { ...settle(f, v.value, v.from, v.because), ...(v.rulesOut ? { rulesOut: true } : {}) });
+    // It isn't sent, so it needn't be one of the form's options.
+    else if (v.verdict === "answer" && v.rulesOut) out.set(f, { field: f, status: "fill", value: v.value, source: v.from, because: v.because, rulesOut: true });
+    else if (v.verdict === "answer") out.set(f, settle(f, v.value, v.from, v.because));
     else if (!f.required && tickedForYou(f)) out.set(f, { field: f, status: "fill", value: f.kind === "checkbox" ? "false" : [], source: "llm", because: "the form had ticked this for you, and nothing you've said agrees to it" });
     else if (declines(f)) out.set(f, { ...settle(f, declines(f)!, "llm", "you haven't said, so it declines to answer") });
     else if (refusal(f)) out.set(f, { field: f, status: "fill", value: refusal(f)!, source: "llm", because: "nothing you've said agrees to it" });
@@ -592,6 +594,7 @@ async function writeAnswers(llm: Llm, fields: FormField[], inp: ResolveInputs, f
       "concise and specific: two to four sentences unless the question asks for more or sets a limit. " +
       "\"maxCharacters\" is the most the box takes, spaces included: stay well under it, with whole sentences. " +
       "\"letter\" is the cover letter already written for them, which is too long for the box: give a shorter one that says the same. " +
+      "\"note\" is what the form prints under the question, and is part of it: keep to any limit or instruction there. " +
       "\"under\" is the text just above the question and \"answersJustAbove\" is what the form already says there: a question about duties or an example is about the job or subject they name. " +
       "Answer the very question asked. A question about how they do something needs a method or habit their material shows, and a list of achievements is no answer to it. " +
       "When their material doesn't hold what the question asks for, return null so they can answer it themselves. Never write a placeholder. " +
@@ -604,7 +607,7 @@ async function writeAnswers(llm: Llm, fields: FormField[], inp: ResolveInputs, f
     const near = form.slice(Math.max(0, at - 5), Math.max(0, at)).flatMap(({ field, is }) => (is?.status === "fill" && !["file", "cover"].includes(is.source) && !SENSITIVE.test(field.label) ? [`${field.label}: ${[is.value].flat().join(", ").slice(0, 120)}`] : []));
     return near.length ? near : undefined;
   };
-  const ask = { role: "user" as const, content: `<posting>\n${inp.job.company} - ${inp.job.title}\n${inp.job.description.slice(0, 6000)}\n</posting>\n\n<questions>\n${JSON.stringify(fields.map((f) => ({ id: f.rtId, question: asked(f, pool).label, maxCharacters: f.max, letter: isCoverField(f) ? inp.coverText : undefined, under: f.under, answersJustAbove: above(f) })))}\n</questions>` };
+  const ask = { role: "user" as const, content: `<posting>\n${inp.job.company} - ${inp.job.title}\n${inp.job.description.slice(0, 6000)}\n</posting>\n\n<questions>\n${JSON.stringify(fields.map((f) => ({ id: f.rtId, question: asked(f, pool).label, maxCharacters: f.max, letter: isCoverField(f) ? inp.coverText : undefined, note: f.note, under: f.under, answersJustAbove: above(f) })))}\n</questions>` };
   const shape = `{"answers": [{"id": "<question id>", "answer": "<text or null>"}]}`;
   let { answers } = await completeJson(llm, { ...req, messages: [ask] }, Answers, shape);
   // A second reader looks for anything they never said. Those answers are rewritten once, then left to the person.

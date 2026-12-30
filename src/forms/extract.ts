@@ -23,6 +23,8 @@ export interface FormField {
   optionIds?: Record<string, string>;
   /** The last titles and lines of text on the page before this box, word for word. */
   under?: string;
+  /** What the form prints under the question's title. */
+  note?: string;
   /** What the form already says (a site default or an earlier draft), if anything. */
   value?: string;
   /** For a start or end date: whether it belongs to a school or a job on the form. */
@@ -277,8 +279,9 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     const bare = (t: string) => t.replace(/[*✱:]|\((required|optional)\)|^\s*\d+[.)](?=\s*[a-z])/gi, " ").replace(/\s+/g, " ").trim();
     const aboutOthers = (t: string) => t.length <= 80 && ((PERSON.test(t) && (/\b(witness|notary|other than|recommended)\b/i.test(t) || !/\b(position|job|role|apply|application|opening)\b/i.test(t))) || HIGH_SCHOOL.test(t));
     const isHeading = (e: Element) => e.matches("h2,h3,h4,h5,h6,[role=heading]");
-    /** Ashby's hint under a question, and the title of a school in its list, say nothing about the next question. */
-    const HINT = ".ashby-application-form-question-description,.ashby-application-form-input-education-entry-header";
+    /** Ashby's and Breezy's hints under a question, and the title of a school in its list, say nothing about the next question. */
+    const NOTE = ".ashby-application-form-question-description,.question-body";
+    const HINT = `${NOTE},.ashby-application-form-input-education-entry-header`;
     // A block's title may be a heading, a line in bold, or plain text that says whose block it is.
     const titles = [...scope.querySelectorAll("h2,h3,h4,h5,h6,[role=heading],b,strong,div,p,span")].filter((e) => {
       if (isHeading(e)) return true;
@@ -406,7 +409,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
         const c = container(el);
         const own = [...(input.labels ?? [])].map((l) => textOf(l)).find((t) => /\b(resume|cv|curriculum|cover|letter|transcript|portfolio|samples?|certificat\w*|licen[sc]e|photo|references?|diploma)\b/i.test(t));
         const raw = textOf(entryTitle(el)) || own || textOf(c?.querySelector("label,legend,[class*='label'],[class*='Label']") ?? null) || questionLabel(el);
-        out.push({ rtId: tag(el), kind: "file", label: clean(raw), required: requiredOf(el, raw), options: [] });
+        out.push({ rtId: tag(el), kind: "file", label: clean(raw) + (el.matches("[accept^=video]") ? " (a video you record)" : ""), required: requiredOf(el, raw), options: [] });
         continue;
       }
       // Ashby's Yes/No questions are two buttons over a hidden checkbox.
@@ -519,6 +522,13 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
     const AGREES = /\b(agree[ds]?|accept(ed|s|ance)?|acknowledg\w*|consent\w*|certif(y|ied|ies)|confirm(ed|s)?|attest|affirm|authori[sz]e|underst(and|ood)|have read)\b|['’]ve read\b/i;
     /** Words that agree without saying to what: "I have read and accept the above acknowledgement". */
     const POINTS = /\b(i|we|you|do|have|has|been|read|reviewed|and|or|to|the|this|that|these|those|it|all|of|with|in|by|is|as|yes|no|not|hereby|here|box|checking|ticking|clicking|please|fully|carefully|agree[ds]?|accept(ed|s|ance)?|acknowledge[ds]?|consent|certify|confirm(ed)?|attest|affirm|understand|understood|above|below|foregoing|preceding|following|stated|listed|acknowledge?ments?|agreements?|statements?|certifications?|declarations?|disclaimers?|disclosures?|notices?)\b/gi;
+    for (const f of out) {
+      const note = clean(entryOf(document.querySelector(`[data-rt-id="${Object.values(f.optionIds ?? {})[0] ?? f.rtId}"]`)!)?.querySelector<HTMLElement>(NOTE)?.innerText ?? "").slice(0, 2000);
+      if (!note) continue;
+      // Under "Salary and benefits", the question itself may be here: "Is this acceptable to you?" Terms to agree to are added below.
+      if (note.includes("?") && !f.label.includes("?") && !AGREES.test(note) && !DETAIL_TITLE.test(f.label)) f.label = `${f.label}: ${note}`;
+      else f.note = note;
+    }
     const CONTROL = "input:not([type=hidden]),select,textarea,[role=combobox],[role=radio],[role=checkbox],[role=switch],button[aria-haspopup],button[data-option]";
     const controls = [...scope.querySelectorAll(CONTROL)].filter((x) => visible(x) || (x.matches("[type=radio],[type=checkbox]") && visible(x.closest("label") ?? x.parentElement ?? x)));
     const labelFor = (x: Element) => x.closest("label") ?? (x as HTMLInputElement).labels?.[0];
@@ -573,7 +583,7 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       // "I accept" agrees to whatever stands beside it, which may include a background check.
       const own = f.kind === "checkbox" ? f.options[0] ?? "" : "";
       const typed = !f.optionIds && f.kind !== "select" && f.kind !== "combobox";
-      if (typed ? !/\b(signature|sign (here|below)|initials?)\b(?!.*\bdate\b)/i.test(f.label) : !AGREES.test(`${f.label} ${f.options.length <= 5 ? f.options.join(" ") : own}`) && !(f.kind === "checkbox" && /^(yes|ok|i do)$/i.test(f.label))) continue;
+      if (typed ? !/\b(signature|sign (here|below)|initials?)\b(?!.*\bdate\b)/i.test(f.label) : !AGREES.test(`${f.label} ${f.note ?? ""} ${f.options.length <= 5 ? f.options.join(" ") : own}`) && !(f.kind === "checkbox" && /^(yes|ok|i do)$/i.test(f.label))) continue;
       const box = document.querySelector(`[data-rt-id="${f.rtId}"]`)!;
       if (AGREES.test(own) && !textOf(entryTitle(box))) {
         f.label = own; // a box's own words, before any label near it
@@ -581,7 +591,10 @@ export async function extractFields(page: Page, known: ReadonlySet<string> = new
       }
       const { text, found } = termsOf(f, `${f.label} ${own}`);
       if (typed && !AGREES.test(text)) continue;
-      if (/[a-z]{3}/i.test(text)) [f.says, f.label] = [f.label, `${f.label}: ${text.slice(0, 8000)}`];
+      if (/[a-z]{3}/i.test(text)) {
+        [f.says, f.label] = [f.label, `${f.label}: ${text.slice(0, 8000)}`];
+        if (f.note && text.includes(f.note)) delete f.note;
+      }
       if (!found || text.length > 8000) f.unreadTerms = true;
     }
     return out;
