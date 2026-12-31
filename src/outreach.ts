@@ -71,7 +71,7 @@ const Found = z.object({
 
 /** These sites sell guessed addresses. */
 const DATA_BROKER = /(^|\.)(rocketreach\.co|zoominfo\.com|apollo\.io|lusha\.com|contactout\.com|signalhire\.com|hunter\.io|leadiq\.com|clearbit\.com|spokeo\.com|whitepages\.com|theorg\.com|crunchbase\.com)$/i;
-const NOT_FOR_APPLICANTS = /no-?reply|donotreply|privacy|accommodation|accessib|security|abuse|legal|press|media|sales|support|help|customer|billing|webmaster|dpo|investor/i;
+const NOT_FOR_APPLICANTS = /no-?reply|donotreply|privacy|accommodation|accessib|security|abuse|legal|press|media|sales|support|help|customer|billing|webmaster|dpo|investor|refugee|veteran|military|vendor|supplier/i;
 
 const HIRING_MAILBOX = /career|job|recruit|talent|hiring|staff|resume|\bcv\b|apply|applicant|\bhr\b|human/i;
 /** An address with the person's own name in it, and not one a whole office shares. */
@@ -132,6 +132,7 @@ export function webResearcher(lookup: { command: string; timeoutSeconds: number 
         system:
           "Someone has just applied for a job and wants to reach the people hiring for it. Search the web for: who most likely hires for this role " +
           "(the manager of that team or office, then the recruiter or HR contact), and any address the employer publishes for applications or careers questions. " +
+          "Leave out an address meant for something else, such as a hiring program for refugees or veterans, disability accommodations, or suppliers: an application sent there reaches the wrong people. " +
           "For each, give the name (or the office, such as \"Careers team\"), their job title, and only the email address and phone number you saw printed on a public page, " +
           "with that page's URL as the source. The software opens the source and drops any address it doesn't find there, so a guessed address is wasted; leave it null instead. " +
           "Give a LinkedIn profile URL when a search result shows the person working at this employer now. " +
