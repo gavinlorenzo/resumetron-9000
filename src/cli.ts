@@ -1038,6 +1038,8 @@ program
         const { queued } = matchesWaiting(ledger, cfg, loadGoal(w).breadth);
         log(`In line for the next runs: ${queued.length}${formsRead(queued)}`);
       }
+      const steps = ledger.nextSteps();
+      if (steps.length) log(`Employers waiting to hear back, or that wrote something to read, in the past two weeks:\n${steps.map((s) => `  ${s.at.slice(0, 10)}  ${s.kind === "action" ? "next step" : s.kind === "unclear" ? "to read" : s.kind}: ${s.company} | ${s.title} ("${s.subject}")`).join("\n")}`);
       const paused = ledger.meta("workdayPausedUntil") ?? "";
       if (paused > new Date().toISOString()) log(`Workday asked for a human check or for fewer requests, so the tool leaves it alone until ${new Date(paused).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. To send its applications yourself: resumetron finish`);
       const started = ledger.byStatus("ready").filter((r) => r.reason?.includes(FIRST_STEP)).length;

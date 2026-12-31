@@ -332,7 +332,7 @@ async function writeTo(ctx: OutreachCtx, row: JobRow, job: Job, packet: Packet, 
 export const summaryTo = (cfg: Config) => cfg.outreach.summaryTo ?? cfg.email!.address;
 
 const FAKE = "The company has told you this posting isn't theirs. Check with the company before you answer anyone who writes or calls about this job, and that includes the message below if it came from someone else. Don't deposit a check, and don't share bank details, an ID or a Social Security number. Resumetron won't send this company anything more. If that's a mistake, `resumetron exclude --list` shows the entry, and `resumetron exclude --remove <id>` takes it out.";
-const NEWS = { offer: "Offer", interview: "Interview request", action: "They need something from you", scam: "Fake job posting", unclear: "A reply to read", rejected: "They chose someone else" };
+const NEWS = { offer: "Offer", interview: "Interview request", action: "They need something from you", scam: "Fake job posting", not_a_job: "This may not be a paid job", unclear: "A reply to read", rejected: "They chose someone else" };
 
 /**
  * Passes on every message that needs the person, as soon as it arrives. One that can't be sent is
@@ -347,7 +347,7 @@ export async function passOn(ctx: Pick<OutreachCtx, "cfg" | "ledger" | "mailbox"
     const r = waiting[0];
     const row = ledger.must(r.jobId);
     await ctx.mailbox!.send({
-      to: summaryTo(ctx.cfg),
+      to: (r.kind !== "not_a_job" && ctx.cfg.outreach.repliesTo) || summaryTo(ctx.cfg),
       subject: `${NEWS[r.kind]}: ${row.title} at ${row.company}`,
       text: `${NEWS[r.kind]}, from ${row.company} about ${row.title}.\n${row.url}${r.kind === "scam" ? `\n\n${FAKE}` : ""}\n\nReply to: ${r.from}\nSubject: ${r.subject}\n\n${r.text || "The message is in the inbox used for applications."}`,
       attachments: [],

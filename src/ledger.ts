@@ -760,6 +760,11 @@ export class Ledger {
     return this.db.prepare("SELECT * FROM emails WHERE job_id IS NOT NULL ORDER BY at DESC LIMIT ?").all(limit) as any[];
   }
 
+  /** Employers' messages from the past two weeks that asked the person for something. */
+  nextSteps(): { at: string; company: string; title: string; kind: string; subject: string }[] {
+    return this.db.prepare("SELECT e.at, j.company, j.title, e.kind, e.subject FROM emails e JOIN jobs j ON j.id = e.job_id WHERE e.kind IN ('offer', 'interview', 'action', 'unclear') AND COALESCE(j.outcome, '') != 'rejected' AND e.at >= ? ORDER BY e.at DESC").all(daysAgo(14)) as any[];
+  }
+
   // ---------------- searches ----------------
 
   addQuery(source: string, query: string, location: string, origin: string, why: string, trackId: number | null = null): boolean {

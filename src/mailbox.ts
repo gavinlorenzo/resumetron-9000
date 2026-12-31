@@ -35,8 +35,8 @@ export interface Mailbox {
    * On the first sync (`afterUid` 0) only messages since `since` are considered.
    */
   fetchHeaders(afterUid: number, since: Date, limit: number): Promise<InboundMessage[]>;
-  /** Plain-text bodies for the given UIDs. */
-  fetchText(uids: number[]): Promise<Map<number, string>>;
+  /** Plain-text bodies for the given UIDs. `links` keeps the address behind each link and button. */
+  fetchText(uids: number[], links?: boolean): Promise<Map<number, string>>;
   send(m: OutboundMessage): Promise<string>; // returns the Message-ID
   verify(): Promise<void>;
 }
@@ -45,10 +45,17 @@ const PRESETS = {
   gmail: { imap: { host: "imap.gmail.com", port: 993, secure: true }, smtp: { host: "smtp.gmail.com", port: 465, secure: true } },
 };
 
+/** An unsubscribe link is left out: whoever gets the copy could stop the employer's mail with it. */
+const withLinks = (html: string) =>
+  html.replace(/<a\b[^>]*?\bhref=["'](https?:[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (whole, url: string, inside: string) => {
+    const label = htmlToText(inside) || inside.match(/\balt=["']([^"']+)["']/i)?.[1] || "";
+    return !label || /unsubscribe/i.test(label) ? "" : label.includes("://") ? whole : ` ${label} ( ${url} ) `;
+  });
+
 /** Some hiring systems put HTML in the plain-text part. */
-const textOf = (mail: { text?: string; html?: string }): string => {
-  const plain = mail.text?.trim();
-  const text = !plain || /<\/(p|div|a|span|strong)>/i.test(plain) ? htmlToText(plain || (mail.html ?? "")) : plain;
+export const textOf = (mail: { text?: string; html?: string }, links = false): string => {
+  const plain = links && mail.html && !/https?:\/\//.test(mail.text ?? "") ? undefined : mail.text?.trim();
+  const text = !plain || /<\/(p|div|a|span|strong)>/i.test(plain) ? htmlToText((links ? withLinks : String)(plain || (mail.html ?? ""))) : plain;
   // Many emails pad their preview line with invisible characters, which would use up the part that gets read.
   return text.replace(/[\u034f\u200b-\u200d\u2060\ufeff]/g, "").replace(/[ \t\u00a0]{2,}/g, " ");
 };
@@ -109,7 +116,7 @@ export function liveMailbox(cfg: NonNullable<Config["email"]>, root = "."): Mail
           lock.release();
         }
       }),
-    fetchText: (uids) =>
+    fetchText: (uids, links) =>
       withImap(async (client) => {
         const out = new Map<number, string>();
         if (!uids.length) return out;
@@ -119,7 +126,7 @@ export function liveMailbox(cfg: NonNullable<Config["email"]>, root = "."): Mail
           for await (const msg of client.fetch(uids.join(","), { uid: true, source: true }, { uid: true })) {
             if (!msg.source) continue;
             const mail = await PostalMime.parse(msg.source);
-            out.set(msg.uid, textOf(mail).slice(0, 60_000));
+            out.set(msg.uid, textOf(mail, links).slice(0, 60_000));
           }
           return out;
         } finally {

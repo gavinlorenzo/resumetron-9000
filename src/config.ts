@@ -180,8 +180,10 @@ export const Config = z.object({
       minFit: fit.default(70),
       maxPerJob: z.number().default(2),
       maxPerDay: z.number().default(10),
-      /** Where summaries and employers' replies are sent; defaults to the campaign's own inbox. */
+      /** Where the daily email is sent; defaults to the campaign's own inbox. */
       summaryTo: z.string().optional(),
+      /** Where interview requests, offers, tests to take and other replies that need the person are sent; defaults to `summaryTo`. */
+      repliesTo: z.string().optional(),
     })
     .prefault({}),
   /** Follow-ups on quiet applications: drafted for you to send (email applications can send in-thread). */

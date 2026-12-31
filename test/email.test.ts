@@ -39,9 +39,9 @@ function fakeMailbox(messages: InboundMessage[]): Mailbox & { sent: OutboundMess
     sent,
     bodiesFetched,
     fetchHeaders: async (after, _since, limit) => messages.filter((m) => m.uid > after).slice(0, limit).map((m) => ({ ...m, text: "" })),
-    fetchText: async (uids) => {
-      bodiesFetched.push(...uids);
-      return new Map(messages.filter((m) => uids.includes(m.uid)).map((m) => [m.uid, m.text]));
+    fetchText: async (uids, links) => {
+      if (!links) bodiesFetched.push(...uids);
+      return new Map(messages.filter((m) => uids.includes(m.uid)).map((m) => [m.uid, links ? `${m.text} ( https://test.example/${m.uid} )` : m.text]));
     },
     send: async (m) => {
       sent.push(m);
@@ -121,6 +121,31 @@ test("a reply that needs the person reaches them, even when sending the notice f
   assert.match(box.sent[0].subject, /^They need something from you: Clerk at Acme/);
   await passOn({ cfg, ledger, mailbox: box }, []);
   assert.equal(box.sent.length, 1, "and only once");
+});
+
+test("news that needs the person goes to the address they read, with its links, and what isn't a paid job doesn't", async () => {
+  const { passOn } = await import("../src/outreach.ts");
+  const ledger = new Ledger(":memory:");
+  ledgers.push(ledger);
+  ledger.addJobs([{ id: "j1", source: "x", company: "Acme", title: "Clerk", location: "", url: "https://x.example/1", applyUrl: "https://x.example/1", description: "", remote: true, autoApplicable: true } as Job], "q:1");
+  ledger.setStatus("j1", "matched");
+  ledger.setStatus("j1", "submitted");
+  const kinds = ["action", "not_a_job", "unclear"];
+  const box = fakeMailbox(kinds.map((_, i) => ({ uid: i + 1, messageId: `<${i + 1}>`, inReplyTo: [], from: "jobs@acme.example", subject: "Your Acme application", date: "", text: "Start here." })));
+  const llm = { complete: async () => ({ text: JSON.stringify({ kind: kinds.shift() }), usage: { input: 1, output: 1, cached: 0 } }) };
+  const r = await syncInbox(box, ledger, { llm, limit: 50, log: () => {} });
+  await passOn({ cfg: { email: { address: "search@example.com" }, outreach: { repliesTo: "me@example.com" } } as any, ledger, mailbox: box }, r.replies);
+  assert.deepEqual(box.sent.map((m) => m.to), ["me@example.com", "search@example.com", "me@example.com"]);
+  assert.match(box.sent[0].text, /Start here\. \( https:\/\/test\.example\/1 \)/);
+  assert.deepEqual(ledger.nextSteps().map((s) => s.kind).sort(), ["action", "unclear"]);
+});
+
+test("a copy of an employer's email keeps the address behind each button, but not the unsubscribe link", async () => {
+  const { textOf } = await import("../src/mailbox.ts");
+  const html = `<p>Hi</p><a class="b" href="https://test.example/start?a=1&amp;b=2"><b>Get started</b></a><a href="https://x.example/i"><img alt="Take the test" src="i.png"></a><a href="https://x.example/u">Unsubscribe</a><a href="https://x.example/pixel"><img src="p.png"></a>`;
+  assert.equal(textOf({ html, text: "Hi" }, true), "Hi\n Get started ( https://test.example/start?a=1&b=2 ) Take the test ( https://x.example/i )");
+  assert.doesNotMatch(textOf({ html }), /https/);
+  assert.equal(textOf({ html, text: "Hi: https://test.example/start" }, true), "Hi: https://test.example/start");
 });
 
 test("when the company says the posting is fake, nothing more goes there and the person is warned", async () => {
