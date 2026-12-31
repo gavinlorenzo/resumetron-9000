@@ -6,7 +6,7 @@ import { z } from "zod";
 import { draftFollowup, dueFollowups, emailTarget, followupsFor, markSent } from "./aftercare.ts";
 import type { Config } from "./config.ts";
 import { ownSite } from "./domains.ts";
-import { neverLeft, sendToEmployer } from "./email.ts";
+import { FOR_OTHERS, neverLeft, sendToEmployer } from "./email.ts";
 import { type Checking, employerDoubt } from "./employer.ts";
 import type { Reply } from "./inbox.ts";
 import type { Mailbox } from "./mailbox.ts";
@@ -71,16 +71,20 @@ const Found = z.object({
 
 /** These sites sell guessed addresses. */
 const DATA_BROKER = /(^|\.)(rocketreach\.co|zoominfo\.com|apollo\.io|lusha\.com|contactout\.com|signalhire\.com|hunter\.io|leadiq\.com|clearbit\.com|spokeo\.com|whitepages\.com|theorg\.com|crunchbase\.com)$/i;
-const NOT_FOR_APPLICANTS = /no-?reply|donotreply|privacy|accommodation|accessib|security|abuse|legal|press|media|sales|support|help|customer|billing|webmaster|dpo|investor|refugee|veteran|military|vendor|supplier/i;
+const NOT_FOR_APPLICANTS = /no-?reply|donotreply|privacy|accommodation|accessib|security|abuse|legal|(?<![a-z])press(?![a-z])|media|sales|support|help|customer|billing|webmaster|(?<![a-z])dpo(?![a-z])|investor/i;
 
 const HIRING_MAILBOX = /career|job|recruit|talent|hiring|staff|resume|\bcv\b|apply|applicant|\bhr\b|human/i;
 /** An address with the person's own name in it, and not one a whole office shares. */
 const OFFICE = /team|desk|office|department|careers?|recruiting|recruitment|resources|\bhr\b|talent|staffing|inbox|mailbox|\d/i;
 const isPersonal = (c: { name: string; email: string }) => !OFFICE.test(c.name) && normalize(c.name).split(" ").some((w) => w.length >= 3 && c.email.split("@")[0].includes(w));
 
+/** A shared mailbox that isn't for ordinary applications, going by its name, its description or the sentences that give it. */
+const forOthers = (c: { name: string; title?: string; email: string }, page = "") =>
+  !isPersonal(c) && FOR_OTHERS.test([c.name, c.title, c.email, ...page.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.toLowerCase().includes(c.email))].join("\n"));
+
 /** Who to write to: every named person, and one shared mailbox at most, the one for hiring first. */
-export function recipients<T extends { name: string; email: string }>(contacts: T[]): T[] {
-  const shared = contacts.filter((c) => !isPersonal(c)).sort((a, b) => Number(HIRING_MAILBOX.test(b.email.split("@")[0])) - Number(HIRING_MAILBOX.test(a.email.split("@")[0])));
+export function recipients<T extends { name: string; title?: string; email: string }>(contacts: T[]): T[] {
+  const shared = contacts.filter((c) => !isPersonal(c) && !forOthers(c)).sort((a, b) => Number(HIRING_MAILBOX.test(b.email.split("@")[0])) - Number(HIRING_MAILBOX.test(a.email.split("@")[0])));
   return [...contacts.filter(isPersonal), ...shared.slice(0, 1)];
 }
 
@@ -104,7 +108,7 @@ export async function verified(found: z.infer<typeof Found>, job: Job, read: (ur
     const contact: Contact = {
       name: c.name.trim(),
       title: c.title.trim(),
-      email: aboutThem && theirs && email && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email) && !NOT_FOR_APPLICANTS.test(email.split("@")[0]) && text.includes(email) ? email : undefined,
+      email: aboutThem && theirs && email && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email) && !NOT_FOR_APPLICANTS.test(email.split("@")[0]) && text.includes(email) && !forOthers({ name: c.name, title: c.title, email }, source) ? email : undefined,
       phone: aboutThem && c.phone && digits(c.phone).length >= 10 && digits(source).includes(digits(c.phone)) ? c.phone.trim() : undefined,
       linkedin,
     };

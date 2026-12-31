@@ -13,6 +13,9 @@ const SEND = /\b(send|submit|e-?mail(ed|ing)?|forward|apply|sent|submitted)\b/i;
 const OTHER_REASON =
   /\b(accommodat\w*|accessib\w*|disabilit\w*|assistance|not|don['’]t|never|no longer|cannot|can['’]t|unsolicited|discard\w*|ignored?|disregard\w*|deleted|rejected|agenc(y|ies)|recruiters?|vendors?|current (employees?|staff)|internal|portal|online|website|web ?site|cop(y|ied)|cc|questions?|inquir\w*|enquir\w*|concerns?|issues?|problems?|trouble|difficult\w*|help|status|report\w*|fraud\w*|scams?|fake|phishing|suspicious|verify|legitima\w*|privacy|personal (data|information)|delete|unsubscribe|opt out)\b/i;
 
+/** An address for one group of people, or for other companies. An ordinary application sent there reaches the wrong office. */
+export const FOR_OTHERS = /refugee|asylee|newcomer|veteran|military|\bvet(s|jobs|careers|hiring)\b|volunteer|second.?chance|formerly incarcerated|staffing.?agenc|\bagenc(y|ies)\b|vendor|supplier/i;
+
 /**
  * The address a posting asks applications to be sent to, if it plainly asks for one. An application
  * sent anywhere else is lost and still looks sent, so any doubt leaves the job to the person.
@@ -24,7 +27,7 @@ export function applyByEmailAddress(job: Pick<Job, "description">): string | nul
     const found = s.match(EMAIL) ?? [];
     const addr = found[0]?.replace(/\.$/, "");
     // Two addresses in a sentence have two purposes, and which is which is a person's call.
-    if (!addr || found.length > 1 || /no-?reply|donotreply|privacy|accommodation|accessibility|security|abuse|fraud|legal/i.test(addr.split("@")[0])) continue;
+    if (!addr || found.length > 1 || /no-?reply|donotreply|privacy|accommodation|accessibility|security|abuse|fraud|legal/i.test(addr.split("@")[0]) || FOR_OTHERS.test(s)) continue;
     // "Need an accommodation? Email hr@..." gives the reason one sentence earlier.
     if (OTHER_REASON.test(`${sentences[i - 1] ?? ""} ${s}`.replace(EMAIL, " "))) continue;
     const words = s.replace(EMAIL, " ");

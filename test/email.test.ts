@@ -21,6 +21,7 @@ test("finds the address a posting asks applications to go to, and nothing else",
   assert.equal(applyByEmailAddress({ description: "Email hiring@acme.com with your CV." }), "hiring@acme.com");
   assert.equal(applyByEmailAddress({ description: "Questions about accommodations? Contact accommodations@acme.com." }), null);
   assert.equal(applyByEmailAddress({ description: "Our press office is press@acme.com. Apply on our website." }), null);
+  assert.equal(applyByEmailAddress({ description: "Refugees and asylees: send your resume to jobs@acme.com." }), null);
 });
 
 test("classifies replies by their wording", () => {
@@ -145,6 +146,9 @@ test("news that needs the person goes to the address they read, with its links, 
   };
   assert.deepEqual(listed("action", "50"), ["50"]);
   assert.deepEqual(listed("action", "40"), ["40"], "a reminder isn't another step");
+  assert.deepEqual(listed("unclear", "35"), ["35", "40"], "a vague message doesn't hide it");
+  ledger.recordEmail({ messageId: "<no>", jobId: "j1", fromDomain: "acme.example", subject: "no", kind: "rejected", matchedBy: "one of several" });
+  assert.equal(ledger.nextSteps().length, 2, "a no that may be about another application closes nothing");
   assert.deepEqual(listed("rejected", "30"), [], "they have said no since");
   assert.deepEqual(listed("interview", "20"), ["20"], "and changed their mind");
   ledger.setScreen("j1", { fake: true } as any);
@@ -154,12 +158,18 @@ test("news that needs the person goes to the address they read, with its links, 
 test("a copy of an employer's email keeps the address behind each button, but not the unsubscribe link", async () => {
   const { textOf } = await import("../src/mailbox.ts");
   const html = `<p>Hi</p><a class="b" href="https://test.example/start?a=1&amp;b=2"><b>Get started</b></a><a href="https://x.example/i"><img alt="Take the test" src="i.png"></a><a href="https://x.example/u">Unsubscribe</a><a href="https://x.example/pixel"><img src="p.png"></a>`;
-  assert.equal(textOf({ html, text: "Hi" }, true), "Hi\n Get started ( https://test.example/start?a=1&b=2 ) Take the test ( https://x.example/i )");
+  assert.equal(textOf({ html, text: "Hi" }, true), "Hi\n Get started ( https://test.example/start?a=1&b=2 ) Take the test ( https://x.example/i ) Unsubscribe");
   assert.doesNotMatch(textOf({ html }), /https/);
   const buttons = `<a href = https://t.example/s>Start</a><a href="https://t.example/very/long">https://t.example/ve...</a><a href="https://t.example/o'neil">Book</a><a href="mailto:hr@t.example">Write to us</a><a href="https://t.example/unsubscribe?x">click here</a>`;
   const copy = textOf({ html: buttons, text: "Our site: https://t.example" }, true);
   for (const kept of ["Start ( https://t.example/s )", "( https://t.example/very/long )", "Book ( https://t.example/o'neil )", "( mailto:hr@t.example )"]) assert.ok(copy.includes(kept), kept);
   assert.doesNotMatch(copy, /unsubscribe/);
+  assert.equal(textOf({ html: `<a href="https://t.example/optout">Opt out and ask for a person</a>` }, true), "Opt out and ask for a person");
+  assert.equal(textOf({ html: `<img src="p.png">`, text: "Call us" }, true), "Call us");
+  const began = Date.now();
+  textOf({ html: "<a href=".repeat(40_000) }, true);
+  textOf({ html: `<a href="x">`.repeat(30_000) }, true);
+  assert.ok(Date.now() - began < 5000, "a broken page is read in good time");
   assert.equal(textOf({ text: "Hi: https://test.example/start" }, true), "Hi: https://test.example/start");
 });
 

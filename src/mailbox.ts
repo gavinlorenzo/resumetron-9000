@@ -45,20 +45,24 @@ const PRESETS = {
   gmail: { imap: { host: "imap.gmail.com", port: 993, secure: true }, smtp: { host: "smtp.gmail.com", port: 465, secure: true } },
 };
 
-/** An unsubscribe link is left out: whoever gets the copy could stop the employer's mail with it. */
+const UNSUBSCRIBE = /unsubscribe|(?<![a-z])opt[\s_-]?out(?![a-z])/i;
+
+/** An unsubscribe link is left out: whoever gets the copy could stop the employer's mail with it. The limits keep a broken page from taking minutes. */
 const withLinks = (html: string) =>
-  html.replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'>]+))[^>]*>([\s\S]*?)<\/a>/gi, (whole, a: string, b: string, c: string, inside: string) => {
+  html.replace(/<a\b[^<>]{0,2000}?\bhref\s*=\s*(?:"([^"<>]+)"|'([^'<>]+)'|([^\s"'<>]+)(?=[\s>]))[^<>]{0,2000}>((?:(?!<a\b)[\s\S])*?)<\/a>/gi, (whole, a: string, b: string, c: string, inside: string) => {
     const url = a ?? b ?? c;
     if (!/^\s*(https?|mailto):/i.test(url)) return whole;
     const label = htmlToText(inside) || inside.match(/\balt=["']([^"']+)["']/i)?.[1] || "";
-    if (!label || /unsubscribe|opt.?out/i.test(`${label} ${url}`)) return "";
-    return label === decodeEntities(url).trim() ? ` ${label} ` : ` ${label} ( ${url.trim()} ) `;
+    if (!label) return "";
+    if (UNSUBSCRIBE.test(`${label} ${url}`)) return ` ${label} `;
+    return label === decodeEntities(url).trim().replace(/^mailto:/i, "") ? ` ${label} ` : ` ${label} ( ${url.trim()} ) `;
   });
 
 /** Some hiring systems put HTML in the plain-text part. */
 export const textOf = (mail: { text?: string; html?: string }, links = false): string => {
-  const plain = links && mail.html ? undefined : mail.text?.trim();
-  const text = !plain || /<\/(p|div|a|span|strong)>/i.test(plain) ? htmlToText((links ? withLinks : String)(plain || (mail.html ?? ""))) : plain;
+  const plain = mail.text?.trim() ?? "";
+  const read = (html: string) => htmlToText(links ? withLinks(html) : html);
+  const text = (links && mail.html && read(mail.html)) || (!plain ? read(mail.html ?? "") : /<\/(p|div|a|span|strong)>/i.test(plain) ? read(plain) : plain);
   // Many emails pad their preview line with invisible characters, which would use up the part that gets read.
   return text.replace(/[\u034f\u200b-\u200d\u2060\ufeff]/g, "").replace(/[ \t\u00a0]{2,}/g, " ");
 };

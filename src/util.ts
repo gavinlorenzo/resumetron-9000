@@ -37,8 +37,8 @@ export function htmlToText(html: string): string {
     decodeEntities(html)
       .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
       .replace(/<\/(p|div|li|h[1-6]|ul|ol)>|<br\s*\/?>/gi, "\n")
-      .replace(/<li[^>]*>/gi, "- ")
-      .replace(/<[^>]+>/g, " "),
+      .replace(/<li\b[^<>]*>/gi, "- ")
+      .replace(/<[^<>]+>/g, " "),
   )
     .replace(/[ \t]+/g, " ")
     .replace(/\n\s*\n+/g, "\n")

@@ -551,13 +551,14 @@ test("a contact's address counts only when the page it was found on shows it", a
         c({ name: "Guess", email: "guess@civicorg.org" }),
         c({ name: "Broker", email: "ada@civicorg.org", source: "https://rocketreach.co/ada" }),
         c({ name: "Privacy", email: "privacy@civicorg.org" }),
-        c({ name: "Refugee hiring program", email: "refugeejobs@civicorg.org" }),
+        c({ name: "Refugee hiring program", email: "jobs-tent@civicorg.org" }),
+        c({ name: "Hiring", email: "partners@civicorg.org" }),
         c({ name: "Neighbor", email: "careers@otherbank.example", source: "https://directory.example/employers" }),
       ],
       channels: [{ label: "bad", url: "javascript:alert(1)" }],
     },
     j,
-    async () => `${page} privacy@civicorg.org refugeejobs@civicorg.org. Other Bank: careers@otherbank.example`,
+    async () => `${page} privacy@civicorg.org jobs-tent@civicorg.org. Veterans can write to partners@civicorg.org. Other Bank: careers@otherbank.example`,
   );
   assert.deepEqual(r.contacts.map((x) => [x.name, x.email, x.phone]), [["Ada Park", "ada@civicorg.org", "+1 555-010-2222"]]);
   assert.deepEqual(r.channels, []);
