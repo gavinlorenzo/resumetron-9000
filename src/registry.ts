@@ -11,7 +11,8 @@ import { HttpError, fetchJson, politeFetch } from "./util.ts";
 const LIST = "https://raw.githubusercontent.com/career-ops-hq/career-ops/HEAD/employers/boards";
 const FILES = [..."0123456789abcdefghijklmnopqrstuvwxyz"];
 const LIST_DAYS = 7;
-const REREAD_DAYS = 4;
+/** How long a board waits before it is read again. One with openings that suit is likely to post more. */
+const rereadDays = (b: Board) => (b.openings?.length ? 1 : 4);
 /** Boards read side by side on one hiring system. */
 const AT_ONCE = 2;
 
@@ -158,19 +159,19 @@ export class Registry {
     this.save();
   }
 
-  /** Reads the boards that have waited longest, for a few minutes, and keeps the openings that suit. */
+  /** Reads the boards that are due, new ones and those with openings that suit first, for a few minutes, and keeps the openings that suit. */
   async read(key: string, suits: (jobs: Listed[]) => Listed[]): Promise<void> {
     const saved = this.load();
     if (!saved) return;
     if (saved.key !== key) for (const b of saved.boards) delete b.read, delete b.openings;
     saved.key = key;
-    const stale = new Date(Date.now() - REREAD_DAYS * 86_400_000).toISOString();
-    if (saved.boards.some((b) => !b.covered && (b.read ?? "") < stale)) this.opts.log(`  reading more employers' boards, for up to ${this.opts.minutes} minutes...`);
+    const isDue = (b: Board) => !b.covered && (!b.read || Date.now() - Date.parse(b.read) > rereadDays(b) * 86_400_000);
+    if (saved.boards.some(isDue)) this.opts.log(`  reading more employers' boards, for up to ${this.opts.minutes} minutes...`);
     const until = Date.now() + this.opts.minutes * 60_000;
     let read = 0;
     let found = 0;
     await Promise.all(SYSTEMS.map(async (ats) => {
-      const due = saved.boards.filter((b) => b.ats === ats && !b.covered && (b.read ?? "") < stale).sort((a, b) => (a.read ?? "").localeCompare(b.read ?? ""));
+      const due = saved.boards.filter((b) => b.ats === ats && isDue(b)).sort((a, b) => Number(Boolean(a.read)) - Number(Boolean(b.read)) || rereadDays(a) - rereadDays(b) || (a.read ?? "").localeCompare(b.read ?? ""));
       const reader = async () => {
         for (let b = due.shift(); b && Date.now() < until; b = due.shift()) {
           try {

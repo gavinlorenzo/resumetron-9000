@@ -562,6 +562,19 @@ test("a contact's address counts only when the page it was found on shows it", a
   );
   assert.deepEqual(r.contacts.map((x) => [x.name, x.email, x.phone]), [["Ada Park", "ada@civicorg.org", "+1 555-010-2222"]]);
   assert.deepEqual(r.channels, []);
+  const offices = await verified(
+    {
+      contacts: [
+        c({ name: "Refugee hiring program", email: "refugeejobs@civicorg.org" }),
+        c({ name: "Rosa Vega", title: "Veterans program lead", email: "rosa@civicorg.org" }),
+        c({ name: "Careers", email: "careers@civicorg.org" }),
+      ],
+      channels: [],
+    },
+    j,
+    async () => "Civic Org. refugeejobs@civicorg.org. Rosa Vega: rosa@civicorg.org. An equal opportunity employer of veterans: careers@civicorg.org",
+  );
+  assert.deepEqual(offices.contacts.map((x) => x.email), ["rosa@civicorg.org", "careers@civicorg.org"]);
 });
 
 test("the rendered resume reads cleanly as text, with ASCII date ranges", async () => {

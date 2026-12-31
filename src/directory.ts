@@ -9,7 +9,7 @@ import type { Goal } from "./schema.ts";
 import { errorMessage, normalize, shortHash } from "./util.ts";
 
 // A daily public index of about a million openings, read from employers' own job boards by the
-// open-source job-board-aggregator (MIT). It is downloaded once a day and searched on this
+// open-source job-board-aggregator (MIT). It is downloaded when it changes and searched on this
 // machine, so one download replaces reading thousands of boards. Only openings on hiring systems
 // Resumetron can fill, in places the seeker can work, are kept.
 
@@ -34,6 +34,8 @@ export type Opening = [company: string, title: string, location: string, url: st
 
 interface Cache {
   at: string;
+  /** When the index says it was last updated. */
+  version?: string;
   /** The places the openings were filtered for: a changed goal downloads again. */
   key: string;
   /** The towns in that goal. */
@@ -187,16 +189,18 @@ export class Directory {
       const unread = this.everything(this.cache!).filter((o) => !read.has(shortHash(o[3]))).length;
       if (known && unread <= this.left) await registry?.read(key, (jobs) => this.suiting(jobs)).catch((e) => log(`  employers' boards outside the job index not read: ${errorMessage(e)}`));
     };
-    if (old && old.key === key && Date.now() - Date.parse(old.at) < 20 * 3_600_000) {
-      this.cache = old;
-      await readMore();
-      return this.cache;
-    }
     try {
-      const { openings, onWorkday, elsewhere } = await this.download();
+      const { chunks, last_updated: version }: { chunks: string[]; last_updated?: string } = JSON.parse((await this.fetchIndex("jobs_manifest.json")).toString("utf8"));
+      // Its hour of the day varies, so each run asks whether there is a newer one.
+      if (old && old.key === key && (version ? old.version === version : Date.now() - Date.parse(old.at) < 20 * 3_600_000)) {
+        this.cache = old;
+        await readMore();
+        return this.cache;
+      }
+      const { openings, onWorkday, elsewhere } = await this.download(chunks);
       // Another town adds openings, and only those are new.
       const live = new Set([...openings, ...(registry?.openings() ?? [])].map((o) => shortHash(o[3])));
-      this.cache = { at: new Date().toISOString(), key, places: goal.locations, aim, openings, onWorkday, elsewhere, read: (known?.read ?? []).filter((id) => live.has(id)), wanted: (known?.wanted ?? []).filter((o) => live.has(shortHash(o[3]))) };
+      this.cache = { at: new Date().toISOString(), version, key, places: goal.locations, aim, openings, onWorkday, elsewhere, read: (known?.read ?? []).filter((id) => live.has(id)), wanted: (known?.wanted ?? []).filter((o) => live.has(shortHash(o[3]))) };
       this.save(this.cache);
       log(`  job index: ${openings.length.toLocaleString("en-US")} openings you could apply to, from employers' own boards`);
     } catch (e) {
@@ -208,17 +212,17 @@ export class Directory {
     return this.cache;
   }
 
-  private async download(): Promise<{ openings: Opening[]; onWorkday: number; elsewhere: number }> {
+  private async fetchIndex(file: string): Promise<Buffer> {
+    const res = await fetch(`${INDEX}/${file}`, { headers: { "User-Agent": "resumetron-9000" }, signal: AbortSignal.timeout(120_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status} for the job index`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  private async download(chunks: string[]): Promise<{ openings: Opening[]; onWorkday: number; elsewhere: number }> {
     const { goal, home, maxAgeDays, workday, registry } = this.opts;
     let onWorkday = 0;
     let elsewhere = 0;
     const mine = fullState(home.state);
-    const get = async (file: string) => {
-      const res = await fetch(`${INDEX}/${file}`, { headers: { "User-Agent": "resumetron-9000" }, signal: AbortSignal.timeout(120_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status} for the job index`);
-      return Buffer.from(await res.arrayBuffer());
-    };
-    const chunks: string[] = JSON.parse((await get("jobs_manifest.json")).toString("utf8")).chunks;
     const oldest = new Date(Date.now() - maxAgeDays * 86_400_000).toISOString();
     const indexed = new Set<string>();
     let senior = 0;
@@ -229,7 +233,7 @@ export class Directory {
     const queue = [...chunks];
     const worker = async () => {
       for (let file = queue.shift(); file; file = queue.shift()) {
-        for (const j of JSON.parse(gunzipSync(await get(file)).toString("utf8")) as any[]) {
+        for (const j of JSON.parse(gunzipSync(await this.fetchIndex(file)).toString("utf8")) as any[]) {
           const board = String(j.url).match(BOARD)?.[1];
           indexed.add(`${j.ats}/${nameKey(j.company ?? "")}`.toLowerCase());
           if (board) indexed.add(`${j.ats}:${board}`.toLowerCase());

@@ -33,8 +33,9 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
     ...["Tulsa, OK", "Reno, NV", "Mesa, AZ", "Waco, TX", "Erie, PA"].map((city, i) => row(20 + i, "Remote Policy Analyst", city, { company: "adfarm" })), // one ad in five cities
   ];
   let downloads = 0;
+  let updated = "2026-01-01";
   globalThis.fetch = (async (url: string) => {
-    if (String(url).endsWith(".json")) return new Response(JSON.stringify({ chunks: ["c0.json.gz"] }));
+    if (String(url).endsWith(".json")) return new Response(JSON.stringify({ chunks: ["c0.json.gz"], last_updated: updated }));
     downloads++;
     return new Response(gzipSync(JSON.stringify(chunk)));
   }) as typeof fetch;
@@ -66,7 +67,11 @@ test("the job index is filtered to jobs that can be applied to, and each one is 
   assert.deepEqual(ids(await d.next(10, analysts)), [1, 2, 7], "looser limits put every title up again");
 
   assert.equal((await d.find("Acme, Inc.", "Policy Analyst (Remote)"))?.[3], "https://jobs.lever.co/acme/1");
-  assert.equal(downloads, 1, "one download a day");
+  assert.equal(downloads, 1, "downloaded once");
+  updated = "2026-01-02";
+  await open().find("Acme", "Policy Analyst");
+  await open().find("Acme", "Policy Analyst");
+  assert.equal(downloads, 2, "and again as soon as there is a newer one");
 });
 
 test("employers the index leaves out are read from their own boards", async () => {
@@ -97,7 +102,7 @@ test("employers the index leaves out are read from their own boards", async () =
   assert.equal((await next.find("Newco", "Policy Aide"))?.[0], "newco Inc");
   asked.length = 0;
   await urls(open());
-  assert.deepEqual(asked, [], "a board just read waits for its next turn");
+  assert.deepEqual(asked.filter((u) => !u.endsWith("jobs_manifest.json")), [], "a board just read waits for its next turn");
 });
 
 test("a Breezy job's place: hybrid isn't remote, and an office address doesn't limit a remote job", () => {

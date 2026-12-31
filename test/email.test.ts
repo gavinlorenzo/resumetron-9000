@@ -22,6 +22,8 @@ test("finds the address a posting asks applications to go to, and nothing else",
   assert.equal(applyByEmailAddress({ description: "Questions about accommodations? Contact accommodations@acme.com." }), null);
   assert.equal(applyByEmailAddress({ description: "Our press office is press@acme.com. Apply on our website." }), null);
   assert.equal(applyByEmailAddress({ description: "Refugees and asylees: send your resume to jobs@acme.com." }), null);
+  assert.equal(applyByEmailAddress({ description: "Refugee hiring program\nSend your resume to welcome@acme.com." }), null);
+  assert.equal(applyByEmailAddress({ company: "Veterans Lending", description: "Send your resume to jobs@veteranslending.example." }), "jobs@veteranslending.example");
 });
 
 test("classifies replies by their wording", () => {

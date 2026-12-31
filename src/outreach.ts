@@ -6,7 +6,7 @@ import { z } from "zod";
 import { draftFollowup, dueFollowups, emailTarget, followupsFor, markSent } from "./aftercare.ts";
 import type { Config } from "./config.ts";
 import { ownSite } from "./domains.ts";
-import { FOR_OTHERS, neverLeft, sendToEmployer } from "./email.ts";
+import { forOthers, neverLeft, sendToEmployer } from "./email.ts";
 import { type Checking, employerDoubt } from "./employer.ts";
 import type { Reply } from "./inbox.ts";
 import type { Mailbox } from "./mailbox.ts";
@@ -78,13 +78,15 @@ const HIRING_MAILBOX = /career|job|recruit|talent|hiring|staff|resume|\bcv\b|app
 const OFFICE = /team|desk|office|department|careers?|recruiting|recruitment|resources|\bhr\b|talent|staffing|inbox|mailbox|\d/i;
 const isPersonal = (c: { name: string; email: string }) => !OFFICE.test(c.name) && normalize(c.name).split(" ").some((w) => w.length >= 3 && c.email.split("@")[0].includes(w));
 
-/** A shared mailbox that isn't for ordinary applications, going by its name, its description or the sentences that give it. */
-const forOthers = (c: { name: string; title?: string; email: string }, page = "") =>
-  !isPersonal(c) && FOR_OTHERS.test([c.name, c.title, c.email, ...page.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.toLowerCase().includes(c.email))].join("\n"));
+/** An address that isn't for ordinary applications. Its name says so, or for a mailbox no one person owns, its description or a sentence that gives it. */
+const wrongOffice = (c: { name: string; title?: string; email: string }, company: string, page = "") =>
+  forOthers(`${c.name} ${c.email}`, company) ||
+  (!isPersonal(c) && [c.title ?? "", ...page.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.toLowerCase().includes(c.email))].some((s) => forOthers(s, company)));
 
 /** Who to write to: every named person, and one shared mailbox at most, the one for hiring first. */
-export function recipients<T extends { name: string; title?: string; email: string }>(contacts: T[]): T[] {
-  const shared = contacts.filter((c) => !isPersonal(c) && !forOthers(c)).sort((a, b) => Number(HIRING_MAILBOX.test(b.email.split("@")[0])) - Number(HIRING_MAILBOX.test(a.email.split("@")[0])));
+export function recipients<T extends { name: string; title?: string; email: string }>(found: T[], company = ""): T[] {
+  const contacts = found.filter((c) => !wrongOffice(c, company));
+  const shared = contacts.filter((c) => !isPersonal(c)).sort((a, b) => Number(HIRING_MAILBOX.test(b.email.split("@")[0])) - Number(HIRING_MAILBOX.test(a.email.split("@")[0])));
   return [...contacts.filter(isPersonal), ...shared.slice(0, 1)];
 }
 
@@ -108,7 +110,7 @@ export async function verified(found: z.infer<typeof Found>, job: Job, read: (ur
     const contact: Contact = {
       name: c.name.trim(),
       title: c.title.trim(),
-      email: aboutThem && theirs && email && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email) && !NOT_FOR_APPLICANTS.test(email.split("@")[0]) && text.includes(email) && !forOthers({ name: c.name, title: c.title, email }, source) ? email : undefined,
+      email: aboutThem && theirs && email && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email) && !NOT_FOR_APPLICANTS.test(email.split("@")[0]) && text.includes(email) && !wrongOffice({ name: c.name, title: c.title, email }, job.company, source) ? email : undefined,
       phone: aboutThem && c.phone && digits(c.phone).length >= 10 && digits(source).includes(digits(c.phone)) ? c.phone.trim() : undefined,
       linkedin,
     };
@@ -235,7 +237,7 @@ export async function reachOut(ctx: OutreachCtx, formless: JobRow[]): Promise<{ 
       const left = Math.min(cfg.outreach.maxPerJob, cfg.outreach.maxPerDay - ledger.outreachToday());
       const refused = asksNoContact(job.description);
       if (refused) log(`  ${row.company} | ${row.title}: wrote to nobody, because the posting says "${refused.slice(0, 160)}"`);
-      const people = refused ? [] : recipients(research.contacts.filter((c): c is Reachable => Boolean(c.email))).filter((c) => !ledger.wroteTo(c.email) && emailTarget(row)?.to.toLowerCase() !== c.email).slice(0, Math.max(0, left));
+      const people = refused ? [] : recipients(research.contacts.filter((c): c is Reachable => Boolean(c.email)), row.company).filter((c) => !ledger.wroteTo(c.email) && emailTarget(row)?.to.toLowerCase() !== c.email).slice(0, Math.max(0, left));
       // Only an address for hiring takes applications: a note to anyone else introduces them, and the job stays open.
       const purpose = !byEmail ? "applied" : !posted && people[0] && HIRING_MAILBOX.test(people[0].email.split("@")[0]) ? "application" : "interest";
       const packet = packetIn(dir, ctx.pool.contact.name) ?? (people.length ? await ctx.prepare(job) : undefined);

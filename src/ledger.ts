@@ -772,7 +772,7 @@ export class Ledger {
     return this.db.prepare(`SELECT MAX(e.at) AS at, j.company, j.title, e.kind, e.subject, e.matched_by FROM emails e JOIN jobs j ON j.id = e.job_id
       WHERE e.kind IN ('offer', 'interview', 'action', 'unclear') AND e.at >= ? AND COALESCE(j.outcome, '') != 'rejected' AND NOT COALESCE(json_extract(j.screen, '$.fake'), 0)
         AND NOT EXISTS (SELECT 1 FROM emails later WHERE later.job_id = e.job_id AND later.kind IN ('rejected', 'scam') AND later.matched_by IS NOT ? AND later.at >= e.at)
-      GROUP BY e.job_id, e.kind ORDER BY at DESC`).all(daysAgo(14), SEVERAL) as any[];
+      GROUP BY e.job_id, e.kind, e.matched_by IS ? ORDER BY at DESC`).all(daysAgo(14), SEVERAL, SEVERAL) as any[];
   }
 
   // ---------------- searches ----------------

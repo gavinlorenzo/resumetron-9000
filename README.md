@@ -76,7 +76,7 @@ Code enforces these rules. They don't depend on the model following a prompt.
 | USAJOBS | Free | US federal jobs | You finish it |
 | Adzuna | Free | Most job sites | Finds the employer's own form or address |
 
-The index is downloaded once a day, and the openings in places you could work are picked out on your computer. The AI then reads their titles. LinkedIn, Indeed, ZipRecruiter and Glassdoor aren't searched, because they refuse automated visitors and ban accounts that apply automatically. City, county and state job sites such as GovernmentJobs.com aren't searched either. Their job alert emails work, though: send them to the address you connect under [Email](#email). Each job that is also in the index joins the search. For the others, the tool looks for the employer's own job board and reads that.
+The index is downloaded whenever it is updated, and the openings in places you could work are picked out on your computer. The AI then reads their titles. LinkedIn, Indeed, ZipRecruiter and Glassdoor aren't searched, because they refuse automated visitors and ban accounts that apply automatically. City, county and state job sites such as GovernmentJobs.com aren't searched either. Their job alert emails work, though: send them to the address you connect under [Email](#email). Each job that is also in the index joins the search. For the others, the tool looks for the employer's own job board and reads that.
 
 Himalayas shows the employer's application link only to people who are signed in, and gives out up to 50 a day. It marks each of those jobs as applied in its own tracker, whether or not the application goes out.
 

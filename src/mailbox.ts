@@ -49,7 +49,7 @@ const UNSUBSCRIBE = /unsubscribe|(?<![a-z])opt[\s_-]?out(?![a-z])/i;
 
 /** An unsubscribe link is left out: whoever gets the copy could stop the employer's mail with it. The limits keep a broken page from taking minutes. */
 const withLinks = (html: string) =>
-  html.replace(/<a\b[^<>]{0,2000}?\bhref\s*=\s*(?:"([^"<>]+)"|'([^'<>]+)'|([^\s"'<>]+)(?=[\s>]))[^<>]{0,2000}>((?:(?!<a\b)[\s\S])*?)<\/a>/gi, (whole, a: string, b: string, c: string, inside: string) => {
+  html.replace(/<a\b[^<>]{0,2000}?\shref\s*=\s*(?:"([^"<>]+)"|'([^'<>]+)'|([^\s"'<>]+)(?=[\s>]))[^<>]{0,2000}>((?:(?!<a\b)[\s\S])*?)<\/a>/gi, (whole, a: string, b: string, c: string, inside: string) => {
     const url = a ?? b ?? c;
     if (!/^\s*(https?|mailto):/i.test(url)) return whole;
     const label = htmlToText(inside) || inside.match(/\balt=["']([^"']+)["']/i)?.[1] || "";
