@@ -13,8 +13,8 @@ const SEND = /\b(send|submit|e-?mail(ed|ing)?|forward|apply|sent|submitted)\b/i;
 const OTHER_REASON =
   /\b(accommodat\w*|accessib\w*|disabilit\w*|assistance|not|don['’]t|never|no longer|cannot|can['’]t|unsolicited|discard\w*|ignored?|disregard\w*|deleted|rejected|agenc(y|ies)|recruiters?|vendors?|current (employees?|staff)|internal|portal|online|website|web ?site|cop(y|ied)|cc|questions?|inquir\w*|enquir\w*|concerns?|issues?|problems?|trouble|difficult\w*|help|status|report\w*|fraud\w*|scams?|fake|phishing|suspicious|verify|legitima\w*|privacy|personal (data|information)|delete|unsubscribe|opt out)\b/i;
 
-const FOR_OTHERS = /refugee|asylee|newcomer|veteran|military|\bvet(s|jobs|careers|hiring)\b|volunteer|second.?chance|formerly incarcerated|agencies|vendor|supplier/i;
-const EQUAL_OPPORTUNITY = /equal.opportunity|regardless|protected|\bstatus\b/i;
+const FOR_OTHERS = /refugee|asylee|newcomer|veteran|military|\bvet(s|[-_.]?(jobs|careers|hiring))\b|volunteer|second.?chance|formerly incarcerated|agencies|vendor|supplier/i;
+const EQUAL_OPPORTUNITY = /equal.(employment.)?opportunity|regardless of|without regard|protected veteran|veteran status/i;
 
 /**
  * Whether the words around an address say it is for one group of people, or for other companies: an ordinary

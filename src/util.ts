@@ -64,7 +64,7 @@ export class HttpError extends Error {
 }
 
 /** Sites that limit how fast one connection may ask, across all their employers. Going past the limit gets it blocked, by Workday for hours. */
-const PACE_MS: Record<string, number> = { "myworkdayjobs.com": 1500, "workable.com": 300, "paylocity.com": 1000 };
+const PACE_MS: Record<string, number> = { "myworkdayjobs.com": 1500, "workable.com": 300, "paylocity.com": 1000, "ashbyhq.com": 100 };
 const turns = new Map<string, Promise<unknown>>();
 const takeTurn = (site: string) => {
   const turn = (turns.get(site) ?? Promise.resolve()).then(() => sleep(PACE_MS[site]));

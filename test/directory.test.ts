@@ -105,6 +105,16 @@ test("employers the index leaves out are read from their own boards", async () =
   assert.deepEqual(asked.filter((u) => !u.endsWith("jobs_manifest.json")), [], "a board just read waits for its next turn");
 });
 
+test("the boards that are most overdue are read first, and one with suitable openings is due sooner", async () => {
+  const path = join(dir, "overdue.json.gz");
+  const board = (name: string, hoursAgo: number, suits: boolean) => ({ ats: "greenhouse", board: name, name, read: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(), openings: suits ? [[name, "Clerk", "Remote", "https://x.example", today]] : [] });
+  writeFileSync(path, gzipSync(JSON.stringify({ at: today, key: "k", boards: [board("yesterday", 23.9, true), board("lately", 48, false), board("long", 240, false), board("late", 72, true), { ats: "greenhouse", board: "new", name: "new" }] })));
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => (asked.push(String(url).split("/")[5]), new Response(JSON.stringify({ jobs: [] })))) as typeof fetch;
+  await new Registry({ path, minutes: 1, log: () => {} }).read("k", (jobs) => jobs);
+  assert.deepEqual(asked, ["new", "late", "long", "yesterday"]);
+});
+
 test("a Breezy job's place: hybrid isn't remote, and an office address doesn't limit a remote job", () => {
   const place = (value: string | undefined, is_remote = true) => breezyPlace({ location: { name: "Houston, TX", city: "Houston", state: { id: "TX", name: "Texas" }, country: { id: "US", name: "United States" }, is_remote, remote_details: value && { value } } });
   assert.deepEqual(place("hybrid"), { location: "Houston, TX", remote: false });

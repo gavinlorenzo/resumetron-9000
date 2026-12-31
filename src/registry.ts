@@ -11,8 +11,10 @@ import { HttpError, fetchJson, politeFetch } from "./util.ts";
 const LIST = "https://raw.githubusercontent.com/career-ops-hq/career-ops/HEAD/employers/boards";
 const FILES = [..."0123456789abcdefghijklmnopqrstuvwxyz"];
 const LIST_DAYS = 7;
-/** How long a board waits before it is read again. One with openings that suit is likely to post more. */
-const rereadDays = (b: Board) => (b.openings?.length ? 1 : 4);
+/** Hours before a board is read again: one with openings that suit is likely to post more. A little under a whole day, so a daily run finds it due. */
+const rereadHours = (b: Board) => (b.openings?.length ? 20 : 92);
+/** How overdue a board is: 1 when its wait is just over. The most overdue go first, so when time is short every board still gets its turn. */
+const overdue = (b: Board) => (b.read ? (Date.now() - Date.parse(b.read)) / (rereadHours(b) * 3_600_000) : Infinity);
 /** Boards read side by side on one hiring system. */
 const AT_ONCE = 2;
 
@@ -159,19 +161,19 @@ export class Registry {
     this.save();
   }
 
-  /** Reads the boards that are due, new ones and those with openings that suit first, for a few minutes, and keeps the openings that suit. */
+  /** Reads the boards that are due for a few minutes, and keeps the openings that suit. */
   async read(key: string, suits: (jobs: Listed[]) => Listed[]): Promise<void> {
     const saved = this.load();
     if (!saved) return;
     if (saved.key !== key) for (const b of saved.boards) delete b.read, delete b.openings;
     saved.key = key;
-    const isDue = (b: Board) => !b.covered && (!b.read || Date.now() - Date.parse(b.read) > rereadDays(b) * 86_400_000);
+    const isDue = (b: Board) => !b.covered && overdue(b) > 1;
     if (saved.boards.some(isDue)) this.opts.log(`  reading more employers' boards, for up to ${this.opts.minutes} minutes...`);
     const until = Date.now() + this.opts.minutes * 60_000;
     let read = 0;
     let found = 0;
     await Promise.all(SYSTEMS.map(async (ats) => {
-      const due = saved.boards.filter((b) => b.ats === ats && isDue(b)).sort((a, b) => Number(Boolean(a.read)) - Number(Boolean(b.read)) || rereadDays(a) - rereadDays(b) || (a.read ?? "").localeCompare(b.read ?? ""));
+      const due = saved.boards.filter((b) => b.ats === ats && isDue(b)).map((b) => ({ b, wait: overdue(b) })).sort((x, y) => (y.wait > x.wait ? 1 : y.wait < x.wait ? -1 : 0)).map((x) => x.b);
       const reader = async () => {
         for (let b = due.shift(); b && Date.now() < until; b = due.shift()) {
           try {
