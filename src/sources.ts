@@ -161,13 +161,14 @@ async function readOpening(url: string, code: string, title: string, location = 
   if (u.hostname === "apply.workable.com") return board ? workablePosting(url, code) : workableListing(url, code, title, location);
   if (board?.ats === "workday") return workdayPosting(url, code, "");
   if (isManatalUrl(url) || isBreezyUrl(url)) return singlePosting(url, code, title);
+  if (isHimalayasUrl(url)) return himalayasPosting(url);
   return undefined;
 }
 
 /** A posting read from any link: through the employer's hiring system when it's one we know, otherwise from the page. */
 export async function readPosting(url: string): Promise<{ description: string; title?: string; company?: string }> {
   const token = boardFromUrl(url)?.token;
-  const job = token || isSinglePostingUrl(url) ? await readOpening(url, token ?? "", "").catch(() => null) : null;
+  const job = token || isSinglePostingUrl(url) || isHimalayasUrl(url) ? await readOpening(url, token ?? "", "").catch(() => null) : null;
   if (job) return token ? { ...job, company: await employerName(url, job.title, job.company) } : job;
   const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000" }, signal: AbortSignal.timeout(20_000) });
   const html = res.ok ? await res.text() : "";
@@ -669,6 +670,14 @@ async function himalayas(query: string, page: number): Promise<Page> {
   return { jobs, more: (data.offset ?? 0) + jobs.length < (data.totalCount ?? 0) };
 }
 
+const isHimalayasUrl = (url: string) => /^https:\/\/himalayas\.app\/companies\/[^/]+\/jobs\/[^/?#]+/i.test(url);
+
+/** One listing, through the site's search: its pages can't be read directly. Null when the search no longer has it. */
+async function himalayasPosting(url: string): Promise<Job | null> {
+  const words = new URL(url).pathname.split("/")[4]!.replace(/-\d+$/, "").replaceAll("-", " ");
+  return (await himalayas(words, 1)).jobs.find((j) => canonicalUrl(j.url) === canonicalUrl(url)) ?? null;
+}
+
 /** Openings read from employers' boards at once. */
 const READ_AT_ONCE = 10;
 
@@ -723,7 +732,7 @@ export function liveSources(cfg: Config, camp: { goal: Goal; home: Home; root: s
     posting: singlePosting,
     applyLink: himalayasLinks(himalayasToken(camp.root)),
     // Any other site could have an address that looks like one of these systems' own.
-    opening: async (url, company, title) => (boardFromUrl(url) || isSinglePostingUrl(url) || /^https:\/\/apply\.workable\.com\//i.test(url) ? readOpening(url, company, title) : undefined),
+    opening: async (url, company, title) => (boardFromUrl(url) || isSinglePostingUrl(url) || isHimalayasUrl(url) || /^https:\/\/apply\.workable\.com\//i.test(url) ? readOpening(url, company, title) : undefined),
     async page(url) {
       const res = await fetch(url, { headers: { "User-Agent": "resumetron-9000", Accept: "text/html" }, signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
