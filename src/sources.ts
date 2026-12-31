@@ -10,7 +10,7 @@ import { cleanPosting } from "./posting.ts";
 import { companyKey, sameJob } from "./ledger.ts";
 import type { Meter } from "./llm/index.ts";
 import { isPaylocityUrl } from "./forms/paylocity.ts";
-import { type ApplyLink, himalayasLinks, himalayasToken } from "./himalayas.ts";
+import { type ApplyLink, himalayasLinks, himalayasToken, isHimalayasUrl } from "./himalayas.ts";
 import { createLookup } from "./lookup.ts";
 import { salaryRange, yearly } from "./pay.ts";
 import type { TitleRank } from "./match.ts";
@@ -670,12 +670,11 @@ async function himalayas(query: string, page: number): Promise<Page> {
   return { jobs, more: (data.offset ?? 0) + jobs.length < (data.totalCount ?? 0) };
 }
 
-const isHimalayasUrl = (url: string) => /^https:\/\/himalayas\.app\/companies\/[^/]+\/jobs\/[^/?#]+/i.test(url);
-
 /** One listing, through the site's search: its pages can't be read directly. Null when the search no longer has it. */
 async function himalayasPosting(url: string): Promise<Job | null> {
-  const words = new URL(url).pathname.split("/")[4]!.replace(/-\d+$/, "").replaceAll("-", " ");
-  return (await himalayas(words, 1)).jobs.find((j) => canonicalUrl(j.url) === canonicalUrl(url)) ?? null;
+  // With the employer's name, or a common title would be lost among hundreds.
+  const [, , company, , title] = new URL(url).pathname.split("/");
+  return (await himalayas(`${title} ${company}`.replace(/-\d+(?= )/, "").replaceAll("-", " "), 1)).jobs.find((j) => canonicalUrl(j.url) === canonicalUrl(url)) ?? null;
 }
 
 /** Openings read from employers' boards at once. */

@@ -137,7 +137,18 @@ test("news that needs the person goes to the address they read, with its links, 
   await passOn({ cfg: { email: { address: "search@example.com" }, outreach: { repliesTo: "me@example.com" } } as any, ledger, mailbox: box }, r.replies);
   assert.deepEqual(box.sent.map((m) => m.to), ["me@example.com", "search@example.com", "me@example.com"]);
   assert.match(box.sent[0].text, /Start here\. \( https:\/\/test\.example\/1 \)/);
-  assert.deepEqual(ledger.nextSteps().map((s) => s.kind).sort(), ["action", "unclear"]);
+  ledger.db.exec("DELETE FROM emails");
+  const listed = (kind: string, at: string) => {
+    ledger.recordEmail({ messageId: `<${kind}${at}>`, jobId: "j1", fromDomain: "acme.example", subject: at, kind, matchedBy: "company" });
+    ledger.db.prepare("UPDATE emails SET at = ? WHERE message_id = ?").run(new Date(Date.now() - Number(at) * 60_000).toISOString(), `<${kind}${at}>`);
+    return ledger.nextSteps().map((s) => s.subject);
+  };
+  assert.deepEqual(listed("action", "50"), ["50"]);
+  assert.deepEqual(listed("action", "40"), ["40"], "a reminder isn't another step");
+  assert.deepEqual(listed("rejected", "30"), [], "they have said no since");
+  assert.deepEqual(listed("interview", "20"), ["20"], "and changed their mind");
+  ledger.setScreen("j1", { fake: true } as any);
+  assert.deepEqual(ledger.nextSteps(), []);
 });
 
 test("a copy of an employer's email keeps the address behind each button, but not the unsubscribe link", async () => {
@@ -145,7 +156,11 @@ test("a copy of an employer's email keeps the address behind each button, but no
   const html = `<p>Hi</p><a class="b" href="https://test.example/start?a=1&amp;b=2"><b>Get started</b></a><a href="https://x.example/i"><img alt="Take the test" src="i.png"></a><a href="https://x.example/u">Unsubscribe</a><a href="https://x.example/pixel"><img src="p.png"></a>`;
   assert.equal(textOf({ html, text: "Hi" }, true), "Hi\n Get started ( https://test.example/start?a=1&b=2 ) Take the test ( https://x.example/i )");
   assert.doesNotMatch(textOf({ html }), /https/);
-  assert.equal(textOf({ html, text: "Hi: https://test.example/start" }, true), "Hi: https://test.example/start");
+  const buttons = `<a href = https://t.example/s>Start</a><a href="https://t.example/very/long">https://t.example/ve...</a><a href="https://t.example/o'neil">Book</a><a href="mailto:hr@t.example">Write to us</a><a href="https://t.example/unsubscribe?x">click here</a>`;
+  const copy = textOf({ html: buttons, text: "Our site: https://t.example" }, true);
+  for (const kept of ["Start ( https://t.example/s )", "( https://t.example/very/long )", "Book ( https://t.example/o'neil )", "( mailto:hr@t.example )"]) assert.ok(copy.includes(kept), kept);
+  assert.doesNotMatch(copy, /unsubscribe/);
+  assert.equal(textOf({ text: "Hi: https://test.example/start" }, true), "Hi: https://test.example/start");
 });
 
 test("when the company says the posting is fake, nothing more goes there and the person is warned", async () => {

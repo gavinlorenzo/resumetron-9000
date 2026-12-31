@@ -232,6 +232,9 @@ const fingerprint = (j: Pick<Job, "company" | "title">) => {
 
 const now = () => new Date().toISOString();
 const whereIn = (statuses: string[]) => (statuses.length ? `WHERE status IN (${statuses.map(() => "?").join(",")})` : "");
+/** How an email was matched when they have more than one application there and it names none. */
+export const SEVERAL = "one of several";
+
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
 
 export class Ledger {
@@ -760,9 +763,13 @@ export class Ledger {
     return this.db.prepare("SELECT * FROM emails WHERE job_id IS NOT NULL ORDER BY at DESC LIMIT ?").all(limit) as any[];
   }
 
-  /** Employers' messages from the past two weeks that asked the person for something. */
-  nextSteps(): { at: string; company: string; title: string; kind: string; subject: string }[] {
-    return this.db.prepare("SELECT e.at, j.company, j.title, e.kind, e.subject FROM emails e JOIN jobs j ON j.id = e.job_id WHERE e.kind IN ('offer', 'interview', 'action', 'unclear') AND COALESCE(j.outcome, '') != 'rejected' AND e.at >= ? ORDER BY e.at DESC").all(daysAgo(14)) as any[];
+  /** The latest message from each employer in the past two weeks that asked the person for something, unless it has said no since or the posting is fake. */
+  nextSteps(): { at: string; company: string; title: string; kind: string; subject: string; matched_by: string | null }[] {
+    // SQLite takes the other columns from the row with the latest date.
+    return this.db.prepare(`SELECT MAX(e.at) AS at, j.company, j.title, e.kind, e.subject, e.matched_by FROM emails e JOIN jobs j ON j.id = e.job_id
+      WHERE e.kind IN ('offer', 'interview', 'action', 'unclear') AND e.at >= ? AND COALESCE(j.outcome, '') != 'rejected' AND NOT COALESCE(json_extract(j.screen, '$.fake'), 0)
+        AND NOT EXISTS (SELECT 1 FROM emails later WHERE later.job_id = e.job_id AND later.kind IN ('rejected', 'scam') AND later.at >= e.at)
+      GROUP BY e.job_id ORDER BY at DESC`).all(daysAgo(14)) as any[];
   }
 
   // ---------------- searches ----------------

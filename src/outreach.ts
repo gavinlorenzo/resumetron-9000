@@ -348,8 +348,8 @@ export async function passOn(ctx: Pick<OutreachCtx, "cfg" | "ledger" | "mailbox"
     const row = ledger.must(r.jobId);
     await ctx.mailbox!.send({
       to: (r.kind !== "not_a_job" && ctx.cfg.outreach.repliesTo) || summaryTo(ctx.cfg),
-      subject: `${NEWS[r.kind]}: ${row.title} at ${row.company}`,
-      text: `${NEWS[r.kind]}, from ${row.company} about ${row.title}.\n${row.url}${r.kind === "scam" ? `\n\n${FAKE}` : ""}\n\nReply to: ${r.from}\nSubject: ${r.subject}\n\n${r.text || "The message is in the inbox used for applications."}`,
+      subject: `${NEWS[r.kind]}: ${r.oneOfSeveral ? "" : `${row.title} at `}${row.company}`,
+      text: `${NEWS[r.kind]}, from ${row.company}${r.oneOfSeveral ? ", about one of your applications there. The email doesn't say which." : ` about ${row.title}.\n${row.url}`}${r.kind === "scam" ? `\n\n${FAKE}` : ""}\n\nReply to: ${r.from}\nSubject: ${r.subject}\n\n${r.text || "The message is in the inbox used for applications."}`,
       attachments: [],
     });
     waiting.shift();

@@ -962,7 +962,7 @@ test("a Himalayas listing is read through the site's search, and another employe
   globalThis.fetch = (async (asked: string) => {
     const u = new URL(asked);
     if (!u.pathname.startsWith("/jobs/api/")) return new Response("", { status: 403 });
-    assert.equal(u.searchParams.get("q"), "support agent");
+    assert.equal(u.searchParams.get("q"), "support agent harbor");
     return Response.json({ jobs: ["https://himalayas.app/companies/other/jobs/support-agent", ...listed].map((guid) => ({ guid, companyName: "Harbor", title: "Support Agent", description: `Posting at ${guid}` })) });
   }) as typeof fetch;
   try {

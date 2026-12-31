@@ -9,7 +9,7 @@ import { createInterface } from "node:readline/promises";
 import { Command, Option } from "commander";
 import { DESIGNS } from "./resume/template.ts";
 import { BrowserHost } from "./browser.ts";
-import { type ExclusionKind, Ledger, type JobRow, type Outcome, SENT, screenOf, employerForm, namesEmployer } from "./ledger.ts";
+import { type ExclusionKind, Ledger, type JobRow, type Outcome, SENT, SEVERAL, screenOf, employerForm, namesEmployer } from "./ledger.ts";
 import { quantities } from "./guard.ts";
 import { importConnections, networkCompanies } from "./network.ts";
 import { draftFollowup, draftStories, draftThanks, dueFollowups, followupsFor, prepPack } from "./aftercare.ts";
@@ -1039,7 +1039,7 @@ program
         log(`In line for the next runs: ${queued.length}${formsRead(queued)}`);
       }
       const steps = ledger.nextSteps();
-      if (steps.length) log(`Employers waiting to hear back, or that wrote something to read, in the past two weeks:\n${steps.map((s) => `  ${s.at.slice(0, 10)}  ${s.kind === "action" ? "next step" : s.kind === "unclear" ? "to read" : s.kind}: ${s.company} | ${s.title} ("${s.subject}")`).join("\n")}`);
+      if (steps.length) log(`Employers waiting to hear back, or that wrote something to read, in the past two weeks:\n${steps.map((s) => `  ${s.at.slice(0, 10)}  ${s.kind === "action" ? "next step" : s.kind === "unclear" ? "to read" : s.kind}: ${s.company}${s.matched_by === SEVERAL ? "" : ` | ${s.title}`} ("${s.subject}")`).join("\n")}`);
       const paused = ledger.meta("workdayPausedUntil") ?? "";
       if (paused > new Date().toISOString()) log(`Workday asked for a human check or for fewer requests, so the tool leaves it alone until ${new Date(paused).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. To send its applications yourself: resumetron finish`);
       const started = ledger.byStatus("ready").filter((r) => r.reason?.includes(FIRST_STEP)).length;

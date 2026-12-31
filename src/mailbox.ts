@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { readFileSync } from "node:fs";
 import type { Config } from "./config.ts";
 import { accessTokens, resolveIn } from "./oauth.ts";
-import { htmlToText, sleep } from "./util.ts";
+import { decodeEntities, htmlToText, sleep } from "./util.ts";
 
 // Email is how outcomes come back, and for some postings how applications go out.
 // Only messages that match an application are kept, as one short record each
@@ -47,14 +47,17 @@ const PRESETS = {
 
 /** An unsubscribe link is left out: whoever gets the copy could stop the employer's mail with it. */
 const withLinks = (html: string) =>
-  html.replace(/<a\b[^>]*?\bhref=["'](https?:[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (whole, url: string, inside: string) => {
+  html.replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'>]+))[^>]*>([\s\S]*?)<\/a>/gi, (whole, a: string, b: string, c: string, inside: string) => {
+    const url = a ?? b ?? c;
+    if (!/^\s*(https?|mailto):/i.test(url)) return whole;
     const label = htmlToText(inside) || inside.match(/\balt=["']([^"']+)["']/i)?.[1] || "";
-    return !label || /unsubscribe/i.test(label) ? "" : label.includes("://") ? whole : ` ${label} ( ${url} ) `;
+    if (!label || /unsubscribe|opt.?out/i.test(`${label} ${url}`)) return "";
+    return label === decodeEntities(url).trim() ? ` ${label} ` : ` ${label} ( ${url.trim()} ) `;
   });
 
 /** Some hiring systems put HTML in the plain-text part. */
 export const textOf = (mail: { text?: string; html?: string }, links = false): string => {
-  const plain = links && mail.html && !/https?:\/\//.test(mail.text ?? "") ? undefined : mail.text?.trim();
+  const plain = links && mail.html ? undefined : mail.text?.trim();
   const text = !plain || /<\/(p|div|a|span|strong)>/i.test(plain) ? htmlToText((links ? withLinks : String)(plain || (mail.html ?? ""))) : plain;
   // Many emails pad their preview line with invisible characters, which would use up the part that gets read.
   return text.replace(/[\u034f\u200b-\u200d\u2060\ufeff]/g, "").replace(/[ \t\u00a0]{2,}/g, " ");

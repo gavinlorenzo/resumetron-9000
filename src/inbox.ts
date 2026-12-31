@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { emailTarget } from "./aftercare.ts";
 import { COMMON_WORD, domainOf, sentFrom } from "./domains.ts";
-import { type Ledger, type Outcome, type SentApplication, companyKey, screenOf } from "./ledger.ts";
+import { type Ledger, type Outcome, type SentApplication, SEVERAL, companyKey, screenOf } from "./ledger.ts";
 import { type Llm, completeJson } from "./llm/index.ts";
 import type { InboundMessage, Mailbox } from "./mailbox.ts";
 import { errorMessage, normalize } from "./util.ts";
@@ -90,7 +90,7 @@ function matchReply(m: InboundMessage, apps: SentApplication[], modelReads: bool
   }
   // Several applications at one company: prefer the one whose title is mentioned, else the latest.
   const titled = titledIn(hay, named)[0];
-  return { app: titled ?? named[0], by: titled ? "company+title" : named.length === 1 ? "company" : "one of several" };
+  return { app: titled ?? named[0], by: titled ? "company+title" : named.length === 1 ? "company" : SEVERAL };
 }
 
 const Classified = z.object({ kind: z.enum(["acknowledged", "rejected", "interview", "offer", "action", "scam", "not_a_job", "unclear", "unrelated"]), quote: z.string().nullish() });
@@ -210,6 +210,8 @@ export async function readAlerts(llm: Llm, texts: string[], log: (s: string) => 
 export interface Reply {
   jobId: string;
   kind: Exclude<ReplyKind, "acknowledged">;
+  /** They have more than one application there, and the email names none. */
+  oneOfSeveral?: boolean;
   from: string;
   subject: string;
   text: string;
@@ -262,10 +264,10 @@ export async function syncInbox(
   const messages = candidates.map((m) => ({ ...m, text: (texts.get(m.uid) ?? "").slice(0, 6000) }));
   const outcomes: string[] = [];
   const replies: Reply[] = [];
-  /** Passed on with its links, which the text that gets sorted leaves out. */
-  const pass = async (jobId: string, kind: Reply["kind"], m: InboundMessage) => {
-    const full = await mailbox.fetchText([m.uid], true).catch(() => undefined);
-    replies.push({ jobId, kind, from: m.from, subject: m.subject, text: full?.get(m.uid) || m.text });
+  /** Passed on with its links, which the text that gets sorted leaves out. A fake employer's stay out. */
+  const pass = async (jobId: string, kind: Reply["kind"], m: InboundMessage, by: string) => {
+    const full = kind === "scam" ? undefined : await mailbox.fetchText([m.uid], true).catch(() => undefined);
+    replies.push({ jobId, kind, oneOfSeveral: by === SEVERAL, from: m.from, subject: m.subject, text: full?.get(m.uid) || m.text });
   };
   let matched = 0;
   for (const m of messages) {
@@ -287,7 +289,7 @@ export async function syncInbox(
     if (certain && ledger.reportedFake(ledger.must(hit.app.id))) {
       // Whoever posted it may be writing now, so this is never an interview or an offer.
       ledger.recordEmail({ messageId: m.messageId, jobId: hit.app.id, fromDomain: domainOf(m.from), subject: m.subject, kind: "scam", matchedBy: hit.by });
-      await pass(hit.app.id, "scam", m);
+      await pass(hit.app.id, "scam", m, hit.by);
       outcomes.push(`${hit.app.company} | ${hit.app.title}: another email about the posting the company says is fake`);
       continue;
     }
@@ -304,7 +306,7 @@ export async function syncInbox(
     // The interview still counts in the statistics, but someone waiting to hear must be told.
     const afterInterview = kind === "rejected" && ["interview", "offer"].includes(ledger.must(hit.app.id).outcome ?? "");
     if (afterInterview) outcomes.push(`${hit.app.company} | ${hit.app.title}: turned down after the interview`);
-    if (kind !== "acknowledged" && (kind !== "rejected" || afterInterview)) await pass(hit.app.id, kind, m);
+    if (kind !== "acknowledged" && (kind !== "rejected" || afterInterview)) await pass(hit.app.id, kind, m, hit.by);
     if (kind === "scam") {
       // Whoever posted it posts more of them, and the rest of the line is checked against this list. What was sent stays on record.
       ledger.addExclusion("company", hit.app.company, "agent", "the company says a posting in its name is fake");
@@ -317,12 +319,12 @@ export async function syncInbox(
     // A receipt or a decision proves the application arrived, whatever the site showed. A request to finish it proves the opposite.
     const arrived = ["acknowledged", "rejected", "interview", "offer"].includes(kind) && !NOT_SENT_YET.test(`${m.subject}\n${m.text}`);
     // When they have several there and the email names none, it says nothing about any one of them.
-    if (hit.by === "one of several") {
+    if (hit.by === SEVERAL) {
       if (kind !== "acknowledged") outcomes.push(`${hit.app.company}: ${kind}, for one of your applications there; the email doesn't say which`);
-      if (kind === "rejected") await pass(hit.app.id, kind, m);
+      if (kind === "rejected") await pass(hit.app.id, kind, m, hit.by);
       if (kind === "rejected" || kind === "acknowledged") continue;
     }
-    if (arrived && ledger.must(hit.app.id).status === "unconfirmed" && hit.by !== "one of several") ledger.setStatus(hit.app.id, "submitted", { reason: "the employer's email confirms it arrived" });
+    if (arrived && ledger.must(hit.app.id).status === "unconfirmed" && hit.by !== SEVERAL) ledger.setStatus(hit.app.id, "submitted", { reason: "the employer's email confirms it arrived" });
     // "Finish your application" is no sign that they have it.
     if (!arrived && NOT_SENT_YET.test(`${m.subject}\n${m.text}`)) continue;
     if (ledger.setOutcome(hit.app.id, kind === "action" || kind === "not_a_job" || kind === "unclear" ? "acknowledged" : kind)) outcomes.push(`${hit.app.company} | ${hit.app.title}: ${kind}`);
